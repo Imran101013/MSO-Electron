@@ -8,16 +8,18 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
+        // Soft UI: buttons stand raised off the grey and press in while held down.
         default:
-          "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 active:scale-[0.98]",
+          "bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 active:shadow-press-fill",
         destructive:
-          "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90 active:scale-[0.98]",
+          "bg-destructive text-destructive-foreground shadow-xs hover:bg-destructive/90 active:shadow-press-fill",
         outline:
-          "border border-input bg-card text-foreground shadow-sm hover:border-primary/40 hover:bg-ledger-wash active:scale-[0.98]",
+          "border border-edge bg-card text-foreground shadow-xs hover:text-primary active:shadow-press",
         secondary:
-          "bg-secondary text-secondary-foreground shadow-sm hover:bg-secondary/80 active:scale-[0.98]",
+          "bg-secondary text-secondary-foreground shadow-xs hover:bg-secondary/80 active:shadow-press-fill",
+        // Flat until the pointer comes, then raised like the others.
         ghost:
-          "text-foreground hover:bg-ledger-wash hover:text-primary",
+          "text-foreground hover:bg-card hover:text-primary hover:shadow-xs active:shadow-press",
         link:
           "text-primary underline-offset-4 hover:underline p-0 h-auto",
       },

@@ -273,7 +273,7 @@ export default function Loans() {
             {/* Issue Loan Dialog */}
             <Dialog open={openIssue} onOpenChange={(o) => { setOpenIssue(o); if (!o) issueForm.reset(blankIssue()); }}>
               <DialogTrigger asChild>
-                <Button className="gap-2 shadow-sm rounded-sm"><Plus className="w-4 h-4" /> Issue Loan</Button>
+                <Button className="gap-2 rounded-sm"><Plus className="w-4 h-4" /> Issue Loan</Button>
               </DialogTrigger>
               <DialogContent className="sm:max-w-[540px] flex flex-col max-h-[90vh] p-0 gap-0 overflow-hidden rounded-sm">
                 {/* Header */}

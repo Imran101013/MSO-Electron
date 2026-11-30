@@ -35,7 +35,10 @@ export interface FigureRow {
   amount: number | string;
   /** "+", "-" or "=" in a column of its own before the label, for workings. */
   sign?: "+" | "-" | "=";
-  /** A short tag after the label (e.g. "(L)"), kept when a long label is shortened. */
+  /**
+   * A tag after the label (e.g. "ON LEAVE"). When the label and tag don't fit beside the amount,
+   * they get a line of their own and the amount goes on the next line, so the name isn't cut.
+   */
   tag?: string;
 }
 
@@ -59,10 +62,17 @@ export function figureBlock(rows: Array<FigureRow | "rule">): string {
     const room = Math.max(1, labelWidth - end.length);
     return `${label.length > room ? `${label.slice(0, room - 1)}…` : label}${end}`.padEnd(labelWidth);
   };
-  const lines = rows.map((r) =>
-    r === "rule"
-      ? "-".repeat(BLOCK_WIDTH)
-      : `${signs ? `${r.sign ?? " "} ` : ""}${fit(r.label, r.tag)}  ${text(r.amount).padStart(amountWidth)}`,
-  );
+  const lines = rows.flatMap((r) => {
+    if (r === "rule") return ["-".repeat(BLOCK_WIDTH)];
+    const sign = signs ? `${r.sign ?? " "} ` : "";
+    const amount = text(r.amount).padStart(amountWidth);
+    const tagged = r.tag ? `${r.label} ${r.tag}` : "";
+    // Too long beside the amount, but fits the width on its own: name and tag on one line,
+    // the amount under it at the same right edge as the others.
+    if (r.tag && tagged.length > labelWidth && sign.length + tagged.length <= BLOCK_WIDTH) {
+      return [`${sign}${tagged}`, `${" ".repeat(BLOCK_WIDTH - amountWidth)}${amount}`];
+    }
+    return [`${sign}${fit(r.label, r.tag)}  ${amount}`];
+  });
   return "```" + lines.join("\n") + "```";
 }

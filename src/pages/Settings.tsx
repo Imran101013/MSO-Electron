@@ -588,7 +588,7 @@ export default function SettingsPage() {
           <Button type="button" variant="ghost" onClick={() => reset()} disabled={!isDirty} className="gap-2 rounded-sm">
             <Undo2 className="w-4 h-4" /> Discard
           </Button>
-          <Button type="submit" disabled={!isDirty || isSubmitting} className="gap-2 rounded-sm shadow-sm">
+          <Button type="submit" disabled={!isDirty || isSubmitting} className="gap-2 rounded-sm">
             <Save className="w-4 h-4" /> Save changes
           </Button>
         </div>
@@ -705,13 +705,13 @@ function Segmented({
       value={value}
       onValueChange={(next) => next && onChange(next)}
       aria-label={label}
-      className="w-fit gap-0 rounded-sm border border-input bg-muted/50 p-0.5"
+      className="w-fit gap-0 rounded-sm bg-background p-1 shadow-inner"
     >
       {options.map((o) => (
         <ToggleGroupItem
           key={o.value}
           value={o.value}
-          className="h-8 rounded-[3px] px-3 text-sm text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-sm"
+          className="h-8 rounded-[3px] px-3 text-sm text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-xs"
         >
           {o.label}
         </ToggleGroupItem>

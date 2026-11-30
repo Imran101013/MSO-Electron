@@ -2,9 +2,10 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-// The ledger table. The head sits on a pale wash and is closed by a double red rule; rows are ruled
-// in blue with every other row tinted (index.css, .ledger-table); a money column takes the `num`
-// class on its head and cells (right-aligned tabular figures, a thin red rule on its left); a
+// The ledger table. The head sits on a pale wash with grey column heads and is closed by a double
+// rule; rows are ruled in grey with every other row tinted (index.css, .ledger-table); a money
+// column takes the `num` class on its head and cells (right-aligned tabular figures, a thin rule on
+// its left); a
 // totals footer has a rule above and a double rule below, as totals are ruled in an account book.
 const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
   ({ className, ...props }, ref) => (
@@ -66,7 +67,7 @@ const TableHead = React.forwardRef<HTMLTableCellElement, React.ThHTMLAttributes<
     <th
       ref={ref}
       className={cn(
-        "h-10 px-4 text-left align-middle text-[11px] font-semibold uppercase tracking-[0.07em] text-primary whitespace-nowrap [&:has([role=checkbox])]:pr-0",
+        "h-9 px-3 text-left align-middle text-[10.5px] font-semibold uppercase tracking-[0.07em] text-muted-foreground whitespace-nowrap [&:has([role=checkbox])]:pr-0",
         className,
       )}
       {...props}
@@ -77,7 +78,7 @@ TableHead.displayName = "TableHead";
 
 const TableCell = React.forwardRef<HTMLTableCellElement, React.TdHTMLAttributes<HTMLTableCellElement>>(
   ({ className, ...props }, ref) => (
-    <td ref={ref} className={cn("px-4 py-2.5 align-middle [&:has([role=checkbox])]:pr-0", className)} {...props} />
+    <td ref={ref} className={cn("px-3 py-1.5 align-middle [&:has([role=checkbox])]:pr-0", className)} {...props} />
   ),
 );
 TableCell.displayName = "TableCell";

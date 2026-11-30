@@ -186,7 +186,7 @@ export default function Members() {
           {isAdmin && (
             <Dialog open={open} onOpenChange={handleDialogClose}>
               <DialogTrigger asChild>
-                <Button className="gap-2 shadow-sm"><Plus className="w-4 h-4" /> Add Member</Button>
+                <Button className="gap-2"><Plus className="w-4 h-4" /> Add Member</Button>
               </DialogTrigger>
               <DialogContent className="sm:max-w-[620px] flex flex-col max-h-[90vh] p-0 gap-0 overflow-hidden">
                 {/* Dialog Header */}
@@ -286,7 +286,7 @@ export default function Members() {
               onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
             />
             {showSuggestions && suggestions.length > 0 && (
-              <div className="absolute top-full left-0 right-0 mt-1 bg-background ledger-sheet border-x border-b border-border rounded-sm shadow-lg z-50 overflow-hidden" onMouseDown={(e) => e.preventDefault()}>
+              <div className="absolute top-full left-0 right-0 mt-1 bg-background ledger-sheet border-x border-b border-edge rounded-sm shadow-lg z-50 overflow-hidden" onMouseDown={(e) => e.preventDefault()}>
                 {suggestions.map((m) => (
                   <button key={m.id} type="button" onClick={() => { setSearchQuery(m.name); setShowSuggestions(false); setTimeout(() => handleViewDetails(m), 100); }}
                     className="w-full text-left px-4 py-2.5 hover:bg-muted transition-colors flex items-center gap-3 border-b border-border/50 last:border-0">

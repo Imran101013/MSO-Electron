@@ -26,17 +26,18 @@ export default function Login() {
     else navigate("/");
   };
 
+  // flat-ui (index.css): the Login screen keeps the plain look, without the soft UI.
   return (
-    <div className="min-h-screen flex bg-background">
+    <div className="flat-ui min-h-screen flex bg-background">
       {/* Left panel: the ledger's cloth cover, a thread line round its edge, with the seal on its label */}
       <div className="relative hidden flex-col items-center justify-center overflow-hidden bg-binding p-12 lg:flex lg:w-1/2">
-        <div aria-hidden className="pointer-events-none absolute inset-4 rounded-sm border border-sidebar-thread/35" />
-        <div className="relative flex flex-col items-center rounded-sm border border-sidebar-primary/50 bg-sidebar-accent/40 px-10 py-9 shadow-[inset_0_0_0_4px_hsl(var(--binding)/0.4)]">
+        <div aria-hidden className="pointer-events-none absolute inset-4 rounded-sm border border-binding-foreground/25" />
+        <div className="relative flex flex-col items-center rounded-sm border border-binding-foreground/30 bg-binding-foreground/[0.08] px-10 py-9 shadow-[inset_0_0_0_4px_hsl(var(--binding)/0.4)]">
           <MsoMark className="mb-6 h-32 w-32 drop-shadow-lg" />
           <h1 className="text-center text-4xl font-bold leading-tight text-binding-foreground">
             Mogh Students<br />Organisation
           </h1>
-          <p className="tracked-label mt-3 text-center text-xs uppercase text-sidebar-primary">Savings &amp; Loan Register</p>
+          <p className="tracked-label mt-3 text-center text-xs uppercase text-binding-foreground/80">Savings &amp; Loan Register</p>
         </div>
         <p className="relative mt-6 max-w-xs text-center text-base text-binding-foreground/70">
           Manage members, finances, and meetings — all in one place.
@@ -76,7 +77,7 @@ export default function Login() {
                 onChange={(e) => setUsername(e.target.value)}
                 required
                 disabled={isLoading}
-                className="h-11 rounded-sm"
+                className="h-11 rounded-sm border-input"
               />
             </div>
             <div className="space-y-2">
@@ -91,7 +92,7 @@ export default function Login() {
                 onChange={(e) => setPassword(e.target.value)}
                 required
                 disabled={isLoading}
-                className="h-11 rounded-sm"
+                className="h-11 rounded-sm border-input"
               />
             </div>
 

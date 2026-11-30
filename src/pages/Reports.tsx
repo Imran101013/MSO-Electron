@@ -145,7 +145,7 @@ export default function ReportsPage() {
       </div>
 
       {/* Reporting period */}
-      <Card className="border border-border/60 ledger-sheet shadow-sm rounded-sm">
+      <Card className="ledger-sheet shadow-sm rounded-sm">
         <CardContent className="flex flex-wrap items-center gap-x-6 gap-y-3 px-5 py-4">
           <div className="flex min-w-[18rem] flex-1 items-start gap-3">
             <div className="w-8 h-8 rounded-sm border-2 border-primary/40 bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
@@ -410,7 +410,7 @@ function Section({
 }) {
   // One card per section, a row per report. The rows lay out by the card's width, not the window's.
   return (
-    <Card className="border border-border/60 shadow-sm rounded-sm overflow-hidden [container-type:inline-size]">
+    <Card className="shadow-sm rounded-sm overflow-hidden [container-type:inline-size]">
       <div className="flex items-center gap-2.5 border-b border-border px-5 py-3">
         {Icon && <div className="w-7 h-7 rounded-sm border-2 border-primary/40 bg-primary/10 text-primary flex items-center justify-center"><Icon className="w-3.5 h-3.5" /></div>}
         <h3 className="text-base font-semibold text-foreground">{title}</h3>

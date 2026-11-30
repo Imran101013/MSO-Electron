@@ -68,26 +68,26 @@ export default function Layout({ children }: LayoutProps) {
 
   return (
     <SidebarProvider>
-      {/* The binding: maroon cloth in both themes, with a cream thread line down its inner edge
-          (index.css, [data-sidebar="sidebar"]). */}
+      {/* The sidebar: the desk grey, with a thread line down its inner edge (index.css,
+          [data-sidebar="sidebar"]). */}
       <Sidebar className="border-r border-sidebar-border">
-        {/* The cover label: the seal and the name, pasted on the binding */}
+        {/* The cover label: the seal and the name, raised on the binding */}
         <SidebarHeader className="px-3 pb-3 pt-4">
-          <div className="flex items-center gap-3 rounded-sm border border-sidebar-primary/45 bg-sidebar-accent/45 px-2.5 py-2.5 shadow-[inset_0_0_0_3px_hsl(var(--sidebar-background)/0.35)]">
+          <div className="flex items-center gap-3 rounded-sm border border-sidebar-primary/30 bg-sidebar-accent/45 px-2.5 py-2.5 shadow-sm">
             <MsoMark className="h-14 w-14 flex-shrink-0" />
             <div className="min-w-0">
-              <p className="font-display text-[30px] font-bold leading-none tracking-tight text-sidebar-accent-foreground">
+              <p className="font-display text-[28px] font-bold leading-none tracking-tight text-sidebar-accent-foreground">
                 MSO
               </p>
-              <p className="mt-1 text-[11px] font-medium leading-tight text-sidebar-foreground/75">
+              <p className="mt-1 text-[10.5px] font-medium leading-tight text-sidebar-foreground/75">
                 Mogh Students Organization
               </p>
             </div>
           </div>
         </SidebarHeader>
 
-        {/* Nav, in three blocks split by a thread line. The entry pages have bright names and
-            brass icons, the rest dimmer names; the page you are on wears the brass label. */}
+        {/* Nav, in three blocks split by a thread line. The entry pages have dark names and blue
+            icons, the rest dimmer names; the page you are on is a pale blue pill with blue text. */}
         <SidebarContent className="px-3 py-3">
           {navSections.map((section, index) => (
             <Fragment key={section.label}>
@@ -103,12 +103,13 @@ export default function Layout({ children }: LayoutProps) {
                             asChild
                             isActive={isActive}
                             className={cn(
-                              "group/nav relative h-10 gap-3 rounded-sm px-3 py-0 text-[14px] font-medium",
-                              "text-sidebar-foreground/70 transition-colors duration-150",
+                              "group/nav relative h-10 gap-3 rounded-sm px-3 py-0 text-[13px] font-medium",
+                              "text-sidebar-foreground/70 transition-[color,background-color,box-shadow] duration-150",
                               section.entry && "font-semibold text-sidebar-accent-foreground",
-                              "hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground",
-                              "data-[active=true]:bg-sidebar-primary data-[active=true]:font-semibold data-[active=true]:text-sidebar-primary-foreground",
-                              "data-[active=true]:shadow-[0_1px_0_hsl(var(--sidebar-primary-foreground)/0.35),inset_0_0_0_1px_hsl(var(--sidebar-primary-foreground)/0.12)] data-[active=true]:hover:bg-sidebar-primary",
+                              // Soft UI: a row rises under the pointer; the open page is pressed in.
+                              "hover:bg-sidebar hover:text-sidebar-accent-foreground hover:shadow-xs",
+                              "data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold data-[active=true]:text-sidebar-primary data-[active=true]:shadow-inner",
+                              "data-[active=true]:hover:bg-sidebar-accent data-[active=true]:hover:text-sidebar-primary data-[active=true]:hover:shadow-inner",
                             )}
                           >
                             <Link to={item.href}>
@@ -116,7 +117,7 @@ export default function Layout({ children }: LayoutProps) {
                                 className={cn(
                                   "size-4 shrink-0 transition-colors duration-150",
                                   isActive
-                                    ? "text-sidebar-primary-foreground"
+                                    ? "text-sidebar-primary"
                                     : section.entry
                                       ? "text-sidebar-primary"
                                       : "text-sidebar-foreground/55 group-hover/nav:text-sidebar-accent-foreground",
@@ -139,7 +140,7 @@ export default function Layout({ children }: LayoutProps) {
       {/* min-w-0: wide content (a table with many columns) scrolls inside its own box instead of
           stretching the whole page wider than the window. */}
       <SidebarInset className="min-w-0 bg-background">
-        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b border-border bg-card/95 px-5 shadow-sm backdrop-blur-md">
+        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b border-edge bg-card/95 px-5 shadow-bar backdrop-blur-md">
           <SidebarTrigger className="-ml-1 rounded-sm text-muted-foreground hover:text-foreground" />
           <Separator orientation="vertical" className="h-5 opacity-60" />
           {/* The Members page has its own search over its list, so this one is left out there. */}
@@ -171,7 +172,7 @@ export default function Layout({ children }: LayoutProps) {
                   {displayName}
                 </p>
                 {user?.fullName && (
-                  <p className="text-[11px] leading-tight text-muted-foreground">
+                  <p className="text-[10.5px] leading-tight text-muted-foreground">
                     {user.email}
                   </p>
                 )}

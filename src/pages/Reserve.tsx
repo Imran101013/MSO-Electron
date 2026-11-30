@@ -93,7 +93,7 @@ export default function Reserve() {
           <ViewReportButton request={{ kind: "reserve-ledger" }} label="Reserve Fund Ledger" size="default" />
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-              <Button className="gap-2 shadow-sm rounded-sm">
+              <Button className="gap-2 rounded-sm">
                 <Plus className="w-4 h-4" /> Add Transaction
               </Button>
             </DialogTrigger>

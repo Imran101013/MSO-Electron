@@ -15,6 +15,9 @@ import { useSettings } from "@/contexts/SettingsContext";
 import { useMembers } from "@/hooks/useMembers";
 import { useContributions } from "@/hooks/useContributions";
 import { useMeetings } from "@/hooks/useMeetings";
+import { useAttendance } from "@/hooks/useAttendance";
+import AwayTag from "@/components/AwayTag";
+import { awayMarks } from "@/lib/awayMarks";
 import { useLoans } from "@/hooks/useLoans";
 import { onMeetingSaved } from "@/lib/events";
 import { useTotalBudget } from "@/hooks/useTotalBudget";
@@ -28,6 +31,7 @@ export default function Budget() {
   const { contributions, isLoading: contributionsLoading, fetchContributions } = useContributions();
   const { meetings, isLoading: meetingsLoading, fetchMeetings } = useMeetings();
   const { installments, isLoading: loansLoading } = useLoans();
+  const { attendance, fetchAttendance } = useAttendance();
   const { settings } = useSettings();
   const location = useLocation();
   const isLoading = membersLoading || contributionsLoading || meetingsLoading || loansLoading;
@@ -36,6 +40,7 @@ export default function Budget() {
   useEffect(() => {
     fetchMeetings();
     fetchContributions();
+    fetchAttendance();
   }, [location.pathname]);
 
   // Also refetch immediately when a meeting is saved from the Meetings page
@@ -43,6 +48,7 @@ export default function Budget() {
     return onMeetingSaved(() => {
       fetchMeetings();
       fetchContributions();
+      fetchAttendance();
     });
   }, []);
 
@@ -66,6 +72,17 @@ export default function Budget() {
   );
 
   const contributionsPaged = usePaged(latestMeetingContributions, latestMeeting?.id ?? null);
+
+  // Who wasn't present at the latest meeting, so a payment from a member on leave is tagged.
+  const latestMarks = useMemo(
+    () =>
+      awayMarks(
+        attendance
+          .filter((a) => a.meeting_id === latestMeeting?.id)
+          .map((a) => ({ memberId: a.member_id, present: a.present, onLeave: a.on_leave })),
+      ),
+    [attendance, latestMeeting],
+  );
 
   // Loan installments have no meeting_id, only a payment date — members pay both their
   // contribution and any loan installment on meeting day, so same-date installments are
@@ -200,10 +217,11 @@ export default function Budget() {
                       const member = members.find((m) => m.id === c.member_id);
                       return (
                         <TableRow key={c.id}>
-                          <TableCell className="max-w-0 truncate px-5 py-2 font-medium text-foreground">
+                          <TableCell className="max-w-0 truncate px-5 py-1.5 font-medium text-foreground">
                             {member?.name || "Unknown"}
+                            {latestMarks.has(c.member_id) && <AwayTag mark={latestMarks.get(c.member_id)!} />}
                           </TableCell>
-                          <TableCell className="num figure w-32 px-5 py-2 font-semibold text-foreground">
+                          <TableCell className="num figure w-32 px-5 py-1.5 font-semibold text-foreground">
                             {c.amount.toLocaleString()}
                           </TableCell>
                         </TableRow>
@@ -212,8 +230,8 @@ export default function Budget() {
                   </TableBody>
                   <TableFooter>
                     <TableRow>
-                      <TableCell className="px-5 py-2">Total</TableCell>
-                      <TableCell className="num figure px-5 py-2 text-foreground">{latestMeetingTotal.toLocaleString()}</TableCell>
+                      <TableCell className="px-5 py-1.5">Total</TableCell>
+                      <TableCell className="num figure px-5 py-1.5 text-foreground">{latestMeetingTotal.toLocaleString()}</TableCell>
                     </TableRow>
                   </TableFooter>
                 </Table>

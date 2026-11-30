@@ -18,6 +18,8 @@ import ViewReportButton from "@/components/ViewReportButton";
 import AmountsNote from "@/components/AmountsNote";
 import { thisYearToDate } from "@/utils/accounting";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import AwayTag from "@/components/AwayTag";
+import { awayMarks, type AwayMark } from "@/lib/awayMarks";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DatePicker } from "@/components/ui/date-picker";
 import { useMeetings, DbMeeting, DbUpcomingMeeting } from "@/hooks/useMeetings";
@@ -409,7 +411,7 @@ export default function Meetings() {
               }}
             >
               <DialogTrigger asChild>
-                <Button className="gap-2 shadow-sm">
+                <Button className="gap-2">
                   <Plus className="w-4 h-4" /> Add New Meeting
                 </Button>
               </DialogTrigger>
@@ -620,18 +622,18 @@ export default function Meetings() {
                           <Table className="table-fixed">
                             <TableHeader>
                               <TableRow>
-                                <TableHead className="px-3">Member</TableHead>
-                                <TableHead className="w-[13.5rem] px-3">Present</TableHead>
-                                <TableHead className="num w-40 px-3">Amount</TableHead>
+                                <TableHead className="px-2.5">Member</TableHead>
+                                <TableHead className="w-[13.5rem] px-2.5">Present</TableHead>
+                                <TableHead className="num w-40 px-2.5">Amount</TableHead>
                               </TableRow>
                             </TableHeader>
                             <TableBody>
                               {addPaged.rows.map((mc) => (
                                 <TableRow key={mc.memberId}>
-                                  <TableCell className="px-3 py-2">
+                                  <TableCell className="px-2.5 py-1.5">
                                     <div className="flex min-w-0 items-center gap-2">
                                       <Avatar className="h-7 w-7 rounded-sm">
-                                        <AvatarFallback className="rounded-sm border border-primary/20 bg-ledger-wash text-[11px] font-semibold text-primary">
+                                        <AvatarFallback className="rounded-sm border border-primary/20 bg-ledger-wash text-[10.5px] font-semibold text-primary">
                                           {mc.memberName
                                             .split(" ")
                                             .map((n) => n[0])
@@ -643,7 +645,7 @@ export default function Meetings() {
                                       </span>
                                     </div>
                                   </TableCell>
-                                  <TableCell className="px-3 py-2">
+                                  <TableCell className="px-2.5 py-1.5">
                                     <AttendanceToggle
                                       value={mc.status}
                                       memberName={mc.memberName}
@@ -652,7 +654,7 @@ export default function Meetings() {
                                       }
                                     />
                                   </TableCell>
-                                  <TableCell className="num px-3 py-2">
+                                  <TableCell className="num px-2.5 py-1.5">
                                     <Input
                                       type="number"
                                       placeholder={mc.status === "absent" ? "Not accepted" : "0"}
@@ -1013,28 +1015,28 @@ export default function Meetings() {
                                   </p>
                                 ) : (
                                   <div className="space-y-3">
-                                    <div className="grid grid-cols-3 gap-3">
-                                      <div className="p-4 rounded-sm border-2 border-secondary/40 bg-secondary/10 text-center">
-                                        <p className="text-xs font-semibold text-secondary mb-1">
+                                    <div className="grid grid-cols-3 gap-10">
+                                      <div className="p-1 rounded-sm border border-border text-center">
+                                        <p className="text-[10.5px] font-medium text-muted-foreground">
                                           Present
                                         </p>
-                                        <p className="figure text-3xl font-bold text-secondary">
+                                        <p className="figure text-lg font-semibold text-foreground">
                                           {viewRecord.presentCount}
                                         </p>
                                       </div>
-                                      <div className="p-4 rounded-sm border-2 border-destructive/40 bg-destructive/10 text-center">
-                                        <p className="text-xs font-semibold text-destructive mb-1">
+                                      <div className="p-1 rounded-sm border border-border text-center">
+                                        <p className="text-[10.5px] font-medium text-muted-foreground">
                                           Absent
                                         </p>
-                                        <p className="figure text-3xl font-bold text-destructive">
+                                        <p className="figure text-lg font-semibold text-foreground">
                                           {viewRecord.absent.length}
                                         </p>
                                       </div>
-                                      <div className="p-4 rounded-sm border-2 border-primary/35 bg-primary/[0.06] text-center">
-                                        <p className="text-xs font-semibold text-primary mb-1">
+                                      <div className="p-1 rounded-sm border border-border text-center">
+                                        <p className="text-[10.5px] font-medium text-muted-foreground">
                                           On leave
                                         </p>
-                                        <p className="figure text-3xl font-bold text-primary">
+                                        <p className="figure text-lg font-semibold text-foreground">
                                           {viewRecord.onLeave.length}
                                         </p>
                                       </div>
@@ -1058,18 +1060,8 @@ export default function Meetings() {
                                         />
                                       )}
                                     </div>
-                                    {viewRecord.onLeave.length > 0 && (
-                                      <div>
-                                        <p className="text-xs font-semibold text-muted-foreground mb-2">
-                                          On leave ({viewRecord.onLeave.length})
-                                        </p>
-                                        <NameList
-                                          names={viewRecord.onLeave}
-                                          resetKey={viewRecord.meeting.id}
-                                          noun="members on leave"
-                                        />
-                                      </div>
-                                    )}
+                                    {/* Members on leave have no list of their own: they are
+                                        tagged On leave in the Savings table below. */}
                                   </div>
                                 )}
                               </div>
@@ -1077,16 +1069,22 @@ export default function Meetings() {
                               {/* Savings */}
                               <div>
                                 <SectionLabel>Savings</SectionLabel>
+                                {/* Absent members who paid nothing are left out (they are
+                                    listed above). Members on leave stay in, tagged On leave,
+                                    whether or not they sent their savings; an absent member
+                                    with an amount would be tagged Absent. */}
                                 <AmountTable
-                                  rows={viewRecord.savings.filter(
-                                    (r) =>
-                                      !(
-                                        Number(r.amount) === 0 &&
-                                        viewRecord.attendance.find(
-                                          (a) => a.memberId === r.memberId,
-                                        )?.present === false
-                                      ),
-                                  )}
+                                  rows={viewRecord.savings.filter((r) => {
+                                    const mark = viewRecord.attendance.find(
+                                      (a) => a.memberId === r.memberId,
+                                    );
+                                    return !(
+                                      Number(r.amount) === 0 &&
+                                      mark?.present === false &&
+                                      !mark.onLeave
+                                    );
+                                  })}
+                                  marks={awayMarks(viewRecord.attendance)}
                                   totalLabel="Total savings"
                                   empty="No savings were collected."
                                 />
@@ -1332,7 +1330,7 @@ function AttendanceToggle({ value, onChange, memberName, paid = false }: { value
       value={value ?? ""}
       onValueChange={(next) => next && onChange(next as AttendanceStatus)}
       aria-label={`Attendance of ${memberName}`}
-      className="w-fit gap-0 rounded-sm border border-input bg-muted/50 p-0.5"
+      className="w-fit gap-0 rounded-sm bg-background p-1 shadow-inner"
     >
       {options.map((o) => (
         <ToggleGroupItem
@@ -1340,7 +1338,7 @@ function AttendanceToggle({ value, onChange, memberName, paid = false }: { value
           value={o.value}
           disabled={paid && o.value === "absent"}
           title={paid && o.value === "absent" ? "Paid savings at this meeting, so can't be marked absent" : undefined}
-          className={cn("h-7 rounded-[3px] px-2.5 text-xs text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:font-semibold data-[state=on]:shadow-sm", o.on)}
+          className={cn("h-7 rounded-[3px] px-2.5 text-xs text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:font-semibold data-[state=on]:shadow-xs", o.on)}
         >
           {o.label}
         </ToggleGroupItem>
@@ -1371,10 +1369,12 @@ function SectionLabel({ children }: { children: ReactNode }) {
 }
 
 /** Member / amount list with a total row, matching the lists in the WhatsApp message. */
-function AmountTable({ rows, totalLabel, empty }: {
+function AmountTable({ rows, totalLabel, empty, marks }: {
   rows: AmountRow[];
   totalLabel: string;
   empty: string;
+  /** Members not present at the meeting: their name is tagged On leave or Absent. */
+  marks?: Map<string, AwayMark>;
 }) {
   const paged = usePaged(rows);
   if (rows.length === 0) return <p className="text-sm text-muted-foreground">{empty}</p>;
@@ -1392,7 +1392,10 @@ function AmountTable({ rows, totalLabel, empty }: {
         <TableBody>
           {paged.rows.map((r, i) => (
             <TableRow key={`${r.memberId}-${i}`}>
-              <TableCell className="font-medium">{r.name}</TableCell>
+              <TableCell className="font-medium">
+                {r.name}
+                {marks?.has(r.memberId) && <AwayTag mark={marks.get(r.memberId)!} />}
+              </TableCell>
               <TableCell className={cn("num figure", Number(r.amount) > 0 ? "font-semibold text-foreground" : "text-muted-foreground")}>
                 {formatAmount(r.amount)}
               </TableCell>

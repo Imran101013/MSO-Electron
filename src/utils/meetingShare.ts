@@ -140,7 +140,7 @@ export function formatMeetingMessage(record: MeetingRecord, settings: ShareSetti
   const date = (key: string) => formatDay(key, settings);
   const longDate = (key: string) => `${format(parseLocalDate(key.slice(0, 10)), "EEEE")}, ${date(key)}`;
   // Members' figures with a total; a member who paid nothing shows why, if their attendance says.
-  const table = (rows: AmountRow[], nothing?: (memberId: string) => string, tag?: (r: AmountRow) => string | undefined) =>
+  const table = (rows: AmountRow[], nothing?: (memberId: string) => number | string, tag?: (r: AmountRow) => string | undefined) =>
     figureBlock([
       ...rows.map((r) => ({
         label: r.name,
@@ -150,13 +150,26 @@ export function formatMeetingMessage(record: MeetingRecord, settings: ShareSetti
       "rule",
       { label: "Total", amount: sum(rows) },
     ]);
-  const paidNothing = (memberId: string) => {
-    const a = attendance.find((x) => x.memberId === memberId);
-    return a?.onLeave ? "on leave" : a && !a.present ? "absent" : "–";
+  const markOf = (memberId: string) => attendance.find((x) => x.memberId === memberId);
+  const isAbsent = (memberId: string) => {
+    const a = markOf(memberId);
+    return !!a && !a.present && !a.onLeave;
   };
-  // On leave but sent their savings: marked, so they can see it arrived and why there's no absence charge.
-  const sentOnLeave = (r: AmountRow) =>
-    Number(r.amount) > 0 && attendance.find((x) => x.memberId === r.memberId)?.onLeave ? "(L)" : undefined;
+  const isOnLeave = (memberId: string) => {
+    const a = markOf(memberId);
+    return !!a && !a.present && a.onLeave;
+  };
+  // As in the Meeting Details dialog: absent members who paid nothing are left out of Savings
+  // (they are listed under Attendance); members on leave stay in, tagged (L), with 0 if they sent
+  // nothing; an absent member with an amount is tagged (A). Short tags, so a name, its tag and
+  // the amount fit on one line.
+  const savingsRows = savings.filter((r) => !(Number(r.amount) === 0 && isAbsent(r.memberId)));
+  const paidNothing = (memberId: string) => (isOnLeave(memberId) ? 0 : "–");
+  const awayTag = (r: AmountRow) => (isOnLeave(r.memberId) ? "(L)" : isAbsent(r.memberId) ? "(A)" : undefined);
+  const tagKey = [
+    savingsRows.some((r) => isOnLeave(r.memberId)) && "(L) on leave",
+    savingsRows.some((r) => isAbsent(r.memberId)) && "(A) absent",
+  ].filter(Boolean).join(" · ");
 
   const out: string[] = [...letterhead(settings, "Monthly Meeting Record"), `📅 ${longDate(meeting.meeting_date)}`];
   if (record.venue) out.push(`📍 ${record.venue}`);
@@ -166,9 +179,11 @@ export function formatMeetingMessage(record: MeetingRecord, settings: ShareSetti
 
   if (attendance.length) {
     out.push("", heading("Attendance"), `Present ${presentCount} · Absent ${absent.length} · On leave ${onLeave.length}`);
+    if (absent.length) out.push("", "Absent members:", ...absent.map((name, i) => `${i + 1}. ${name}`));
   }
 
-  out.push("", heading("Savings"), savings.length ? table(savings, paidNothing, sentOnLeave) : "No members recorded.");
+  out.push("", heading("Savings"), savingsRows.length ? table(savingsRows, paidNothing, awayTag) : "No members recorded.");
+  if (tagKey) out.push(`_${tagKey}_`);
   out.push("", heading("Loans collected"), collected.length ? table(collected) : "No loan repayments were received.");
   if (newLoans.length) out.push("", heading("New loans issued"), table(newLoans));
 

@@ -276,21 +276,21 @@ export default function AuditLog() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead className="h-9">Detail</TableHead>
-                        {columns.map((c) => <TableHead key={c} className="text-xs font-semibold uppercase tracking-wider h-9">{c}</TableHead>)}
+                        <TableHead className="h-8">Detail</TableHead>
+                        {columns.map((c) => <TableHead key={c} className="text-xs font-semibold uppercase tracking-wider h-8">{c}</TableHead>)}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {viewed.fields.map((f) => (
                         <TableRow key={f.label} className="hover:bg-transparent">
-                          <TableCell className="py-2 text-sm text-muted-foreground">{f.label}</TableCell>
+                          <TableCell className="py-1.5 text-sm text-muted-foreground">{f.label}</TableCell>
                           {entryToView.action === "update" ? (
                             <>
-                              <TableCell className="py-2 text-sm">{f.before}</TableCell>
-                              <TableCell className="py-2 text-sm font-medium">{f.after}</TableCell>
+                              <TableCell className="py-1.5 text-sm">{f.before}</TableCell>
+                              <TableCell className="py-1.5 text-sm font-medium">{f.after}</TableCell>
                             </>
                           ) : (
-                            <TableCell className="py-2 text-sm">{entryToView.action === "delete" ? f.before : f.after}</TableCell>
+                            <TableCell className="py-1.5 text-sm">{entryToView.action === "delete" ? f.before : f.after}</TableCell>
                           )}
                         </TableRow>
                       ))}

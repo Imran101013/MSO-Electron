@@ -243,8 +243,8 @@ export default function Dashboard() {
         </div>
         {/* The balance the khata is kept for: the money in the bank. */}
         <div className="sm:text-right">
-          <p className="text-[13px] font-medium text-muted-foreground">Total Budget · in the bank account</p>
-          <p className="figure text-[34px] font-semibold leading-none tracking-tight text-foreground">
+          <p className="text-[12px] font-medium text-muted-foreground">Total Budget · in the bank account</p>
+          <p className="figure text-[31px] font-semibold leading-none tracking-tight text-foreground">
             {isLoading || budgetLoading ? "—" : totalBudget.toLocaleString()}
           </p>
           <p className="mt-1.5 text-xs text-muted-foreground">{today}</p>
@@ -315,10 +315,10 @@ export default function Dashboard() {
               <Table>
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead className="h-9 px-5">Member</TableHead>
-                    <TableHead className="h-9 px-3">Issued</TableHead>
-                    <TableHead className="h-9 px-3">Due by</TableHead>
-                    <TableHead className="h-9 px-5 num">
+                    <TableHead className="h-8 px-5">Member</TableHead>
+                    <TableHead className="h-8 px-2.5">Issued</TableHead>
+                    <TableHead className="h-8 px-2.5">Due by</TableHead>
+                    <TableHead className="h-8 px-5 num">
                       Outstanding
                     </TableHead>
                   </TableRow>
@@ -326,7 +326,7 @@ export default function Dashboard() {
                 <TableBody>
                   {activeLoanRows.slice(0, LOAN_ROWS).map((loan) => (
                     <TableRow key={loan.id}>
-                      <TableCell className="px-3 py-2">
+                      <TableCell className="px-5 py-1.5">
                         <p className="font-medium text-foreground truncate">
                           {loan.member_name || "Unknown member"}
                         </p>
@@ -346,10 +346,10 @@ export default function Dashboard() {
                           )}
                         </p>
                       </TableCell>
-                      <TableCell className="figure px-3 py-2 text-muted-foreground">
+                      <TableCell className="figure px-2.5 py-1.5 text-muted-foreground">
                         {format(localDate(loan.loan_date), settings.dateFormat)}
                       </TableCell>
-                      <TableCell className="px-3 py-2">
+                      <TableCell className="px-2.5 py-1.5">
                         <span
                           className={`figure ${loan.overdue ? "text-destructive font-semibold" : "text-foreground"}`}
                         >
@@ -364,7 +364,7 @@ export default function Dashboard() {
                           </Badge>
                         )}
                       </TableCell>
-                      <TableCell className="num px-3 py-2">
+                      <TableCell className="num px-2.5 py-1.5">
                         <p className="figure font-semibold text-foreground whitespace-nowrap">
                           {amount(loan.remaining_amount)}
                         </p>
@@ -379,13 +379,13 @@ export default function Dashboard() {
                 </TableBody>
                 <TableFooter>
                   <TableRow>
-                    <TableCell colSpan={3} className="px-5 py-2">
+                    <TableCell colSpan={3} className="px-5 py-1.5">
                       Total outstanding
                       <span className="figure ml-1.5 text-xs font-normal text-muted-foreground">
                         {activeLoanRows.length} loan{activeLoanRows.length === 1 ? "" : "s"}
                       </span>
                     </TableCell>
-                    <TableCell className="num figure px-3 py-2 text-foreground">{amount(activeLoans)}</TableCell>
+                    <TableCell className="num figure px-2.5 py-1.5 text-foreground">{amount(activeLoans)}</TableCell>
                   </TableRow>
                 </TableFooter>
               </Table>
@@ -439,7 +439,7 @@ export default function Dashboard() {
           </CardHeader>
           <CardContent className="p-0">
             {!meetingsLoading && (
-              <p className="px-5 pt-3 pb-0.5 text-[13px] font-semibold text-foreground">
+              <p className="px-5 pt-3 pb-0.5 text-[12px] font-semibold text-foreground">
                 Upcoming meeting
               </p>
             )}
@@ -518,7 +518,7 @@ export default function Dashboard() {
                 <div className="border-t border-border">
                   <div className="px-5 pt-2.5 pb-2">
                     <div className="flex items-baseline justify-between gap-3">
-                      <p className="text-[13px] font-semibold text-foreground">
+                      <p className="text-[12px] font-semibold text-foreground">
                         Last meeting
                       </p>
                       <p className="figure text-xs text-foreground whitespace-nowrap">
@@ -554,7 +554,7 @@ export default function Dashboard() {
                       {last.attendance.length > 0 ? (
                         <dl className="grid grid-cols-3 divide-x divide-border border-y border-border text-center">
                           <div className="py-2">
-                            <dt className="text-[11px] text-muted-foreground">
+                            <dt className="text-[10.5px] text-muted-foreground">
                               Present
                             </dt>
                             <dd className="figure text-base font-semibold text-foreground">
@@ -562,7 +562,7 @@ export default function Dashboard() {
                             </dd>
                           </div>
                           <div className="py-2">
-                            <dt className="text-[11px] text-muted-foreground">
+                            <dt className="text-[10.5px] text-muted-foreground">
                               On leave
                             </dt>
                             <dd className="figure text-base font-semibold text-foreground">
@@ -570,7 +570,7 @@ export default function Dashboard() {
                             </dd>
                           </div>
                           <div className="py-2">
-                            <dt className="text-[11px] text-muted-foreground">
+                            <dt className="text-[10.5px] text-muted-foreground">
                               Absent
                             </dt>
                             <dd

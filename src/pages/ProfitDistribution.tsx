@@ -461,40 +461,40 @@ export default function ProfitDistribution() {
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="h-9 px-5">Member</TableHead>
-                  <TableHead className="h-9 px-3 num">Savings on 31/12</TableHead>
-                  <TableHead className="h-9 px-3 num">Share</TableHead>
-                  <TableHead className="h-9 px-3 num">Share of {membersPct}%</TableHead>
-                  <TableHead className="h-9 px-3 num">Absences</TableHead>
-                  <TableHead className="h-9 px-3 num">Absence charge</TableHead>
-                  <TableHead className="h-9 px-5 num">Dividend</TableHead>
+                  <TableHead className="h-8 px-5">Member</TableHead>
+                  <TableHead className="h-8 px-2.5 num">Savings on 31/12</TableHead>
+                  <TableHead className="h-8 px-2.5 num">Share</TableHead>
+                  <TableHead className="h-8 px-2.5 num">Share of {membersPct}%</TableHead>
+                  <TableHead className="h-8 px-2.5 num">Absences</TableHead>
+                  <TableHead className="h-8 px-2.5 num">Absence charge</TableHead>
+                  <TableHead className="h-8 px-5 num">Dividend</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {membersPaged.rows.map((r) => (
                   <TableRow key={r.memberId}>
-                    <TableCell className="px-5 py-2 font-medium whitespace-nowrap">{r.name}</TableCell>
-                    <TableCell className="figure px-3 py-2 num">{r.savings > EPS ? amount(r.savings) : "—"}</TableCell>
-                    <TableCell className="figure px-3 py-2 num text-muted-foreground">{(r.ratio * 100).toFixed(2)}%</TableCell>
-                    <TableCell className="figure px-3 py-2 num">{amount(r.gross)}</TableCell>
-                    <TableCell className="figure px-3 py-2 num">{r.absences || "—"}</TableCell>
-                    <TableCell className={cn("figure px-3 py-2 text-right", r.penalty > EPS && "text-destructive")}>
+                    <TableCell className="px-5 py-1.5 font-medium whitespace-nowrap">{r.name}</TableCell>
+                    <TableCell className="figure px-2.5 py-1.5 num">{r.savings > EPS ? amount(r.savings) : "—"}</TableCell>
+                    <TableCell className="figure px-2.5 py-1.5 num text-muted-foreground">{(r.ratio * 100).toFixed(2)}%</TableCell>
+                    <TableCell className="figure px-2.5 py-1.5 num">{amount(r.gross)}</TableCell>
+                    <TableCell className="figure px-2.5 py-1.5 num">{r.absences || "—"}</TableCell>
+                    <TableCell className={cn("figure px-2.5 py-1.5 text-right", r.penalty > EPS && "text-destructive")}>
                       {r.penalty > EPS ? `−${amount(r.penalty)}` : "—"}
                       {r.waived > EPS && <span className="block text-xs text-muted-foreground">{amount(r.waived)} waived</span>}
                     </TableCell>
-                    <TableCell className="figure px-5 py-2 num font-semibold text-secondary">{amount(r.dividend)}</TableCell>
+                    <TableCell className="figure px-5 py-1.5 num font-semibold text-secondary">{amount(r.dividend)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
               <TableFooter>
                 <TableRow className="hover:bg-transparent">
-                  <TableCell className="px-5 py-2.5 font-semibold">{view.rows.length} members</TableCell>
-                  <TableCell className="figure px-3 py-2.5 num font-semibold">{view.totalSavings > EPS ? amount(view.totalSavings) : "—"}</TableCell>
-                  <TableCell className="figure px-3 py-2.5 num">100.00%</TableCell>
-                  <TableCell className="figure px-3 py-2.5 num font-semibold">{amount(view.pool)}</TableCell>
-                  <TableCell className="figure px-3 py-2.5 num">{view.absences}</TableCell>
-                  <TableCell className="figure px-3 py-2.5 num">{view.absencePenalties > EPS ? `−${amount(view.absencePenalties)}` : "—"}</TableCell>
-                  <TableCell className="figure px-5 py-2.5 num font-bold">{amount(view.dividends)}</TableCell>
+                  <TableCell className="px-5 py-1.5 font-semibold">{view.rows.length} members</TableCell>
+                  <TableCell className="figure px-2.5 py-1.5 num font-semibold">{view.totalSavings > EPS ? amount(view.totalSavings) : "—"}</TableCell>
+                  <TableCell className="figure px-2.5 py-1.5 num">100.00%</TableCell>
+                  <TableCell className="figure px-2.5 py-1.5 num font-semibold">{amount(view.pool)}</TableCell>
+                  <TableCell className="figure px-2.5 py-1.5 num">{view.absences}</TableCell>
+                  <TableCell className="figure px-2.5 py-1.5 num">{view.absencePenalties > EPS ? `−${amount(view.absencePenalties)}` : "—"}</TableCell>
+                  <TableCell className="figure px-5 py-1.5 num font-bold">{amount(view.dividends)}</TableCell>
                 </TableRow>
               </TableFooter>
             </Table>
@@ -518,14 +518,14 @@ export default function ProfitDistribution() {
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="h-9 px-5">Year · AGM</TableHead>
-                  <TableHead className="h-9 px-3 num">Bank profit</TableHead>
-                  <TableHead className="h-9 px-3 num"><span className="text-muted-foreground/60 mr-1">+</span>Loan interest</TableHead>
-                  <TableHead className="h-9 px-3 num"><span className="text-muted-foreground/60 mr-1">+</span>Penalties</TableHead>
-                  <TableHead className="h-9 px-3 num"><span className="text-muted-foreground/60 mr-1">+</span>Absence charges</TableHead>
-                  <TableHead className="h-9 px-3 num"><span className="text-muted-foreground/60 mr-1">=</span>Total</TableHead>
-                  <TableHead className="h-9 px-3 num">Reserve</TableHead>
-                  <TableHead className="h-9 px-5 num">Dividends</TableHead>
+                  <TableHead className="h-8 px-5">Year · AGM</TableHead>
+                  <TableHead className="h-8 px-2.5 num">Bank profit</TableHead>
+                  <TableHead className="h-8 px-2.5 num"><span className="text-muted-foreground/60 mr-1">+</span>Loan interest</TableHead>
+                  <TableHead className="h-8 px-2.5 num"><span className="text-muted-foreground/60 mr-1">+</span>Penalties</TableHead>
+                  <TableHead className="h-8 px-2.5 num"><span className="text-muted-foreground/60 mr-1">+</span>Absence charges</TableHead>
+                  <TableHead className="h-8 px-2.5 num"><span className="text-muted-foreground/60 mr-1">=</span>Total</TableHead>
+                  <TableHead className="h-8 px-2.5 num">Reserve</TableHead>
+                  <TableHead className="h-8 px-5 num">Dividends</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -542,21 +542,21 @@ export default function ProfitDistribution() {
                       onClick={() => selectYear(y)}
                       className={cn("cursor-pointer", active && "bg-primary/5 hover:bg-primary/10")}
                     >
-                      <TableCell className="px-5 py-2.5">
+                      <TableCell className="px-5 py-1.5">
                         <p className="figure font-semibold text-foreground">{y}</p>
                         <p className="figure text-xs text-muted-foreground whitespace-nowrap">{fmt(String(d.date))}</p>
                         {oldMethod && <p className="text-xs text-muted-foreground">Old method: bank profit only</p>}
                       </TableCell>
-                      <TableCell className="figure px-3 py-2.5 num whitespace-nowrap">{amount(oldMethod ? total : Number(d.bankProfit || 0))}</TableCell>
-                      <TableCell className="figure px-3 py-2.5 num whitespace-nowrap">{oldMethod ? "—" : amount(Number(d.loanInterest || 0))}</TableCell>
-                      <TableCell className="figure px-3 py-2.5 num whitespace-nowrap">{oldMethod ? "—" : amount(Number(d.loanPenalties || 0))}</TableCell>
-                      <TableCell className="figure px-3 py-2.5 num whitespace-nowrap">{oldMethod ? "—" : amount(Number(d.absencePenalties || 0))}</TableCell>
-                      <TableCell className="figure px-3 py-2.5 num font-semibold whitespace-nowrap">{amount(total)}</TableCell>
-                      <TableCell className="figure px-3 py-2.5 num whitespace-nowrap">
+                      <TableCell className="figure px-2.5 py-1.5 num whitespace-nowrap">{amount(oldMethod ? total : Number(d.bankProfit || 0))}</TableCell>
+                      <TableCell className="figure px-2.5 py-1.5 num whitespace-nowrap">{oldMethod ? "—" : amount(Number(d.loanInterest || 0))}</TableCell>
+                      <TableCell className="figure px-2.5 py-1.5 num whitespace-nowrap">{oldMethod ? "—" : amount(Number(d.loanPenalties || 0))}</TableCell>
+                      <TableCell className="figure px-2.5 py-1.5 num whitespace-nowrap">{oldMethod ? "—" : amount(Number(d.absencePenalties || 0))}</TableCell>
+                      <TableCell className="figure px-2.5 py-1.5 num font-semibold whitespace-nowrap">{amount(total)}</TableCell>
+                      <TableCell className="figure px-2.5 py-1.5 num whitespace-nowrap">
                         {amount(reserve)}
                         <span className="block text-xs text-muted-foreground">{total > 0 ? `${Math.round((reserve / total) * 1000) / 10}%` : ""}</span>
                       </TableCell>
-                      <TableCell className="figure px-5 py-2.5 num font-semibold text-secondary whitespace-nowrap">
+                      <TableCell className="figure px-5 py-1.5 num font-semibold text-secondary whitespace-nowrap">
                         {amount(dividends)}
                         <span className="block text-xs font-normal text-muted-foreground">{d.memberAllocations.length} members</span>
                       </TableCell>
@@ -657,7 +657,7 @@ function DetailTable({ caption, head, numeric, rows, total, noun, resetKey }: { 
         {caption}
       </caption>
       <thead>
-        <tr className="border-b border-border text-[11px] uppercase tracking-wider text-muted-foreground">
+        <tr className="border-b border-border text-[10.5px] uppercase tracking-wider text-muted-foreground">
           {head.map((h, i) => (
             <th key={h} scope="col" className={cn("py-1 font-semibold", i > 0 && "pl-3", right(i) ? "text-right" : "text-left")}>{h}</th>
           ))}

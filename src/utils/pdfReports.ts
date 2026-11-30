@@ -65,17 +65,22 @@ export interface ReportSettings {
 
 type RGB = [number, number, number];
 
+// The app's colour scheme (src/index.css), taken from the MSO seal: its navy (#244272) for
+// headings and rules, its sun gold (#E79B28) for attention lines, a navy-black ink, the seal's
+// steel greys, a pale navy band for totals, and green / rose for money meaning. Gold is too light
+// for text on white paper, so a letter in gold uses goldInk (4.9:1).
 const C = {
-  navy: [36, 66, 118] as RGB,
-  gold: [226, 150, 40] as RGB,
-  ink: [28, 32, 38] as RGB,
-  muted: [104, 112, 124] as RGB,
-  rule: [204, 210, 218] as RGB,
-  zebra: [246, 248, 251] as RGB,
-  band: [233, 238, 246] as RGB,
-  panel: [249, 250, 252] as RGB,
-  good: [28, 110, 68] as RGB,
-  bad: [168, 44, 34] as RGB,
+  navy: [36, 66, 114] as RGB,
+  gold: [231, 155, 40] as RGB,
+  goldInk: [158, 101, 18] as RGB,
+  ink: [18, 28, 43] as RGB,
+  muted: [88, 99, 116] as RGB,
+  rule: [215, 220, 229] as RGB,
+  zebra: [247, 248, 251] as RGB,
+  band: [233, 238, 247] as RGB,
+  panel: [244, 246, 248] as RGB,
+  good: [27, 131, 82] as RGB,
+  bad: [219, 36, 60] as RGB,
   white: [255, 255, 255] as RGB,
 };
 
@@ -1078,6 +1083,31 @@ function cashBook(r: Report, books: Books, p: ReportPeriod) {
   r.signatures(["Prepared by - Treasurer", "Verified by"]);
 }
 
+/**
+ * The member statement's attendance line, after "Meeting attendance in the period: ". Only
+ * meetings where attendance was taken count; meetings on leave are excused and left out of the
+ * rate, and when every meeting was one, there is no rate at all.
+ */
+function attendanceSentence(a: { eligible: number; present: number; absent: number; leave: number; rate: number | null }): string {
+  const counted = a.eligible - a.leave;
+  if (counted <= 0) {
+    return a.leave === 1
+      ? "on leave at the 1 meeting where attendance was taken, which is excused, so there is no attendance rate."
+      : `on leave at all ${a.leave} meetings where attendance was taken, which are excused, so there is no attendance rate.`;
+  }
+  const rate = `(${pct(a.rate, 0)})`;
+  let s: string;
+  if (a.present === counted) {
+    s = counted === 1 ? `present at the 1 meeting where attendance was taken ${rate}` : `present at all ${counted} meetings where attendance was taken ${rate}`;
+  } else if (a.present === 0) {
+    s = counted === 1 ? `absent from the 1 meeting where attendance was taken ${rate}` : `present at none of the ${counted} meetings where attendance was taken ${rate}, absent from all ${counted}`;
+  } else {
+    s = `present at ${a.present} of ${counted} meetings where attendance was taken ${rate}, absent from ${a.absent}`;
+  }
+  if (a.leave > 0) s += `; on leave at ${a.leave} more, which ${a.leave === 1 ? "is" : "are"} excused and not counted`;
+  return `${s}.`;
+}
+
 function memberStatement(r: Report, books: Books, p: ReportPeriod, memberId: string) {
   const cur = r.ctx.currency;
   const m = books.memberById.get(memberId);
@@ -1109,9 +1139,17 @@ function memberStatement(r: Report, books: Books, p: ReportPeriod, memberId: str
   let bal = openingSavings;
   const savingsRows: RowInput[] = [bfRow(6, open ? "Balance brought forward" : "Opening balance", r.d(p.from ?? m.joinDate), openingSavings, 5)];
   const savingsEntries = es.filter((e) => e.kind === "contribution" || e.kind === "profit_member");
+  // A contribution received at a meeting the member was not at: (L) on leave, (A) absent.
+  const awayMark = (meetingId: string | null | undefined) => {
+    const a = meetingId ? m.source.attendance.find((x) => x.meetingId === meetingId) : undefined;
+    return a && !a.present ? (a.onLeave ? " (L)" : " (A)") : "";
+  };
+  let marked = false;
   for (const e of savingsEntries) {
     bal = r2(bal + e.amount);
-    savingsRows.push([r.d(e.date), e.voucher, e.kind === "contribution" ? "Contribution received" : e.particulars, "-", money(e.amount), money(bal)]);
+    const mark = e.kind === "contribution" ? awayMark(e.meetingId) : "";
+    if (mark) marked = true;
+    savingsRows.push([r.d(e.date), e.voucher, e.kind === "contribution" ? `Contribution received${mark}` : e.particulars, "-", money(e.amount), money(bal)]);
   }
   r.table({
     head: ["Date", "Voucher", "Particulars", `Debit (${cur})`, `Credit (${cur})`, `Balance (${cur})`],
@@ -1120,6 +1158,7 @@ function memberStatement(r: Report, books: Books, p: ReportPeriod, memberId: str
     body: savingsRows,
     foot: [["", "", "Totals / closing balance", "-", money(sumOf(savingsEntries, (e) => e.amount)), money(closingSavings)]],
   });
+  if (marked) r.note("(L) savings sent for a meeting the member was on leave at (excused); (A) received for a meeting they were marked absent at.");
 
   r.heading("Loan account");
   const memberLoans = books.loans.filter((l) => l.memberId === m.dbId);
@@ -1197,8 +1236,7 @@ function memberStatement(r: Report, books: Books, p: ReportPeriod, memberId: str
 
   const att = books.attendanceSummary(p).find((a) => a.member.dbId === m.dbId);
   if (att && att.eligible > 0) {
-    const leave = att.leave ? `, not counting ${att.leave} on leave` : "";
-    r.paragraph(`Meeting attendance in the period: present at ${att.present} of ${att.eligible - att.leave} recorded meetings${leave} (${pct(att.rate, 0)}).`, { size: 7.8 });
+    r.paragraph(`Meeting attendance in the period: ${attendanceSentence(att)}`, { size: 7.8 });
   }
   r.gap(2);
   r.note(
@@ -1558,8 +1596,14 @@ function contributionRegister(r: Report, books: Books, p: ReportPeriod) {
     { label: "Contributions received", value: amt(cur, total), tone: "good" },
     { label: "Receipts", value: String(es.length) },
     { label: "Contributing members", value: `${contributors} of ${books.members.filter((m) => m.joinDate <= p.to).length}` },
-    { label: "Average per receipt", value: amt(cur, es.length ? total / es.length : 0) },
   ]);
+
+  // Each member's attendance mark where it explains a cell: "L" on leave (asked the committee
+  // beforehand), "A" absent; keyed memberId|meetingId.
+  const away = new Map<string, "L" | "A">();
+  for (const mr of books.members) {
+    for (const a of mr.source.attendance) if (a.meetingId && !a.present) away.set(`${mr.dbId}|${a.meetingId}`, a.onLeave ? "L" : "A");
+  }
 
   const first = [es[0]?.date, books.meetings[0]?.date].filter((d): d is string => !!d).sort()[0] ?? null;
   let shown = 0;
@@ -1604,6 +1648,9 @@ function contributionRegister(r: Report, books: Books, p: ReportPeriod) {
           m.name,
           ...part.map((c) => {
             const v = cell(m.dbId, c.id);
+            // "(L)" on leave or "(A)" absent at that meeting, after the amount or alone.
+            const mark = away.get(`${m.dbId}|${c.id}`);
+            if (mark) return v > EPS ? `${whole(v)} (${mark})` : `(${mark})`;
             // Blank: not yet a member at that meeting; "-": a member who paid nothing there.
             return v > EPS ? whole(v) : c.id !== "other" && c.date < m.joinDate ? "" : "-";
           }),
@@ -1637,7 +1684,7 @@ function contributionRegister(r: Report, books: Books, p: ReportPeriod) {
       empty: "No members recorded.",
     });
   }
-  r.note("Each column is a meeting and shows what each member paid at it. \"-\" means a member paid nothing at that meeting; a blank cell means they had not yet joined. \"Other\" is money received outside a meeting. Every receipt, with its voucher number, is listed in the Cash Book.");
+  r.note("Each column is a meeting and shows what each member paid at it. (L) means the member was on leave at that meeting: they asked the committee beforehand, so they are excused, and any amount beside it is savings they sent. (A) means the member was absent, which carries an absence charge. \"-\" means a member paid nothing at that meeting; a blank cell means they had not yet joined. \"Other\" is money received outside a meeting. Every receipt, with its voucher number, is listed in the Cash Book.");
 }
 
 function reserveLedger(r: Report, books: Books, p: ReportPeriod) {
@@ -1862,7 +1909,7 @@ function meetingsRegister(r: Report, books: Books, p: ReportPeriod) {
     marks.set(mr.dbId, mine);
   }
   const markCell = (m: Mark | undefined): CellDef | string =>
-    m === "A" ? { content: "A", styles: { textColor: C.bad, fontStyle: "bold" } } : m === "L" ? { content: "L", styles: { textColor: C.gold, fontStyle: "bold" } } : m ?? "–";
+    m === "A" ? { content: "A", styles: { textColor: C.bad, fontStyle: "bold" } } : m === "L" ? { content: "L", styles: { textColor: C.goldInk, fontStyle: "bold" } } : m ?? "–";
 
   let shown = 0;
   for (const y of periodYears(p, meetings[0]?.date ?? null)) {

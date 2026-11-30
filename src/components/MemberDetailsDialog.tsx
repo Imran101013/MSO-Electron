@@ -224,23 +224,23 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                       <Table>
                         <TableHeader>
                           <TableRow>
-                            <TableHead className="px-3">Date</TableHead>
-                            <TableHead className="px-3">Particulars</TableHead>
-                            <TableHead className="px-3">Attendance</TableHead>
-                            <TableHead className="num px-3">Amount</TableHead>
-                            <TableHead className="num px-3">Balance</TableHead>
+                            <TableHead className="px-2.5">Date</TableHead>
+                            <TableHead className="px-2.5">Particulars</TableHead>
+                            <TableHead className="px-2.5">Attendance</TableHead>
+                            <TableHead className="num px-2.5">Amount</TableHead>
+                            <TableHead className="num px-2.5">Balance</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
                           {savingsPaged.rows.map((s, i) => (
                             <TableRow key={i}>
-                              <TableCell className="figure px-3 py-2">{day(s.date)}</TableCell>
-                              <TableCell className={cn("px-3 py-2", s.kind !== "contribution" && "font-medium text-primary")}>{s.kind === "profit" ? "Profit share" : s.kind === "opening" ? "Brought forward" : "Contribution"}</TableCell>
-                              <TableCell className="px-3 py-2">
+                              <TableCell className="figure px-2.5 py-1.5">{day(s.date)}</TableCell>
+                              <TableCell className={cn("px-2.5 py-1.5", s.kind !== "contribution" && "font-medium text-primary")}>{s.kind === "profit" ? "Profit share" : s.kind === "opening" ? "Brought forward" : "Contribution"}</TableCell>
+                              <TableCell className="px-2.5 py-1.5">
                                 {s.attendance === null ? <span className="text-xs text-muted-foreground">—</span> : <PresenceBadge status={s.attendance} />}
                               </TableCell>
-                              <TableCell className="num figure px-3 py-2 font-semibold">{amount(s.amount)}</TableCell>
-                              <TableCell className="num figure px-3 py-2 text-muted-foreground">{amount(s.balance)}</TableCell>
+                              <TableCell className="num figure px-2.5 py-1.5 font-semibold">{amount(s.amount)}</TableCell>
+                              <TableCell className="num figure px-2.5 py-1.5 text-muted-foreground">{amount(s.balance)}</TableCell>
                             </TableRow>
                           ))}
                         </TableBody>
@@ -278,7 +278,7 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                               <div className="h-1.5 w-full rounded-sm bg-muted overflow-hidden">
                                 <div className="h-full bg-secondary" style={{ width: `${progress}%` }} />
                               </div>
-                              <p className="figure text-[11px] text-muted-foreground mt-1">{progress.toFixed(0)}% repaid</p>
+                              <p className="figure text-[10.5px] text-muted-foreground mt-1">{progress.toFixed(0)}% repaid</p>
                             </div>
                             {l.state === "Overdue" && (
                               <p className="text-xs font-semibold text-destructive">
@@ -318,7 +318,7 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                                 <span className={cn("figure text-right font-semibold border-t border-border/60 pt-1", l.remaining > 0 && "text-destructive")}>{amount(l.remaining)}</span>
                               </div>
                               {(l.income.interest > 0 || l.income.penaltiesCharged > 0) && (
-                                <p className="figure text-[11px] text-muted-foreground px-3 pb-2">
+                                <p className="figure text-[10.5px] text-muted-foreground px-3 pb-2">
                                   {l.income.receivedOn
                                     ? `Interest and penalties collected on ${day(l.income.receivedOn)}, when the loan was repaid in full.`
                                     : "Interest and penalties are calculated when the loan is repaid in full."}
@@ -365,13 +365,13 @@ function Empty({ children }: { children: ReactNode }) {
 
 function SummaryTile({ label, value, unit, sub, tone }: { label: string; value: string; unit?: string; sub: string; tone?: "good" | "bad" }) {
   return (
-    <div className="rounded-sm border border-border bg-card px-3 py-3 min-w-0">
-      <p className="text-[13px] font-medium leading-tight text-muted-foreground">{label}</p>
+    <div className="rounded-sm border border-edge bg-card px-3 py-3 min-w-0 shadow-xs">
+      <p className="text-[12px] font-medium leading-tight text-muted-foreground">{label}</p>
       <p className={cn("figure text-lg font-bold mt-1 leading-tight break-all", tone === "good" ? "text-secondary" : tone === "bad" ? "text-destructive" : "text-foreground")}>
-        {unit && <span className="text-[11px] font-semibold text-muted-foreground mr-1">{unit}</span>}
+        {unit && <span className="text-[10.5px] font-semibold text-muted-foreground mr-1">{unit}</span>}
         {value}
       </p>
-      <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">{sub}</p>
+      <p className="text-[10.5px] text-muted-foreground mt-0.5 leading-snug">{sub}</p>
     </div>
   );
 }

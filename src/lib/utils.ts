@@ -1,6 +1,12 @@
 import { clsx, type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
 import { format, parse, isValid } from "date-fns";
+
+// The soft-UI shadows from tailwind.config.ts, so `shadow-press` replaces `shadow-xs` the way two
+// built-in sizes replace each other (tailwind-merge would otherwise take them for shadow colours).
+const twMerge = extendTailwindMerge({
+  extend: { classGroups: { shadow: [{ shadow: ["press", "press-fill", "bar"] }] } },
+});
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));

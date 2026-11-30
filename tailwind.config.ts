@@ -73,11 +73,34 @@ export default {
           ring: "hsl(var(--sidebar-ring))",
           thread: "hsl(var(--sidebar-thread))",
         },
+        // Soft UI (index.css): the thin lit rim round a sheet, and the frosted desk behind a dialog.
+        // Whole colours with their own alpha, so they take no opacity modifier.
+        edge: "var(--neu-edge)",
+        scrim: "var(--scrim)",
       },
+      // The type scale, set a step below Tailwind's defaults (2026-11-30: the user asked for
+      // slightly smaller type throughout). Body text (text-sm) is 13px.
+      fontSize: {
+        xs: ["0.71875rem", { lineHeight: "1rem" }], // 11.5px
+        sm: ["0.8125rem", { lineHeight: "1.25rem" }], // 13px
+        base: ["0.9375rem", { lineHeight: "1.5rem" }], // 15px
+        lg: ["1.0625rem", { lineHeight: "1.625rem" }], // 17px
+        xl: ["1.1875rem", { lineHeight: "1.75rem" }], // 19px
+        "2xl": ["1.375rem", { lineHeight: "1.875rem" }], // 22px
+        "3xl": ["1.75rem", { lineHeight: "2.125rem" }], // 28px
+        "4xl": ["2.125rem", { lineHeight: "2.5rem" }], // 34px
+      },
+      // Soft UI (index.css): raised xs/sm/md/lg, pressed in (inner), held down (press, and
+      // press-fill on a coloured button), and the header bar's shadow below.
       boxShadow: {
+        'xs': 'var(--shadow-xs)',
         'sm': 'var(--shadow-sm)',
         'md': 'var(--shadow-md)',
         'lg': 'var(--shadow-lg)',
+        'inner': 'var(--shadow-inner)',
+        'press': 'var(--shadow-press)',
+        'press-fill': 'var(--shadow-press-fill)',
+        'bar': 'var(--shadow-bar)',
       },
       borderRadius: {
         xl: "calc(var(--radius) + 0.5rem)",

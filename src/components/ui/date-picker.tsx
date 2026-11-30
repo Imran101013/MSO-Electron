@@ -28,7 +28,12 @@ export function DatePicker({ date, onDateChange, placeholder = "Pick a date", cl
       <PopoverTrigger asChild>
         <Button
           variant="outline"
-          className={cn("w-full justify-start text-left font-normal", !date && "text-muted-foreground", className)}
+          className={cn(
+            // A field, so pressed in like the other fields rather than raised like a button.
+            "w-full justify-start border-transparent bg-background text-left font-normal shadow-inner hover:text-foreground active:shadow-inner",
+            !date && "text-muted-foreground",
+            className,
+          )}
         >
           <CalendarIcon className="mr-2 h-4 w-4" />
           {date ? format(date, "PPP") : placeholder}
