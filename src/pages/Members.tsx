@@ -3,6 +3,8 @@ import { Pagination, PaginationContent, PaginationItem, PaginationLink, Paginati
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Plus, Search, Pencil, Trash2, Eye, Upload, Loader2, Users, Wallet, UserPlus } from "lucide-react";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
@@ -20,11 +22,17 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useAuth } from "@/contexts/AuthContext";
 import { format } from "date-fns";
 import { DatePicker } from "@/components/ui/date-picker";
-import { useMembers, DbMember } from "@/hooks/useMembers";
+import { useMembers, memberHasRecords, DbMember } from "@/hooks/useMembers";
 import { PHOTO_ACCEPT, photoFromFile } from "@/lib/memberPhoto";
 import { useToast } from "@/hooks/use-toast";
 import MemberDetailsDialog from "@/components/MemberDetailsDialog";
 import ViewReportButton from "@/components/ViewReportButton";
+
+// A CNIC as it is typed or pasted, written 12345-1234567-1: digits only, dashes put in.
+const cnicInput = (v: string) => {
+  const d = v.replace(/\D/g, "").slice(0, 13);
+  return [d.slice(0, 5), d.slice(5, 12), d.slice(12)].filter(Boolean).join("-");
+};
 
 // Up to two initials (first and last name) so long names still fit the 40px avatar.
 const initials = (name: string) => {
@@ -36,7 +44,10 @@ const formSchema = z.object({
   name: z.string().min(ORGANIZATION_CONFIG.MINIMUM_NAME_LENGTH, `Name must be at least ${ORGANIZATION_CONFIG.MINIMUM_NAME_LENGTH} characters`),
   fatherName: z.string().min(ORGANIZATION_CONFIG.MINIMUM_NAME_LENGTH, `Father name must be at least ${ORGANIZATION_CONFIG.MINIMUM_NAME_LENGTH} characters`),
   dob: z.date().optional(),
-  email: z.string().email("Invalid email address").optional().or(z.literal("")),
+  cnic: z
+    .string()
+    .trim()
+    .refine((v) => v === "" || ORGANIZATION_CONFIG.CNIC_PATTERN.test(v), "Enter all 13 digits, e.g. 12345-1234567-1"),
   phone: z
     .string()
     .trim()
@@ -54,23 +65,25 @@ export default function Members() {
   const [open, setOpen] = useState(false);
   const [editingMember, setEditingMember] = useState<DbMember | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [memberToDelete, setMemberToDelete] = useState<DbMember | null>(null);
+  const [memberToDelete, setMemberToDelete] = useState<(DbMember & { hasRecords: boolean }) | null>(null);
   const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [searchQuery, setSearchQuery] = useState("");
-  const [showSuggestions, setShowSuggestions] = useState(false);
+  // Current members, or those who left MSO (settled, never deleted).
+  const [list, setList] = useState<"current" | "left">("current");
   const [profilePicturePreview, setProfilePicturePreview] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { toast } = useToast();
   const { settings } = useSettings();
   const membersPerPage = settings.membersPerPage || ORGANIZATION_CONFIG.MEMBERS_PER_PAGE;
 
-  const filteredMembers = members.filter((m) => m.name.toLowerCase().includes(searchQuery.toLowerCase()));
+  const activeMembers = members.filter((m) => !m.left_on);
+  const leftMembers = members.filter((m) => !!m.left_on);
+  const filteredMembers = (list === "left" ? leftMembers : activeMembers).filter((m) => m.name.toLowerCase().includes(searchQuery.toLowerCase()));
   const totalPages = Math.ceil(filteredMembers.length / membersPerPage);
   const currentMembers = filteredMembers.slice((currentPage - 1) * membersPerPage, currentPage * membersPerPage);
-  const suggestions = searchQuery.length > 0 ? members.filter((m) => m.name.toLowerCase().includes(searchQuery.toLowerCase())).slice(0, 5) : [];
-  const newThisMonth = members.filter((m) => {
+  const newThisMonth = activeMembers.filter((m) => {
     const join = new Date(m.join_date);
     const now = new Date();
     return join.getFullYear() === now.getFullYear() && join.getMonth() === now.getMonth();
@@ -79,7 +92,7 @@ export default function Members() {
 
   const form = useForm<MemberFormValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: { name: "", fatherName: "", dob: undefined, email: "", phone: "", address: DEFAULT_MEMBER_ADDRESS, joinDate: undefined, profilePicture: "" },
+    defaultValues: { name: "", fatherName: "", dob: undefined, cnic: "", phone: "", address: DEFAULT_MEMBER_ADDRESS, joinDate: undefined, profilePicture: "" },
   });
 
   const sendMemberDetailsViaWhatsApp = async (member: DbMember) => {
@@ -92,7 +105,7 @@ export default function Members() {
       toast({ title: "Invalid phone", description: "Please enter a valid phone number.", variant: "destructive" });
       return;
     }
-    const message = `Hello ${member.name}, your membership details have been recorded.\n\nName: ${member.name}\nFather: ${member.father_name}\nEmail: ${member.email || "N/A"}\nPhone: ${member.phone}\nAddress: ${member.address || "N/A"}\nJoin Date: ${member.join_date}`;
+    const message = `Hello ${member.name}, your membership details have been recorded.\n\nName: ${member.name}\nFather: ${member.father_name}\nCNIC: ${member.cnic || "N/A"}\nPhone: ${member.phone}\nAddress: ${member.address || "N/A"}\nJoin Date: ${member.join_date}`;
     const encoded = encodeURIComponent(message);
     const url = `https://api.whatsapp.com/send?phone=${phone}&text=${encoded}`;
     const api = (window as any).electronAPI;
@@ -105,7 +118,7 @@ export default function Members() {
   const onSubmit = async (data: MemberFormValues) => {
     setIsSubmitting(true);
     const formData = {
-      name: data.name, father_name: data.fatherName, email: data.email, phone: data.phone,
+      name: data.name, father_name: data.fatherName, cnic: data.cnic, phone: data.phone,
       address: data.address, dob: data.dob ? format(data.dob, "yyyy-MM-dd") : null,
       join_date: format(data.joinDate, "yyyy-MM-dd"), profile_picture: data.profilePicture,
     };
@@ -128,16 +141,26 @@ export default function Members() {
     setEditingMember(member);
     form.reset({
       name: member.name, fatherName: member.father_name, dob: member.dob ? new Date(member.dob) : undefined,
-      email: member.email || "", phone: member.phone || "", address: member.address || DEFAULT_MEMBER_ADDRESS,
+      cnic: member.cnic || "", phone: member.phone || "", address: member.address || DEFAULT_MEMBER_ADDRESS,
       joinDate: new Date(member.join_date), profilePicture: member.profile_picture || "",
     });
     setProfilePicturePreview(member.profile_picture || "");
     setOpen(true);
   };
 
-  const handleDeleteClick = (member: DbMember) => { setMemberToDelete(member); setDeleteDialogOpen(true); };
+  // Only a member with nothing recorded can be deleted (one added by mistake); for anyone else the
+  // dialog explains Leaves MSO instead.
+  const handleDeleteClick = async (member: DbMember) => {
+    const hasRecords = await memberHasRecords(member.id).catch(() => true);
+    setMemberToDelete({ ...member, hasRecords });
+    setDeleteDialogOpen(true);
+  };
   const handleDeleteConfirm = async () => {
-    if (memberToDelete) { await deleteMember(memberToDelete.id, memberToDelete.name); setMemberToDelete(null); }
+    if (memberToDelete && !memberToDelete.hasRecords) { await deleteMember(memberToDelete.id, memberToDelete.name); setMemberToDelete(null); }
+    setDeleteDialogOpen(false);
+  };
+  const openLeaving = () => {
+    if (memberToDelete) handleViewDetails(memberToDelete);
     setDeleteDialogOpen(false);
   };
 
@@ -224,10 +247,10 @@ export default function Members() {
                       </div>
                       {/* Contact Info */}
                       <div className="space-y-3">
-                        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Contact Details</p>
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Identity & Contact</p>
                         <div className="grid grid-cols-2 gap-3">
-                          <FormField control={form.control} name="email" render={({ field }) => (
-                            <FormItem><FormLabel className="text-xs font-medium">Email <span className="text-muted-foreground font-normal">(optional)</span></FormLabel><FormControl><Input placeholder="email@example.com" {...field} className="h-9" /></FormControl><FormMessage className="text-xs" /></FormItem>
+                          <FormField control={form.control} name="cnic" render={({ field }) => (
+                            <FormItem><FormLabel className="text-xs font-medium">CNIC Number <span className="text-muted-foreground font-normal">(optional)</span></FormLabel><FormControl><Input placeholder="12345-1234567-1" inputMode="numeric" {...field} onChange={(e) => field.onChange(cnicInput(e.target.value))} className="h-9" /></FormControl><FormMessage className="text-xs" /></FormItem>
                           )} />
                           <FormField control={form.control} name="phone" render={({ field }) => (
                             <FormItem><FormLabel className="text-xs font-medium">Phone</FormLabel><FormControl><Input placeholder="0300 1234567" {...field} className="h-9" /></FormControl><FormMessage className="text-xs" /></FormItem>
@@ -270,7 +293,7 @@ export default function Members() {
 
       {/* Stat cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <StatCard title="Total Members" value={members.length} icon={Users} iconColor="border-primary/40 bg-primary/10 text-primary" />
+        <StatCard title="Total Members" value={activeMembers.length} icon={Users} iconColor="border-primary/40 bg-primary/10 text-primary" />
         <StatCard title="New This Month" value={newThisMonth} icon={UserPlus} iconColor="border-secondary/40 bg-secondary/10 text-secondary" />
         <StatCard title="Members' Savings" value={totalContributions.toLocaleString()} icon={Wallet} iconColor="border-accent/60 bg-accent/15 text-accent-foreground dark:text-accent" />
       </div>
@@ -278,30 +301,31 @@ export default function Members() {
       {/* Search + List */}
       <Card className="shadow-sm rounded-sm ledger-sheet">
         <CardHeader className="pb-3">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input placeholder="Search members…" className="pl-10 h-10" value={searchQuery}
-              onChange={(e) => { setSearchQuery(e.target.value); setShowSuggestions(e.target.value.length > 0); setCurrentPage(1); }}
-              onFocus={() => searchQuery.length > 0 && setShowSuggestions(true)}
-              onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
-            />
-            {showSuggestions && suggestions.length > 0 && (
-              <div className="absolute top-full left-0 right-0 mt-1 bg-background ledger-sheet border-x border-b border-edge rounded-sm shadow-lg z-50 overflow-hidden" onMouseDown={(e) => e.preventDefault()}>
-                {suggestions.map((m) => (
-                  <button key={m.id} type="button" onClick={() => { setSearchQuery(m.name); setShowSuggestions(false); setTimeout(() => handleViewDetails(m), 100); }}
-                    className="w-full text-left px-4 py-2.5 hover:bg-muted transition-colors flex items-center gap-3 border-b border-border/50 last:border-0">
-                    <Avatar className="h-7 w-7 rounded-sm"><AvatarImage src={m.profile_picture || undefined} /><AvatarFallback className="rounded-sm bg-primary/10 border border-primary/40 text-xs text-primary">{m.name[0]}</AvatarFallback></Avatar>
-                    <div><p className="text-sm font-medium">{m.name}</p><p className="text-xs text-muted-foreground">{m.email}</p></div>
-                  </button>
-                ))}
-              </div>
-            )}
+          {/* The search filters the list below as you type; it has no dropdown of its own, so
+              nothing covers the first row's buttons. */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Input placeholder="Search members…" aria-label="Search members" className="pl-10 h-10" value={searchQuery}
+                onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
+              />
+            </div>
+            <Tabs value={list} onValueChange={(v) => { setList(v as "current" | "left"); setCurrentPage(1); }}>
+              <TabsList className="rounded-sm">
+                <TabsTrigger value="current" className="rounded-sm">Members ({activeMembers.length})</TabsTrigger>
+                <TabsTrigger value="left" className="rounded-sm">Left MSO ({leftMembers.length})</TabsTrigger>
+              </TabsList>
+            </Tabs>
           </div>
         </CardHeader>
         <CardContent className="p-0 overflow-hidden rounded-b-sm">
           {currentMembers.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground text-sm border-t border-border/60">
-              {searchQuery ? "No members found matching your search." : "No members yet. Add the first member to get started."}
+              {searchQuery
+                ? "No members found matching your search."
+                : list === "left"
+                  ? "No one has left MSO. When a member leaves, use Leaves MSO in their details: they are settled and listed here."
+                  : "No members yet. Add the first member to get started."}
             </div>
           ) : (
             // A ruled register sheet: each cell draws its own right and bottom rule, and the sheet
@@ -317,14 +341,23 @@ export default function Members() {
                   </Avatar>
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold text-sm text-foreground truncate" title={member.name}>{member.name}</p>
-                    <p className="text-xs text-muted-foreground">Joined <span className="figure">{format(new Date(member.join_date), settings.dateFormat)}</span></p>
+                    {member.left_on ? (
+                      <div className="text-xs text-muted-foreground">
+                        <Badge variant="outline" className="mr-1.5 px-1.5 py-0 text-[10px]">Left</Badge>
+                        <span className="figure">{format(new Date(`${member.left_on.slice(0, 10)}T00:00`), settings.dateFormat)}</span>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">Joined <span className="figure">{format(new Date(member.join_date), settings.dateFormat)}</span></p>
+                    )}
                   </div>
                   <div className="flex items-center gap-0.5 flex-shrink-0">
                     <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" title="View details" aria-label={`View ${member.name}`} onClick={() => handleViewDetails(member)}><Eye className="w-4 h-4" /></Button>
                     {isAdmin && (
                       <>
                         <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" title="Edit member" aria-label={`Edit ${member.name}`} onClick={() => handleEdit(member)}><Pencil className="w-4 h-4" /></Button>
-                        <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10 focus-visible:text-destructive" title="Delete member" aria-label={`Delete ${member.name}`} onClick={() => handleDeleteClick(member)}><Trash2 className="w-4 h-4" /></Button>
+                        {!member.left_on && (
+                          <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10 focus-visible:text-destructive" title="Delete member" aria-label={`Delete ${member.name}`} onClick={() => handleDeleteClick(member)}><Trash2 className="w-4 h-4" /></Button>
+                        )}
                       </>
                     )}
                   </div>
@@ -348,10 +381,22 @@ export default function Members() {
       )}
 
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader><AlertDialogTitle>Delete Member</AlertDialogTitle><AlertDialogDescription>Are you sure you want to delete {memberToDelete?.name}? This action cannot be undone.</AlertDialogDescription></AlertDialogHeader>
-          <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={handleDeleteConfirm} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">Delete</AlertDialogAction></AlertDialogFooter>
-        </AlertDialogContent>
+        {memberToDelete?.hasRecords ? (
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{memberToDelete.name} can't be deleted</AlertDialogTitle>
+              <AlertDialogDescription>
+                {memberToDelete.name} has savings, loans or attendance on record, and deleting them would delete those records too. When a member leaves MSO, they are settled instead: open their details and use Leaves MSO. Their savings are paid out after their loans and charges, and they are listed under Left MSO.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter><AlertDialogCancel>Close</AlertDialogCancel><AlertDialogAction onClick={openLeaving}>Open details</AlertDialogAction></AlertDialogFooter>
+          </AlertDialogContent>
+        ) : (
+          <AlertDialogContent>
+            <AlertDialogHeader><AlertDialogTitle>Delete Member</AlertDialogTitle><AlertDialogDescription>Delete {memberToDelete?.name}? Nothing is recorded for them yet, so only the member's details are removed. This can't be undone.</AlertDialogDescription></AlertDialogHeader>
+            <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={handleDeleteConfirm} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">Delete</AlertDialogAction></AlertDialogFooter>
+          </AlertDialogContent>
+        )}
       </AlertDialog>
 
       <MemberDetailsDialog

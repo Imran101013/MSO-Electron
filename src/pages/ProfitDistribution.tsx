@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, History, Landmark, Loader2, PieChart, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, FolderDown, History, Landmark, Loader2, PieChart, Trash2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -20,13 +20,15 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import ViewReportButton from "@/components/ViewReportButton";
+import { useReportViewer } from "@/contexts/ReportViewerContext";
+import type { ReportKind, ReportRequest } from "@/utils/pdfReports";
 import AmountsNote from "@/components/AmountsNote";
 import { useOrganization, type ProfitDistribution as Distribution } from "@/contexts/OrganizationContext";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useBooksConfig } from "@/lib/books";
 import { removeBankProfit } from "@/hooks/useBankProfits";
-import { buildBooks, type Books } from "@/utils/accounting";
+import { buildBooks, dividendOf, type Books } from "@/utils/accounting";
 import { planYearEnd, type YearEndPlan, type YearEndRow } from "@/utils/yearEndProfit";
 import { cn } from "@/lib/utils";
 import { TablePager, usePaged } from "@/components/TablePager";
@@ -51,22 +53,19 @@ function savedView(d: Distribution, books: Books, current: YearEndPlan, fineNow:
   const fine = d.absenceFine ?? fineNow;
   const rows: YearEndRow[] = d.memberAllocations
     .map((a) => {
-      const dividend = r2(Number(a.amount) || 0);
-      const penalty = r2(Number(a.absencePenalty) || 0);
+      const charge = r2(Number(a.absencePenalty) || 0);
       const absences = Number(a.absences) || 0;
-      const gross = r2(a.grossAmount !== undefined ? Number(a.grossAmount) : dividend + penalty);
-      const penaltyDue = r2(absences * fine);
       return {
         memberId: a.memberId,
         name: books.memberById.get(a.memberId)?.name ?? a.memberName,
         savings: r2(Number(a.savingsBasis) || 0),
         ratio: Number(a.ratio) || 0,
-        gross,
+        dividend: dividendOf(a),
         absences,
-        penaltyDue,
-        penalty,
-        waived: r2(Math.max(0, penaltyDue - penalty)),
-        dividend,
+        charge,
+        // Only distributions saved before 07/12/2026, when a charge was never more than the share.
+        waived: r2(Math.max(0, absences * fine - charge)),
+        net: r2(Number(a.amount) || 0),
       };
     })
     .sort((a, b) => books.memberOrder(a.memberId, b.memberId));
@@ -80,6 +79,8 @@ function savedView(d: Distribution, books: Books, current: YearEndPlan, fineNow:
     collectedLoans: d.profitYear ? current.collectedLoans : [],
     fromRegisters: current.fromRegisters,
     absencePenalties: r2(Number(d.absencePenalties) || 0),
+    leaverCharges: r2(Number(d.leaverCharges) || 0),
+    leavers: d.profitYear ? current.leavers : [],
     absences: rows.reduce((s, r) => s + r.absences, 0),
     absenceFine: fine,
     totalProfit: total,
@@ -90,6 +91,7 @@ function savedView(d: Distribution, books: Books, current: YearEndPlan, fineNow:
     totalSavings: r2(rows.reduce((s, r) => s + r.savings, 0)),
     waived: r2(rows.reduce((s, r) => s + r.waived, 0)),
     dividends: r2(rows.reduce((s, r) => s + r.dividend, 0)),
+    net: r2(rows.reduce((s, r) => s + r.net, 0)),
     problems: [],
   };
 }
@@ -145,6 +147,7 @@ export default function ProfitDistribution() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
+  const [showMembers, setShowMembers] = useState(false);
 
   // The year's bank profit: what was recorded with the meetings (and, for the year in the paper
   // registers, brought in with the opening balances), each dated the day the bank credited it.
@@ -166,6 +169,32 @@ export default function ProfitDistribution() {
   );
   // A year already distributed shows what was saved; any other year shows the live preview.
   const saved = history.find((d) => yearOf(d) === selectedYear);
+
+  // A distributed year's main reports, saved as PDFs for the committee's file. Not for a year in
+  // the paper registers (ending on or before the cut-over): the app holds only its closing balances.
+  const { saveReports, openSavedFolder } = useReportViewer();
+  const [savingReports, setSavingReports] = useState(false);
+  const canSaveReports = !!saved && `${selectedYear}-12-31` > (cutover ?? "");
+  const saveYearReports = async () => {
+    if (!saved) return;
+    const year = selectedYear;
+    const period = { from: `${year}-01-01`, to: `${year}-12-31` };
+    const kinds: ReportKind[] = ["financial-statements", "trial-balance", "cash-book", "contribution-register", "meetings-register", "reserve-ledger", "loan-portfolio", "member-register"];
+    const requests: ReportRequest[] = [...kinds.map((kind) => ({ kind, period })), { kind: "profit-distribution", period, distributionId: saved.id }];
+    setSavingReports(true);
+    try {
+      const res = await saveReports(requests, `MSO ${year} reports`, `Choose where to save the ${year} reports`);
+      if ("error" in res) toast.error("Reports not saved", { description: res.error });
+      else if ("folder" in res) {
+        toast.success(`The ${year} reports are saved`, {
+          description: `${res.count} PDFs in ${res.folder}`,
+          action: { label: "Open folder", onClick: () => { openSavedFolder(); } },
+        });
+      }
+    } finally {
+      setSavingReports(false);
+    }
+  };
   const view = saved ? savedView(saved, books, plan, settings.absencePenaltyPerMeeting) : plan;
   // For the details under the slip: each loan's interest and penalties.
   const loanInterestListed = r2(view.collectedLoans.reduce((s, l) => s + l.interest, 0));
@@ -178,6 +207,17 @@ export default function ProfitDistribution() {
   const agmYear = selectedYear + 1;
   const julyMeeting = books.meetings.map((m) => m.date).filter((d) => d.startsWith(`${agmYear}-07`)).sort()[0];
   const dateKey = saved ? String(saved.date).slice(0, 10) : pickedDate ? format(pickedDate, "yyyy-MM-dd") : julyMeeting ?? `${agmYear}-07-01`;
+  // Each member's savings on the AGM day: before the AGM, and after their dividend is credited and
+  // any absence charge is taken. A saved distribution's own entries are already in the books.
+  const agmSavings = new Map(
+    view.rows.map((r) => {
+      const onDay = books.memberSavingsAt(r.memberId, dateKey);
+      const before = r2(saved ? onDay - r.net : onDay);
+      return [r.memberId, { before, after: r2(before + r.dividend - r.charge) }];
+    }),
+  );
+  const savingsBefore = r2(view.rows.reduce((s, r) => s + (agmSavings.get(r.memberId)?.before ?? 0), 0));
+  const savingsAfter = r2(view.rows.reduce((s, r) => s + (agmSavings.get(r.memberId)?.after ?? 0), 0));
   const yearNotOver = format(new Date(), "yyyy-MM-dd") < `${selectedYear}-12-31`;
   const cutoverInYear = !!cutover && cutover >= `${selectedYear}-01-01` && cutover < `${selectedYear}-12-31`;
 
@@ -262,7 +302,22 @@ export default function ProfitDistribution() {
                     is distributed only once.
                   </p>
                 </div>
-                <ViewReportButton request={{ kind: "profit-distribution", distributionId: saved.id }} label="Profit Distribution Statement" size="default" />
+                <div className="flex flex-wrap gap-2">
+                  <ViewReportButton request={{ kind: "profit-distribution", distributionId: saved.id }} label="Profit Distribution Statement" size="default" />
+                  {canSaveReports && (
+                    <Button type="button" variant="outline" className="gap-2 rounded-sm" onClick={saveYearReports} disabled={savingReports}>
+                      {savingReports ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderDown className="w-3.5 h-3.5" />}
+                      {savingReports ? "Saving reports…" : `Save the ${selectedYear} reports`}
+                    </Button>
+                  )}
+                </div>
+                {canSaveReports && (
+                  <p className="text-xs text-muted-foreground">
+                    Saves the year's main reports as PDFs in a folder you choose, for the committee's file: the financial statements, trial
+                    balance, cash book, contribution and meetings registers, reserve fund ledger, loan portfolio and register of members for{" "}
+                    {selectedYear}, and this distribution statement.
+                  </p>
+                )}
               </>
             ) : (
               <>
@@ -337,7 +392,8 @@ export default function ProfitDistribution() {
 
                 <p className="text-xs text-muted-foreground">
                   Reserve fund <span className="figure text-foreground">{plan.reservePercent}%</span> of the total; absence charge{" "}
-                  <span className="figure text-foreground">{amount(settings.absencePenaltyPerMeeting)}</span> for each meeting missed (Settings → Money rules).
+                  <span className="figure text-foreground">{amount(settings.absencePenaltyPerMeeting)}</span> for each meeting missed, taken from the member's savings at the AGM
+                  (Settings → Money rules).
                 </p>
 
                 {(yearNotOver || cutoverInYear) && (
@@ -384,21 +440,35 @@ export default function ProfitDistribution() {
               <Line label="Late penalties collected" value={amount(view.loanPenalties)} />
               <Line
                 label="Absence charges"
-                note={`${view.absences} absence${view.absences === 1 ? "" : "s"} × ${amount(view.absenceFine)}, from dividends`}
+                note={`${view.absences} absence${view.absences === 1 ? "" : "s"} × ${amount(view.absenceFine)}, from members' savings`}
                 value={amount(view.absencePenalties)}
               />
+              {view.leaverCharges > EPS && (
+                <Line
+                  label="Absence charges of members who left"
+                  note={`${view.leavers.map((l) => l.name).join(", ") || "taken"} when they left MSO`}
+                  value={amount(view.leaverCharges)}
+                />
+              )}
               <Line label="Total profit" value={amount(view.totalProfit)} strong rule="above" />
               <Line label={`Reserve fund (${view.reservePercent}%)`} value={amount(view.reserve)} />
               <Line label={`Members (${membersPct}%)`} value={amount(view.pool)} strong rule="double" />
             </dl>
 
+            {/* What happens at the AGM: two separate entries in members' savings, never netted, so the
+                charges never read as coming off the dividends. */}
             <dl className="mt-5 space-y-1.5 text-sm">
-              <Line label="Less: absence charges taken from absent members' dividends" value={view.absencePenalties > EPS ? `(${amount(view.absencePenalties)})` : amount(0)} />
-              <Line label="Dividends credited to members" value={amount(view.dividends)} tone="good" strong />
+              <Line label="Dividends credited to members' savings, in full" value={amount(view.dividends)} tone="good" strong />
+              <Line label="Absence charges taken from absent members' savings" value={amount(view.absencePenalties)} />
             </dl>
+            {view.absencePenalties > EPS && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                The charges come out of the members' own savings at the AGM, not out of their dividends.
+              </p>
+            )}
             {view.waived > EPS && (
               <p className="mt-2 text-xs text-muted-foreground">
-                {amount(view.waived)} of absence charges is waived: a charge is never more than the member's share.
+                {amount(view.waived)} of absence charges was waived: when this distribution was made, a charge was never more than the member's share.
               </p>
             )}
 
@@ -442,65 +512,95 @@ export default function ProfitDistribution() {
       </Card>
 
       {/* Members' dividends: the preview, or the saved figures for a distributed year */}
+      {/* Folded by default so the page stays short as members and years are added; the header
+          still gives the totals. */}
       <Card className="rounded-sm shadow-sm">
-        <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 space-y-0 border-b border-border px-5 py-3.5">
-          <CardTitle className="flex items-center gap-2.5 text-base">
-            Members' dividends for {selectedYear}
-            {saved ? <Badge variant="secondary">Saved {fmt(dateKey)}</Badge> : <Badge variant="outline">Preview</Badge>}
+        <CardHeader className={cn("flex-row flex-wrap items-center justify-between gap-3 space-y-0 px-5 py-3.5", showMembers && "border-b border-border")}>
+          <CardTitle className="text-base">
+            <button
+              type="button"
+              onClick={() => setShowMembers((v) => !v)}
+              aria-expanded={showMembers}
+              aria-controls="members-dividends"
+              className="flex items-center gap-2.5 rounded-sm text-left hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {showMembers ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
+              Members' dividends for {selectedYear}
+              {saved ? <Badge variant="secondary">Saved {fmt(dateKey)}</Badge> : <Badge variant="outline">Preview</Badge>}
+            </button>
           </CardTitle>
-          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          {showMembers ? (
             <p className="text-xs text-muted-foreground">
-              {membersPct}% of the total shared by savings on <span className="figure">31/12/{selectedYear}</span>, then each member's absence charges deducted
+              Each member's savings on the AGM day, <span className="figure">{fmt(dateKey)}</span>: before + dividend − absence charge = after
             </p>
-          </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          {view.rows.length === 0 ? (
-            <p className="px-5 py-8 text-center text-sm text-muted-foreground">No member has savings on 31/12/{selectedYear}.</p>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead className="h-8 px-5">Member</TableHead>
-                  <TableHead className="h-8 px-2.5 num">Savings on 31/12</TableHead>
-                  <TableHead className="h-8 px-2.5 num">Share</TableHead>
-                  <TableHead className="h-8 px-2.5 num">Share of {membersPct}%</TableHead>
-                  <TableHead className="h-8 px-2.5 num">Absences</TableHead>
-                  <TableHead className="h-8 px-2.5 num">Absence charge</TableHead>
-                  <TableHead className="h-8 px-5 num">Dividend</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {membersPaged.rows.map((r) => (
-                  <TableRow key={r.memberId}>
-                    <TableCell className="px-5 py-1.5 font-medium whitespace-nowrap">{r.name}</TableCell>
-                    <TableCell className="figure px-2.5 py-1.5 num">{r.savings > EPS ? amount(r.savings) : "—"}</TableCell>
-                    <TableCell className="figure px-2.5 py-1.5 num text-muted-foreground">{(r.ratio * 100).toFixed(2)}%</TableCell>
-                    <TableCell className="figure px-2.5 py-1.5 num">{amount(r.gross)}</TableCell>
-                    <TableCell className="figure px-2.5 py-1.5 num">{r.absences || "—"}</TableCell>
-                    <TableCell className={cn("figure px-2.5 py-1.5 text-right", r.penalty > EPS && "text-destructive")}>
-                      {r.penalty > EPS ? `−${amount(r.penalty)}` : "—"}
-                      {r.waived > EPS && <span className="block text-xs text-muted-foreground">{amount(r.waived)} waived</span>}
-                    </TableCell>
-                    <TableCell className="figure px-5 py-1.5 num font-semibold text-secondary">{amount(r.dividend)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-              <TableFooter>
-                <TableRow className="hover:bg-transparent">
-                  <TableCell className="px-5 py-1.5 font-semibold">{view.rows.length} members</TableCell>
-                  <TableCell className="figure px-2.5 py-1.5 num font-semibold">{view.totalSavings > EPS ? amount(view.totalSavings) : "—"}</TableCell>
-                  <TableCell className="figure px-2.5 py-1.5 num">100.00%</TableCell>
-                  <TableCell className="figure px-2.5 py-1.5 num font-semibold">{amount(view.pool)}</TableCell>
-                  <TableCell className="figure px-2.5 py-1.5 num">{view.absences}</TableCell>
-                  <TableCell className="figure px-2.5 py-1.5 num">{view.absencePenalties > EPS ? `−${amount(view.absencePenalties)}` : "—"}</TableCell>
-                  <TableCell className="figure px-5 py-1.5 num font-bold">{amount(view.dividends)}</TableCell>
-                </TableRow>
-              </TableFooter>
-            </Table>
+            <p className="text-xs text-muted-foreground">
+              {view.rows.length} members · dividends <span className="figure text-foreground">{amount(view.dividends)}</span>
+              {view.absencePenalties > EPS && <> · absence charges <span className="figure text-foreground">{amount(view.absencePenalties)}</span></>}
+            </p>
           )}
-          <TablePager paged={membersPaged} noun="members" />
-        </CardContent>
+        </CardHeader>
+        {showMembers && (
+          <CardContent id="members-dividends" className="p-0">
+            {view.rows.length === 0 ? (
+              <p className="px-5 py-8 text-center text-sm text-muted-foreground">No member has savings on 31/12/{selectedYear}.</p>
+            ) : (
+              // Read across each row: savings before the AGM, plus the dividend, less any absence
+              // charge, give the savings after. The share's basis (savings on 31/12) is in its tooltip.
+              <Table>
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="h-8 px-5">Member</TableHead>
+                    <TableHead className="h-8 px-2.5 num" title={`Each member's savings on 31/12/${selectedYear} as a part of all members' savings`}>Share</TableHead>
+                    <TableHead className="h-8 px-2.5 num">Savings before</TableHead>
+                    <TableHead className="h-8 px-2.5 num"><span className="mr-1 text-muted-foreground/60">+</span>Dividend</TableHead>
+                    <TableHead className="h-8 px-2.5 num"><span className="mr-1 text-muted-foreground/60">−</span>Absence charge</TableHead>
+                    <TableHead className="h-8 px-5 num"><span className="mr-1 text-muted-foreground/60">=</span>Savings after</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {membersPaged.rows.map((r) => {
+                    const s = agmSavings.get(r.memberId);
+                    return (
+                      <TableRow key={r.memberId}>
+                        <TableCell className="px-5 py-1.5 font-medium whitespace-nowrap">{r.name}</TableCell>
+                        <TableCell className="figure px-2.5 py-1.5 num text-muted-foreground" title={`Savings on 31/12/${selectedYear}: ${amount(r.savings)}`}>
+                          {(r.ratio * 100).toFixed(2)}%
+                        </TableCell>
+                        <TableCell className="figure px-2.5 py-1.5 num">{s ? amount(s.before) : "—"}</TableCell>
+                        <TableCell className="figure px-2.5 py-1.5 num font-semibold text-secondary">{amount(r.dividend)}</TableCell>
+                        <TableCell className={cn("figure px-2.5 py-1.5 num", r.charge > EPS && "text-destructive")}>
+                          {r.charge > EPS ? amount(r.charge) : "—"}
+                          {r.absences > 0 && (
+                            <span className="block text-xs text-muted-foreground">
+                              {r.absences} absence{r.absences === 1 ? "" : "s"}
+                              {r.waived > EPS && `, ${amount(r.waived)} waived`}
+                            </span>
+                          )}
+                        </TableCell>
+                        <TableCell className="figure px-5 py-1.5 num font-bold">{s ? amount(s.after) : "—"}</TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+                <TableFooter>
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell className="px-5 py-1.5 font-semibold">{view.rows.length} members</TableCell>
+                    <TableCell className="figure px-2.5 py-1.5 num">100.00%</TableCell>
+                    <TableCell className="figure px-2.5 py-1.5 num font-semibold">{amount(savingsBefore)}</TableCell>
+                    <TableCell className="figure px-2.5 py-1.5 num font-bold">{amount(view.dividends)}</TableCell>
+                    <TableCell className="figure px-2.5 py-1.5 num font-semibold">
+                      {view.absencePenalties > EPS ? amount(view.absencePenalties) : "—"}
+                      {view.absences > 0 && <span className="block text-xs font-normal text-muted-foreground">{view.absences} absence{view.absences === 1 ? "" : "s"}</span>}
+                    </TableCell>
+                    <TableCell className="figure px-5 py-1.5 num font-bold">{amount(savingsAfter)}</TableCell>
+                  </TableRow>
+                </TableFooter>
+              </Table>
+            )}
+            <TablePager paged={membersPaged} noun="members" />
+          </CardContent>
+        )}
       </Card>
 
       {/* Distribution history: every part of each year's total, one row per year */}
@@ -533,7 +633,7 @@ export default function ProfitDistribution() {
                   const y = yearOf(d);
                   const total = Number(d.totalProfit);
                   const reserve = Number(d.reserveAllocation);
-                  const dividends = d.memberAllocations.reduce((s, a) => s + Number(a.amount), 0);
+                  const dividends = d.memberAllocations.reduce((s, a) => s + dividendOf(a), 0);
                   const oldMethod = !d.profitYear;
                   const active = y === selectedYear;
                   return (
@@ -578,8 +678,14 @@ export default function ProfitDistribution() {
               <div className="space-y-2">
                 <p>
                   Total profit {amount(plan.totalProfit)}: {amount(plan.reserve)} ({plan.reservePercent}%) to the reserve fund and {amount(plan.dividends)}{" "}
-                  credited to {plan.rows.length} members' savings on {fmt(dateKey)}, after {amount(plan.absencePenalties)} of absence charges.
+                  in dividends credited to {plan.rows.length} members' savings on {fmt(dateKey)}.
                 </p>
+                {plan.absencePenalties > EPS && (
+                  <p>
+                    On the same day {amount(plan.absencePenalties)} of absence charges is taken from the savings of the{" "}
+                    {plan.rows.filter((r) => r.charge > EPS).length} members marked absent in {selectedYear}.
+                  </p>
+                )}
                 {plan.bankProfit <= EPS && (
                   <p className="font-medium text-foreground">No bank profit is recorded for {selectedYear}. Go ahead only if there was none.</p>
                 )}

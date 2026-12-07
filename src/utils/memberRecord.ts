@@ -6,6 +6,9 @@ import { loanIncome, type LoanIncome } from "@/utils/loanInterest";
 import type { DbMember } from "@/hooks/useMembers";
 import { attendanceStatus, type AttendanceStatus } from "@/hooks/useAttendance";
 import type { Settings } from "@/contexts/SettingsContext";
+import { dividendOf } from "@/utils/accounting";
+import { toMemberPayout, type DbMemberPayout } from "@/hooks/useMemberPayouts";
+import type { MemberPayout } from "@/contexts/OrganizationContext";
 import { figureBlock, footer, heading, letterhead } from "@/utils/whatsappFormat";
 
 export type LoanState = "Active" | "Overdue" | "Paid" | "Defaulted";
@@ -35,16 +38,23 @@ export interface MemberLoan {
   daysOverdue: number;
   /** Until the due date, for an active loan: "5 months left" (there is no instalment plan). */
   timeLeft: string | null;
-  repayments: { date: string; amount: number }[];
+  /** fromSavings: set off against the member's savings when they left MSO. */
+  repayments: { date: string; amount: number; fromSavings: boolean }[];
   /** Interest and late penalties: charged, received, outstanding. */
   income: LoanIncome;
 }
 
 export interface SavingsEntry {
   date: string;
-  /** "opening": the savings balance brought forward from the paper registers at the cut-over. */
-  kind: "contribution" | "profit" | "opening";
+  /** "opening": the savings balance brought forward from the paper registers at the cut-over;
+   * "absence": the year's absence charges, taken from savings at the AGM (a negative amount).
+   * On leaving MSO (utils/settlement.ts), all negative except a payout received from the member:
+   * "leaving-charge": the absence charges for the year so far; "loan-offset": loans set off;
+   * "bank-charge": the bank's charge on the cheque; "payout": the cheque (positive: received). */
+  kind: "contribution" | "profit" | "absence" | "opening" | "leaving-charge" | "loan-offset" | "bank-charge" | "payout";
   amount: number;
+  /** The profit year, on "profit" and "absence" entries from a year-end distribution. */
+  year?: number | null;
   /** Attendance at the meeting the contribution was collected in (null when not recorded / not a meeting). */
   attendance: AttendanceStatus | null;
   /** Balance after this entry. */
@@ -56,9 +66,24 @@ export interface MemberRecord {
   member: DbMember;
   savingsBalance: number;
   contributionsTotal: number;
+  /** Dividends credited, in full. */
   profitTotal: number;
+  /** Absence charges taken from savings at the AGMs, and on leaving MSO. */
+  absenceChargesTotal: number;
+  /** On leaving MSO and after: loans set off against savings. */
+  loanOffsetTotal: number;
+  /** Paid out to the member by cheque, less any received from them. */
+  paidOutTotal: number;
+  /** The bank's charges on those cheques, taken from the member's money. */
+  bankChargesTotal: number;
+  /** The day the member left MSO (null while a member). */
+  leftOn: string | null;
+  /** Their settlement on leaving and any balance paid out after, oldest first. */
+  payouts: MemberPayout[];
   /** Newest first. */
   savings: SavingsEntry[];
+  /** The latest year distributed at an AGM (null: none yet); later years are open (lib/openYears.ts). */
+  settledYear: number | null;
   /** The member's most recent dividend, as saved with its distribution (null if none yet). */
   lastDividend: { amount: number; date: string; year: number | null; ratio: number | null } | null;
   /** Newest first. */
@@ -67,9 +92,10 @@ export interface MemberRecord {
   openLoans: number;
   /** Meetings (since the member joined) with attendance recorded, and how many they attended. */
   attended: number;
-  /** Not counting the meetings they were on leave for (excused). */
+  /** Not counting the meetings they were on leave for (excused) or out of station. */
   recordedMeetings: number;
   onLeaveMeetings: number;
+  outMeetings: number;
 }
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -77,17 +103,17 @@ const todayKey = () => format(new Date(), "yyyy-MM-dd");
 
 export async function getMemberRecord(memberId: string): Promise<MemberRecord> {
   await syncLoanPenalties();
-  const [memberRows, contributions, profits, loans, installments, meetings] = await Promise.all([
+  const [memberRows, contributions, profits, loans, installments, meetings, payoutRows, [settled]] = await Promise.all([
     dbQuery<DbMember>("SELECT * FROM public.members WHERE id = $1", [memberId]),
-    dbQuery<{ amount: number; contribution_date: string; present: boolean | null; on_leave: boolean | null; created_at: string; is_opening: boolean }>(
-      `SELECT c.amount, c.contribution_date::text AS contribution_date, a.present, a.on_leave, c.created_at::text AS created_at, c.is_opening
+    dbQuery<{ amount: number; contribution_date: string; present: boolean | null; on_leave: boolean | null; out_of_station: boolean | null; created_at: string; is_opening: boolean }>(
+      `SELECT c.amount, c.contribution_date::text AS contribution_date, a.present, a.on_leave, a.out_of_station, c.created_at::text AS created_at, c.is_opening
        FROM public.monthly_contributions c
        LEFT JOIN public.attendance a ON a.meeting_id = c.meeting_id AND a.member_id = c.member_id
        WHERE c.member_id = $1`,
       [memberId],
     ),
-    dbQuery<{ amount: number; distribution_date: string; ratio: number | null; profit_year: number | null }>(
-      `SELECT a.amount, d.distribution_date::text AS distribution_date, a.ratio, d.profit_year FROM public.profit_allocations a
+    dbQuery<{ amount: number; gross_amount: number | null; absence_penalty: number | null; distribution_date: string; ratio: number | null; profit_year: number | null }>(
+      `SELECT a.amount, a.gross_amount, a.absence_penalty, d.distribution_date::text AS distribution_date, a.ratio, d.profit_year FROM public.profit_allocations a
        JOIN public.profit_distributions d ON d.id = a.distribution_id WHERE a.member_id = $1
        ORDER BY d.distribution_date, d.created_at`,
       [memberId],
@@ -98,35 +124,57 @@ export async function getMemberRecord(memberId: string): Promise<MemberRecord> {
        FROM public.loans l WHERE l.member_id = $1 ORDER BY l.loan_date DESC, l.created_at DESC`,
       [memberId],
     ),
-    dbQuery<{ loan_id: string; amount: number; payment_date: string }>(
-      `SELECT i.loan_id, i.amount, i.payment_date::text AS payment_date FROM public.loan_installments i
+    dbQuery<{ loan_id: string; amount: number; payment_date: string; from_savings: boolean }>(
+      `SELECT i.loan_id, i.amount, i.payment_date::text AS payment_date, i.from_savings FROM public.loan_installments i
        JOIN public.loans l ON l.id = i.loan_id WHERE l.member_id = $1 ORDER BY i.payment_date, i.created_at`,
       [memberId],
     ),
-    dbQuery<{ present: boolean | null; on_leave: boolean | null }>(
-      `SELECT a.present, a.on_leave FROM public.meetings mt
+    dbQuery<{ present: boolean | null; on_leave: boolean | null; out_of_station: boolean | null }>(
+      `SELECT a.present, a.on_leave, a.out_of_station FROM public.meetings mt
        JOIN public.members m ON m.id = $1
        LEFT JOIN public.attendance a ON a.meeting_id = mt.id AND a.member_id = m.id
-       WHERE mt.meeting_date >= m.join_date OR a.id IS NOT NULL`,
+       WHERE (mt.meeting_date >= m.join_date AND (m.left_on IS NULL OR mt.meeting_date <= m.left_on)) OR a.id IS NOT NULL`,
       [memberId],
     ),
+    dbQuery<DbMemberPayout>(
+      "SELECT p.*, p.payout_date::text AS payout_date FROM public.member_payouts p WHERE p.member_id = $1 ORDER BY p.payout_date, p.created_at",
+      [memberId],
+    ),
+    dbQuery<{ y: number | null }>("SELECT MAX(profit_year)::int AS y FROM public.profit_distributions"),
   ]);
+  const payouts = payoutRows.map(toMemberPayout);
 
   const member = memberRows[0];
   if (!member) throw new Error("Member not found");
 
-  // Savings account: contributions and profit shares, oldest first for the running balance.
+  // Savings account: contributions, dividends and the absence charges taken with them, oldest first
+  // for the running balance.
+  const dividends = profits.map((p) => ({ ...p, dividend: dividendOf({ amount: p.amount, grossAmount: p.gross_amount, absencePenalty: p.absence_penalty }), charge: r2(Number(p.absence_penalty) || 0) }));
   const entries = [
-    ...contributions.map((c) => ({ date: c.contribution_date, kind: c.is_opening ? ("opening" as const) : ("contribution" as const), amount: Number(c.amount), attendance: c.present === null ? null : attendanceStatus({ present: c.present, on_leave: c.on_leave }), order: c.is_opening ? "" : c.created_at })),
-    ...profits.map((p) => ({ date: p.distribution_date, kind: "profit" as const, amount: Number(p.amount), attendance: null, order: "~" })),
+    ...contributions.map((c) => ({ date: c.contribution_date, kind: c.is_opening ? ("opening" as const) : ("contribution" as const), amount: Number(c.amount), attendance: c.present === null ? null : attendanceStatus({ present: c.present, on_leave: c.on_leave, out_of_station: c.out_of_station }), order: c.is_opening ? "" : c.created_at })),
+    ...dividends.map((p) => ({ date: p.distribution_date, kind: "profit" as const, amount: p.dividend, attendance: null, year: p.profit_year, order: "~" })),
+    ...dividends
+      .filter((p) => p.charge > 0.005)
+      .map((p) => ({ date: p.distribution_date, kind: "absence" as const, amount: -p.charge, attendance: null, year: p.profit_year, order: "~~" })),
+    // A settlement: the charges, the loans set off and the bank charge, then the cheque.
+    ...payouts.flatMap((p) => [
+      ...(p.absenceCharge > 0.005 ? [{ date: p.date, kind: "leaving-charge" as const, amount: -p.absenceCharge, attendance: null, year: p.absenceYear, order: `~~~${p.createdAt}1` }] : []),
+      ...(p.loanOffset > 0.005 ? [{ date: p.date, kind: "loan-offset" as const, amount: -p.loanOffset, attendance: null, order: `~~~${p.createdAt}2` }] : []),
+      ...(p.bankCharge > 0.005 ? [{ date: p.date, kind: "bank-charge" as const, amount: -p.bankCharge, attendance: null, order: `~~~${p.createdAt}3` }] : []),
+      ...(Math.abs(p.chequeAmount) > 0.005 ? [{ date: p.date, kind: "payout" as const, amount: -p.chequeAmount, attendance: null, order: `~~~${p.createdAt}4` }] : []),
+    ]),
   ].sort((a, b) => a.date.localeCompare(b.date) || a.order.localeCompare(b.order));
   let running = 0;
   const savings: SavingsEntry[] = entries.map((e) => {
     running = r2(running + e.amount);
-    return { date: e.date, kind: e.kind, amount: e.amount, attendance: e.attendance, balance: running };
+    return { date: e.date, kind: e.kind, amount: e.amount, attendance: e.attendance, year: "year" in e ? e.year : undefined, balance: running };
   });
   const contributionsTotal = r2(contributions.reduce((s, c) => s + Number(c.amount), 0));
-  const profitTotal = r2(profits.reduce((s, p) => s + Number(p.amount), 0));
+  const profitTotal = r2(dividends.reduce((s, p) => s + p.dividend, 0));
+  const absenceChargesTotal = r2(dividends.reduce((s, p) => s + p.charge, 0) + payouts.reduce((s, p) => s + p.absenceCharge, 0));
+  const loanOffsetTotal = r2(payouts.reduce((s, p) => s + p.loanOffset, 0));
+  const paidOutTotal = r2(payouts.reduce((s, p) => s + p.chequeAmount, 0));
+  const bankChargesTotal = r2(payouts.reduce((s, p) => s + p.bankCharge, 0));
 
   const today = todayKey();
   const memberLoans: MemberLoan[] = loans.map((l) => {
@@ -134,7 +182,7 @@ export async function getMemberRecord(memberId: string): Promise<MemberRecord> {
     const bankCharge = r2(Number(l.bank_charge) || 0);
     const penaltyTotal = r2(Number(l.penalty_total) || 0);
     const remaining = Math.max(0, r2(Number(l.remaining_amount)));
-    const repayments = installments.filter((i) => i.loan_id === l.id).map((i) => ({ date: i.payment_date, amount: Number(i.amount) }));
+    const repayments = installments.filter((i) => i.loan_id === l.id).map((i) => ({ date: i.payment_date, amount: Number(i.amount), fromSavings: !!i.from_savings }));
     const dueDate = loanDueDate(l.loan_date, l.term_months);
     // There is no instalment plan: a loan is repaid in any amounts, and only the due date makes it overdue.
     const pastDue = dueDate < today;
@@ -165,24 +213,33 @@ export async function getMemberRecord(memberId: string): Promise<MemberRecord> {
   });
 
   const recorded = meetings.filter((m) => m.present !== null);
-  const onLeave = recorded.filter((m) => !m.present && m.on_leave).length;
-  const last = profits[profits.length - 1];
+  const out = recorded.filter((m) => !m.present && m.out_of_station).length;
+  const onLeave = recorded.filter((m) => !m.present && !m.out_of_station && m.on_leave).length;
+  const last = dividends[dividends.length - 1];
 
   return {
     member,
     savingsBalance: r2(Number(member.total_budget) || 0),
     contributionsTotal,
     profitTotal,
+    absenceChargesTotal,
+    loanOffsetTotal,
+    paidOutTotal,
+    bankChargesTotal,
+    leftOn: member.left_on ? String(member.left_on).slice(0, 10) : null,
+    payouts,
     savings: savings.reverse(),
+    settledYear: settled?.y == null ? null : Number(settled.y),
     lastDividend: last
-      ? { amount: r2(Number(last.amount)), date: last.distribution_date, year: last.profit_year ?? null, ratio: last.ratio === null ? null : Number(last.ratio) }
+      ? { amount: last.dividend, date: last.distribution_date, year: last.profit_year ?? null, ratio: last.ratio === null ? null : Number(last.ratio) }
       : null,
     loans: memberLoans,
     loanOutstanding: r2(memberLoans.filter((l) => l.state !== "Paid").reduce((s, l) => s + l.remaining, 0)),
     openLoans: memberLoans.filter((l) => l.state !== "Paid").length,
     attended: recorded.filter((m) => m.present).length,
-    recordedMeetings: recorded.length - onLeave,
+    recordedMeetings: recorded.length - onLeave - out,
     onLeaveMeetings: onLeave,
+    outMeetings: out,
   };
 }
 
@@ -214,12 +271,20 @@ export function formatMemberSummary(record: MemberRecord, settings: Pick<Setting
     heading("Member"),
     member.name,
     ...(member.father_name ? [`Father's name: ${member.father_name}`] : []),
-    `Member since ${date(member.join_date)} (${durationSince(member.join_date)})`,
+    record.leftOn
+      ? `Member from ${date(member.join_date)} until ${date(record.leftOn)}, when they left MSO`
+      : `Member since ${date(member.join_date)} (${durationSince(member.join_date)})`,
     "",
     heading("Savings"),
     figureBlock([
       { label: "Contributions", amount: record.contributionsTotal },
       ...(record.profitTotal > 0 ? [{ label: "Profit shares", amount: record.profitTotal, sign: "+" as const }] : []),
+      ...(record.absenceChargesTotal > 0 ? [{ label: "Absence charges", amount: record.absenceChargesTotal, sign: "-" as const }] : []),
+      ...(record.loanOffsetTotal > 0 ? [{ label: "Loans set off", amount: record.loanOffsetTotal, sign: "-" as const }] : []),
+      ...(Math.abs(record.paidOutTotal) > 0.005
+        ? [{ label: record.paidOutTotal > 0 ? "Paid out to you" : "Received from you", amount: Math.abs(record.paidOutTotal), sign: (record.paidOutTotal > 0 ? "-" : "+") as "-" | "+" }]
+        : []),
+      ...(record.bankChargesTotal > 0 ? [{ label: "Bank charge on the cheque", amount: record.bankChargesTotal, sign: "-" as const }] : []),
       "rule",
       { label: "Balance", amount: record.savingsBalance, sign: "=" },
     ]),
@@ -263,7 +328,11 @@ export function formatMemberSummary(record: MemberRecord, settings: Pick<Setting
 
   if (record.recordedMeetings) {
     const pct = Math.round((record.attended / record.recordedMeetings) * 100);
-    const leave = record.onLeaveMeetings ? `, not counting ${record.onLeaveMeetings} on leave` : "";
+    const away = [
+      record.onLeaveMeetings ? `${record.onLeaveMeetings} on leave` : "",
+      record.outMeetings ? `${record.outMeetings} out of station` : "",
+    ].filter(Boolean).join(" and ");
+    const leave = away ? `, not counting ${away}` : "";
     out.push("", heading("Attendance"), `${record.attended} of ${record.recordedMeetings} meetings attended (${pct}%)${leave}`);
   }
 

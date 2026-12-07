@@ -17,14 +17,17 @@ import {
   AGING_LABELS,
   EPS,
   KIND_LABELS,
+  SAVINGS_KINDS,
   type AgingBucket,
   type Books,
   type LedgerEntry,
   type LoanPosition,
   type ReportPeriod,
+  dividendOf,
   entriesInPeriod,
   openingDate,
   parseDay,
+  savingsEffect,
   r2,
 } from "./accounting";
 import { dueIn } from "./loanPenalty";
@@ -742,7 +745,8 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
   r.newPage();
   r.statementTitle("Statement of Income and Expenditure", periodLong(r, p));
   const loanIncome = r2(mv.interestIncome + mv.penaltyIncome);
-  const genSurplus = r2(loanIncome + mv.bankProfit + mv.openingProfit - mv.impairment);
+  const genSurplus = r2(loanIncome + mv.bankProfit + mv.openingProfit + mv.leavingCharges - mv.impairment);
+  const genIncome = r2(loanIncome + mv.bankProfit + mv.openingProfit + mv.leavingCharges);
   const resSurplus = r2(mv.donations - mv.expenses);
   r.statement(
     [
@@ -751,8 +755,9 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
       { t: "item", label: "Late payment penalties on loans", note: "5", v: [mv.penaltyIncome, null, mv.penaltyIncome] },
       { t: "item", label: "Bank profit on funds held in the account", note: "2.5", v: [mv.bankProfit, null, mv.bankProfit] },
       ...(mv.openingProfit > EPS ? [{ t: "item" as const, label: "Interest and penalties collected before the cut-over, not yet shared", note: "2.5", v: [mv.openingProfit, null, mv.openingProfit] }] : []),
+      ...(mv.leavingCharges > EPS ? [{ t: "item" as const, label: "Absence charges of members who left MSO", note: "2.3", v: [mv.leavingCharges, null, mv.leavingCharges] }] : []),
       { t: "item", label: "Donations received", note: "7", v: [null, mv.donations, mv.donations] },
-      { t: "sub", label: "Total income", v: [r2(loanIncome + mv.bankProfit + mv.openingProfit), mv.donations, r2(loanIncome + mv.bankProfit + mv.openingProfit + mv.donations)] },
+      { t: "sub", label: "Total income", v: [genIncome, mv.donations, r2(genIncome + mv.donations)] },
       { t: "section", label: "Expenditure" },
       { t: "item", label: "Expenses charged to reserve fund", note: "7", v: [null, mv.expenses, mv.expenses] },
       { t: "item", label: mv.impairment < 0 ? "Reversal of impairment on loans" : "Impairment loss on loans", note: "4", v: [mv.impairment, null, mv.impairment] },
@@ -781,6 +786,9 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
       row("Surplus / (deficit) for the period", null, resSurplus, genSurplus),
       row("Profit shared with members (dividends)", mv.profitToMembers, null, -mv.profitToMembers),
       row("Profit shared with the reserve fund", null, mv.profitToReserve, -mv.profitToReserve),
+      ...(mv.leavingCharges > EPS ? [row("Absence charges taken from members who left", -mv.leavingCharges, null, null)] : []),
+      ...(mv.loanOffsets > EPS ? [row("Loans of members who left, set off against their savings", -mv.loanOffsets, null, null)] : []),
+      ...(Math.abs(mv.paidOut) > EPS ? [row("Savings paid out to members who left", -mv.paidOut, null, null)] : []),
       row(closeLabel, cb.savings, cb.reserve, cb.surplus, "total"),
     ],
     ["Members'\nsavings", "Reserve\nfund", "Accumulated\nsurplus", "Total"],
@@ -790,7 +798,8 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
   r.newPage();
   r.statementTitle("Statement of Cash Flows", periodLong(r, p));
   const opNet = r2(mv.repayments + mv.bankProfit + mv.openingProfit + mv.donations - mv.expenses - mv.disbursements - mv.bankCharges);
-  const netChange = r2(opNet + mv.contributions);
+  const finNet = r2(mv.contributions - mv.paidOut);
+  const netChange = r2(opNet + finNet);
   r.statement(
     [
       { t: "section", label: "Cash flows from operating activities" },
@@ -804,7 +813,8 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
       { t: "sub", label: "Net cash from / (used in) operating activities", v: [opNet] },
       { t: "section", label: "Cash flows from financing activities" },
       { t: "item", label: "Contributions received from members", v: [mv.contributions] },
-      { t: "sub", label: "Net cash from financing activities", v: [mv.contributions] },
+      ...(Math.abs(mv.paidOut) > EPS ? [{ t: "item" as const, label: "Savings paid out to members who left (with the bank's charges)", v: [-mv.paidOut] }] : []),
+      { t: "sub", label: "Net cash from financing activities", v: [finNet] },
       { t: "gap" },
       { t: "sub", label: "Net increase / (decrease) in cash and cash equivalents", v: [netChange] },
       { t: "item", label: "Cash and cash equivalents at beginning of period", v: [ob.cash] },
@@ -814,7 +824,7 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
     { valueWidth: 44 },
   );
   r.note(
-    "Prepared using the direct method. Lending to members is the scheme's principal activity and is therefore classified as operating; member contributions are classified as financing. Loan interest and late penalties are added to the balance a member owes and are received as part of the loan repayments; repayments are not split between the amount lent, interest and penalties.",
+    "Prepared using the direct method. Lending to members is the scheme's principal activity and is therefore classified as operating; member contributions, and savings paid out to members who leave, are classified as financing. A loan set off against a leaving member's savings moves no cash and does not appear here. Loan interest and late penalties are added to the balance a member owes and are received as part of the loan repayments; repayments are not split between the amount lent, interest and penalties.",
   );
 
   // Notes
@@ -829,9 +839,9 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
   const policies: Array<[string, string]> = [
     ["2.1 Interest and late penalties on loans", "Each loan is issued at the interest rate and for the duration (in months) agreed for it, and may be repaid in any amounts, at any time, until its due date at the end of that duration; there is no instalment plan. Loans brought forward from the paper registers run for one year. Interest is a flat charge calculated once, on the amount lent, when the loan is issued, whatever the duration; it is recognised as income on the issue date. The amount lent plus that interest is the loan's total payable. A late payment penalty, fixed per month when the loan is issued, is added to the balance owed for each full month after the due date that the loan has not been paid in full, penalties already added included, and is recognised as income when charged. No penalty is added after the date the committee marks a loan as defaulted. Repayments reduce the balance owed and are not split between the amount lent, interest and penalties; no interest is calculated on individual instalments. A loan's interest and penalties are collected when the loan is repaid in full; until then they are part of the balance owed, not an amount owed in addition to it. Interest and penalties charged, collected and still to collect are analysed in note 5."],
     ["2.2 Loans to members and impairment", "Loans are stated at the balance still owed (the amount lent plus interest and penalties charged, less repayments) less an allowance for impairment. Loans marked defaulted by the committee are provided for in full from the date they were marked, including the interest and penalties already recognised. Loans are aged by the number of days since their due date; nothing is in arrears before then, as there is no instalment plan."],
-    ["2.3 Members' savings", "Members' savings comprise contributions received and profit shares credited to each member's account. Individual balances are set out in Schedule A."],
+    ["2.3 Members' savings", `Members' savings comprise contributions received and profit shares credited to each member's account, less the absence charges taken from them. Individual balances are set out in Schedule A. A member who leaves MSO is settled: the absence charges for the meetings of the year so far that they were absent at (${fineText} each) are taken from their savings and recognised as income, as part of that year's profit; everything they owe on their loans is set off against their savings; and the rest is paid out to them by cheque, the bank's charge on the cheque coming out of their money. When their loans are more than their savings, the committee decides whether they pay the rest, it stays owing, or the loan is marked defaulted.`],
     ["2.4 Reserve fund", "The reserve fund is a restricted fund. It is credited with donations and with its share of each year's profit, and charged with expenses approved against it."],
-    ["2.5 Annual profit and its distribution", `The profit for each year from January to December is shared out at the Annual General Meeting held in July of the following year. It is the bank's profit on the funds held in the account (recognised as income on the day the bank credits it, and recorded with the meeting at which it is reported), the interest and late penalties collected on loans repaid in full during the year, and the absence charges: ${fineText} for each meeting of the year a member was marked absent at. A fixed share of the total is credited to the reserve fund and the rest is shared among members in proportion to their savings on 31 December. Each member's absence charges are taken from their own share, never more than the share. The interest and penalties shared out were recognised as income when charged (policy 2.1), so their distribution is an appropriation of the accumulated surplus.`],
+    ["2.5 Annual profit and its distribution", `The profit for each year from January to December is shared out at the Annual General Meeting held in July of the following year. It is the bank's profit on the funds held in the account (recognised as income on the day the bank credits it, and recorded with the meeting at which it is reported), the interest and late penalties collected on loans repaid in full during the year, and the absence charges: ${fineText} for each meeting of the year a member was marked absent at. A fixed share of the total is credited to the reserve fund and the rest is shared among members in proportion to their savings on 31 December, each member's dividend being credited to their savings in full. Each member's absence charges for the year are taken from their savings at the same Annual General Meeting. The absence charges taken from members who left during the year are part of its profit; those members have no share in it, though a member who leaves before the Annual General Meeting still shares in the previous year's profit. The interest and penalties shared out were recognised as income when charged (policy 2.1), so their distribution is an appropriation of the accumulated surplus.`],
     ["2.6 Cash and cash equivalents", "Cash and cash equivalents represent the net of all recorded receipts and payments. The records do not separate cash in hand from bank balances, so this balance should be agreed to a physical cash count and bank statements at each reporting date."],
   ];
   for (const [h, body] of policies) {
@@ -894,6 +904,9 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
       { t: "item", label: openLabel, v: [ob.savings] },
       { t: "item", label: "Contributions received", v: [mv.contributions] },
       { t: "item", label: "Profit shares (dividends) credited", v: [mv.profitToMembers] },
+      ...(mv.leavingCharges > EPS ? [{ t: "item" as const, label: "Absence charges of members who left", v: [-mv.leavingCharges] }] : []),
+      ...(mv.loanOffsets > EPS ? [{ t: "item" as const, label: "Loans set off against the savings of members who left", v: [-mv.loanOffsets] }] : []),
+      ...(Math.abs(mv.paidOut) > EPS ? [{ t: "item" as const, label: "Paid out to members who left", v: [-mv.paidOut] }] : []),
       { t: "total", label: `${closeLabel} (Schedule A)`, v: [cb.savings] },
     ],
     [cur],
@@ -920,6 +933,7 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
       { t: "item", label: "Impairment (loss) / reversal on loans", v: [-mv.impairment] },
       { t: "item", label: "Bank profit received", v: [mv.bankProfit] },
       ...(mv.openingProfit > EPS ? [{ t: "item" as const, label: "Interest and penalties collected before the cut-over", v: [mv.openingProfit] }] : []),
+      ...(mv.leavingCharges > EPS ? [{ t: "item" as const, label: "Absence charges of members who left", v: [mv.leavingCharges] }] : []),
       { t: "item", label: "Profit shared with members (dividends)", v: [-mv.profitToMembers] },
       { t: "item", label: "Profit shared with the reserve fund", v: [-mv.profitToReserve] },
       { t: "total", label: closeLabel, v: [cb.surplus] },
@@ -929,7 +943,7 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
   if (cb.surplus < -EPS) {
     const life = books.movements(allTo);
     r.note(
-      `The accumulated deficit arises because the impairment allowance on defaulted loans (${amt(cur, cb.allowance)}) exceeds the income retained to date (${amt(cur, r2(life.interestIncome + life.penaltyIncome + life.bankProfit + life.openingProfit - life.profitToMembers - life.profitToReserve))}), being interest and late penalties charged on loans plus any bank profit not distributed.`,
+      `The accumulated deficit arises because the impairment allowance on defaulted loans (${amt(cur, cb.allowance)}) exceeds the income retained to date (${amt(cur, r2(life.interestIncome + life.penaltyIncome + life.bankProfit + life.openingProfit + life.leavingCharges - life.profitToMembers - life.profitToReserve))}), being interest and late penalties charged on loans plus any bank profit not distributed.`,
     );
   }
 
@@ -958,17 +972,23 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
     const es = entriesInPeriod(books, p).filter((e) => e.memberId === m.dbId);
     const contrib = sumOf(es.filter((e) => e.kind === "contribution"), (e) => e.amount);
     const profit = sumOf(es.filter((e) => e.kind === "profit_member"), (e) => e.amount);
-    const closing = r2(opening + contrib + profit);
-    return { m, opening, contrib, profit, closing };
+    // On leaving MSO: absence charges, loans set off and the payout (a negative figure).
+    const left = sumOf(es.filter((e) => e.kind === "leaving_charge" || e.kind === "loan_offset" || e.kind === "payout"), savingsEffect);
+    const closing = r2(opening + contrib + profit + left);
+    const name = m.leftOn && m.leftOn <= p.to ? `${m.name} (left ${r.d(m.leftOn)})` : m.name;
+    return { m, name, opening, contrib, profit, left, closing };
   });
+  const anyLeft = schedRows.some((x) => Math.abs(x.left) > EPS);
+  const share = (x: { closing: number }) => pct(cb.savings > 0 ? x.closing / cb.savings : null, 1);
   r.table({
-    head: ["Member", "Opening", "Contributions", "Profit share", "Closing", "Share"],
-    align: ["l", "r", "r", "r", "r", "r"],
-    widths: ["auto", 26, 28, 26, 27, 15],
-    body: schedRows.map((x) => [x.m.name, money(x.opening), money(x.contrib), money(x.profit), money(x.closing), pct(cb.savings > 0 ? x.closing / cb.savings : null, 1)]),
-    foot: [["Total members' savings", money(sumOf(schedRows, (x) => x.opening)), money(sumOf(schedRows, (x) => x.contrib)), money(sumOf(schedRows, (x) => x.profit)), money(sumOf(schedRows, (x) => x.closing)), cb.savings > 0 ? "100.0%" : "-"]],
+    head: ["Member", "Opening", "Contributions", "Profit share", ...(anyLeft ? ["Settled on\nleaving"] : []), "Closing", "Share"],
+    align: ["l", "r", "r", "r", ...(anyLeft ? ["r" as const] : []), "r", "r"],
+    widths: anyLeft ? ["auto", 24, 26, 24, 25, 25, 14] : ["auto", 26, 28, 26, 27, 15],
+    body: schedRows.map((x) => [x.name, money(x.opening), money(x.contrib), money(x.profit), ...(anyLeft ? [money(x.left)] : []), money(x.closing), share(x)]),
+    foot: [["Total members' savings", money(sumOf(schedRows, (x) => x.opening)), money(sumOf(schedRows, (x) => x.contrib)), money(sumOf(schedRows, (x) => x.profit)), ...(anyLeft ? [money(sumOf(schedRows, (x) => x.left))] : []), money(sumOf(schedRows, (x) => x.closing)), cb.savings > 0 ? "100.0%" : "-"]],
     empty: "No members recorded.",
   });
+  if (anyLeft) r.note("Settled on leaving: the absence charges, loans set off and savings paid out (with the bank's charge on the cheque) of members who left MSO, and any balance paid to them or received from them after.");
 
   r.heading("Approval of the financial statements", 60);
   r.signatures(
@@ -997,6 +1017,7 @@ function trialBalance(r: Report, books: Books, p: ReportPeriod) {
     { code: "4100", name: "Donations received (reserve fund)", side: "Cr", v: mv.donations },
     { code: "4200", name: "Bank profit received", side: "Cr", v: mv.bankProfit },
     ...(mv.openingProfit > EPS ? [{ code: "4300", name: "Interest and penalties collected before the cut-over", side: "Cr" as const, v: mv.openingProfit }] : []),
+    ...(mv.leavingCharges > EPS ? [{ code: "4400", name: "Absence charges of members who left MSO", side: "Cr" as const, v: mv.leavingCharges }] : []),
     { code: "5000", name: "Reserve fund expenses", side: "Dr", v: mv.expenses },
     { code: "5100", name: "Impairment loss on loans", side: "Dr", v: mv.impairment },
     { code: "6000", name: "Profit shared with members (dividends)", side: "Dr", v: mv.profitToMembers },
@@ -1037,10 +1058,29 @@ function cashBook(r: Report, books: Books, p: ReportPeriod) {
   const es = entriesInPeriod(books, p).filter((e) => e.cashIn > 0 || e.cashOut > 0);
   let bal = opening;
   const body: RowInput[] = [bfRow(7, open ? "Balance brought forward" : "Opening balance (inception)", r.d(p.from ?? es[0]?.date ?? p.to), opening, 6)];
-  for (const e of es) {
-    bal = r2(bal + e.cashIn - e.cashOut);
-    const particulars = e.kind === "donation" || e.kind === "expense" ? (e.detail ? `${KIND_LABELS[e.kind]} - ${e.detail}` : KIND_LABELS[e.kind]) : e.particulars;
-    body.push([r.d(e.date), e.voucher, particulars, e.memberName || "-", money(e.cashIn), money(e.cashOut), money(bal)]);
+  // Members' contributions are collected at the meeting and banked together, so each meeting's
+  // collection is one line, with its run of receipt vouchers (each member's amount is in the
+  // Contribution Register). Contributions sort together within a day (KIND_ORDER), so a meeting's
+  // vouchers are consecutive. (The savings brought forward at the cut-over are dated the cut-over
+  // day, before every report period: they are in the balance brought forward.)
+  const groupOf = (e: LedgerEntry) => (e.kind === "contribution" ? `${e.date}|${e.meetingId ?? ""}` : null);
+  for (let i = 0; i < es.length; ) {
+    const key = groupOf(es[i]);
+    let j = i + 1;
+    if (key !== null) while (j < es.length && groupOf(es[j]) === key) j++;
+    if (j - i > 1) {
+      const run = es.slice(i, j);
+      const into = sumOf(run, (e) => e.cashIn);
+      bal = r2(bal + into);
+      const vouchers = `${run[0].voucher} to ${run[run.length - 1].voucher}`;
+      body.push([r.d(run[0].date), vouchers, "Members' contributions - see Contribution Register", `${run.length} members`, money(into), money(0), money(bal)]);
+    } else {
+      const e = es[i];
+      bal = r2(bal + e.cashIn - e.cashOut);
+      const particulars = e.kind === "donation" || e.kind === "expense" ? (e.detail ? `${KIND_LABELS[e.kind]} - ${e.detail}` : KIND_LABELS[e.kind]) : e.particulars;
+      body.push([r.d(e.date), e.voucher, particulars, e.memberName || "-", money(e.cashIn), money(e.cashOut), money(bal)]);
+    }
+    i = j;
   }
   const rec = sumOf(es, (e) => e.cashIn);
   const pay = sumOf(es, (e) => e.cashOut);
@@ -1073,27 +1113,87 @@ function cashBook(r: Report, books: Books, p: ReportPeriod) {
       [KIND_LABELS.disbursement, String(es.filter((e) => e.kind === "disbursement").length), "-", money(by("disbursement"))],
       ...(es.some((e) => e.kind === "bank_charge") ? [[KIND_LABELS.bank_charge, String(es.filter((e) => e.kind === "bank_charge").length), "-", money(by("bank_charge"))]] : []),
       [KIND_LABELS.expense, String(es.filter((e) => e.kind === "expense").length), "-", money(by("expense"))],
+      ...(es.some((e) => e.kind === "payout")
+        ? [[KIND_LABELS.payout, String(es.filter((e) => e.kind === "payout").length), money(by("payout", (e) => e.cashIn)) === "0.00" ? "-" : money(by("payout", (e) => e.cashIn)), money(by("payout", (e) => e.cashOut))]]
+        : []),
     ],
     foot: [["Total", String(es.length), money(rec), money(pay)]],
   });
   r.ensure(50);
   r.note(
-    "Voucher series: RV = receipt voucher, PV = payment voucher. Bank profit is shown as received on the day the bank credited it; sharing the year's profit with members and the reserve fund is a journal entry (JV) and does not appear here. A bank charge on a loan withdrawal is a payment, owed back by the borrower with the loan. Reconcile the closing balance with cash in hand and bank statements before approval.",
+    "Voucher series: RV = receipt voucher, PV = payment voucher. Members' contributions are shown as one line for each meeting, the total banked, with its run of receipt vouchers; each member's amount is in the Contribution Register. Bank profit is shown as received on the day the bank credited it; sharing the year's profit with members and the reserve fund is a journal entry (JV) and does not appear here. A bank charge on a loan withdrawal is a payment, owed back by the borrower with the loan. Savings paid out to a member who left MSO are a payment, with the bank's charge on the cheque as a second payment from their savings; a loan set off against those savings moves no cash and does not appear here. Reconcile the closing balance with cash in hand and bank statements before approval.",
   );
   r.signatures(["Prepared by - Treasurer", "Verified by"]);
 }
 
 /**
- * The member statement's attendance line, after "Meeting attendance in the period: ". Only
- * meetings where attendance was taken count; meetings on leave are excused and left out of the
- * rate, and when every meeting was one, there is no rate at all.
+ * The member statement's savings year by year, from their first entry to the statement date
+ * whatever the period: the whole history on the first page, the entries of the period after it.
+ * Each year's opening is its closing less its movements, so the year of the balance brought
+ * forward from the paper registers opens with it. Left out when the history is a single year.
  */
-function attendanceSentence(a: { eligible: number; present: number; absent: number; leave: number; rate: number | null }): string {
-  const counted = a.eligible - a.leave;
+function memberYearByYear(r: Report, books: Books, memberId: string, p: ReportPeriod) {
+  const cur = r.ctx.currency;
+  const es = books.entries.filter((e) => e.memberId === memberId && SAVINGS_KINDS.has(e.kind) && e.date <= p.to);
+  if (!es.length) return;
+  const isBf = (e: LedgerEntry) => e.kind === "contribution" && e.particulars.startsWith("Savings brought forward");
+  const first = Number(es[0].date.slice(0, 4));
+  const last = Number(p.to.slice(0, 4));
+  if (last <= first) return;
+  type Year = { year: number; opening: number; contributions: number; dividends: number; charges: number; settled: number; closing: number };
+  const rows: Year[] = [];
+  for (let y = first; y <= last; y++) {
+    const inYear = es.filter((e) => Number(e.date.slice(0, 4)) === y && !isBf(e));
+    const contributions = sumOf(inYear.filter((e) => e.kind === "contribution"), (e) => e.amount);
+    const dividends = sumOf(inYear.filter((e) => e.kind === "profit_member" && e.amount > 0), (e) => e.amount);
+    // At the AGM, and for the year so far on leaving MSO.
+    const charges = sumOf(inYear.filter((e) => (e.kind === "profit_member" && e.amount < 0) || e.kind === "leaving_charge"), (e) => Math.abs(e.amount));
+    // On leaving MSO: loans set off against the savings, and the cheque (with its bank charge).
+    const settled = sumOf(inYear.filter((e) => e.kind === "loan_offset" || e.kind === "payout"), (e) => -savingsEffect(e));
+    const closing = books.memberSavingsAt(memberId, y === last ? p.to : `${y}-12-31`);
+    rows.push({ year: y, opening: r2(closing - contributions - dividends + charges + settled), contributions, dividends, charges, settled, closing });
+  }
+  const anySettled = rows.some((x) => Math.abs(x.settled) > EPS);
+  const bf = es.find(isBf);
+  r.heading("Savings year by year");
+  r.table({
+    head: ["Year", `Opening (${cur})`, "Contributions", "Dividends", "Absence charges", ...(anySettled ? ["Set off / paid out"] : []), `Closing (${cur})`],
+    align: ["l", "r", "r", "r", "r", ...(anySettled ? ["r" as const] : []), "r"],
+    widths: anySettled ? [16, "auto", 26, 24, 26, 28, 30] : [18, "auto", 30, 28, 30, 32],
+    body: rows.map((x) => [
+      x.year === last && p.to < `${last}-12-31` ? `${x.year} to ${r.d(p.to)}` : String(x.year),
+      money(x.opening),
+      money(x.contributions),
+      money(x.dividends),
+      x.charges > EPS ? money(-x.charges) : "-",
+      ...(anySettled ? [Math.abs(x.settled) > EPS ? money(-x.settled) : "-"] : []),
+      money(x.closing),
+    ]),
+  });
+  r.note(
+    `One line for each year${bf ? `, starting with the balance brought forward from the paper registers on ${r.d(bf.date)}` : ""}; dividends are credited at the July AGM for the year before, and the absence charges are taken from savings with them. The savings account below lists every entry in the statement period.`,
+  );
+}
+
+/**
+ * The member statement's attendance line, after "Meeting attendance in the period: ". Only
+ * meetings where attendance was taken count; meetings on leave (excused) or out of station are
+ * never absences and are left out of the rate, and when every meeting was one, there is no rate.
+ */
+function attendanceSentence(a: { eligible: number; present: number; absent: number; leave: number; out: number; rate: number | null }): string {
+  const counted = a.eligible - a.leave - a.out;
   if (counted <= 0) {
-    return a.leave === 1
-      ? "on leave at the 1 meeting where attendance was taken, which is excused, so there is no attendance rate."
-      : `on leave at all ${a.leave} meetings where attendance was taken, which are excused, so there is no attendance rate.`;
+    if (a.out === 0) {
+      return a.leave === 1
+        ? "on leave at the 1 meeting where attendance was taken, which is excused, so there is no attendance rate."
+        : `on leave at all ${a.leave} meetings where attendance was taken, which are excused, so there is no attendance rate.`;
+    }
+    if (a.leave === 0) {
+      return a.out === 1
+        ? "out of station at the 1 meeting where attendance was taken, which is not counted as an absence, so there is no attendance rate."
+        : `out of station at all ${a.out} meetings where attendance was taken, which are not counted as absences, so there is no attendance rate.`;
+    }
+    return `on leave at ${a.leave} and out of station at ${a.out} of the ${a.eligible} meetings where attendance was taken, none of which is counted as an absence, so there is no attendance rate.`;
   }
   const rate = `(${pct(a.rate, 0)})`;
   let s: string;
@@ -1105,6 +1205,7 @@ function attendanceSentence(a: { eligible: number; present: number; absent: numb
     s = `present at ${a.present} of ${counted} meetings where attendance was taken ${rate}, absent from ${a.absent}`;
   }
   if (a.leave > 0) s += `; on leave at ${a.leave} more, which ${a.leave === 1 ? "is" : "are"} excused and not counted`;
+  if (a.out > 0) s += `; out of station at ${a.out} more, which ${a.out === 1 ? "is" : "are"} not counted as ${a.out === 1 ? "an absence" : "absences"}`;
   return `${s}.`;
 }
 
@@ -1124,7 +1225,7 @@ function memberStatement(r: Report, books: Books, p: ReportPeriod, memberId: str
     ["Member name", m.name],
     ["Father's name", m.fatherName],
     ["Phone", m.phone],
-    ["Member since", r.d(m.joinDate)],
+    ["Member since", m.leftOn ? `${r.d(m.joinDate)} (left MSO on ${r.d(m.leftOn)})` : r.d(m.joinDate)],
     ["Address", m.address],
     ["Statement period", rangeText(r.d, p)],
     ["Statement date", r.d(p.to)],
@@ -1135,30 +1236,36 @@ function memberStatement(r: Report, books: Books, p: ReportPeriod, memberId: str
     { label: "Share of members' fund", value: pct(totalSavings > 0 ? closingSavings / totalSavings : null), sub: "basis for profit sharing" },
   ]);
 
+  memberYearByYear(r, books, m.dbId, p);
+
   r.heading("Savings account");
   let bal = openingSavings;
   const savingsRows: RowInput[] = [bfRow(6, open ? "Balance brought forward" : "Opening balance", r.d(p.from ?? m.joinDate), openingSavings, 5)];
-  const savingsEntries = es.filter((e) => e.kind === "contribution" || e.kind === "profit_member");
-  // A contribution received at a meeting the member was not at: (L) on leave, (A) absent.
+  const savingsEntries = es.filter((e) => SAVINGS_KINDS.has(e.kind));
+  // A contribution received at a meeting the member was not at: (L) on leave, (O) out of station, (A) absent.
   const awayMark = (meetingId: string | null | undefined) => {
     const a = meetingId ? m.source.attendance.find((x) => x.meetingId === meetingId) : undefined;
-    return a && !a.present ? (a.onLeave ? " (L)" : " (A)") : "";
+    return a && !a.present ? (a.outOfStation ? " (O)" : a.onLeave ? " (L)" : " (A)") : "";
   };
   let marked = false;
   for (const e of savingsEntries) {
-    bal = r2(bal + e.amount);
+    const effect = savingsEffect(e);
+    bal = r2(bal + effect);
     const mark = e.kind === "contribution" ? awayMark(e.meetingId) : "";
     if (mark) marked = true;
-    savingsRows.push([r.d(e.date), e.voucher, e.kind === "contribution" ? `Contribution received${mark}` : e.particulars, "-", money(e.amount), money(bal)]);
+    // Debits: absence charges (at the AGM, or on leaving), loans set off and payouts on leaving MSO.
+    savingsRows.push([r.d(e.date), e.voucher, e.kind === "contribution" ? `Contribution received${mark}` : e.particulars, effect < 0 ? money(-effect) : "-", effect < 0 ? "-" : money(effect), money(bal)]);
   }
+  const savingsDebits = sumOf(savingsEntries.filter((e) => savingsEffect(e) < 0), (e) => -savingsEffect(e));
+  const savingsCredits = sumOf(savingsEntries.filter((e) => savingsEffect(e) > 0), savingsEffect);
   r.table({
     head: ["Date", "Voucher", "Particulars", `Debit (${cur})`, `Credit (${cur})`, `Balance (${cur})`],
     align: ["l", "l", "l", "r", "r", "r"],
     widths: [20, 22, "auto", 26, 26, 30],
     body: savingsRows,
-    foot: [["", "", "Totals / closing balance", "-", money(sumOf(savingsEntries, (e) => e.amount)), money(closingSavings)]],
+    foot: [["", "", "Totals / closing balance", savingsDebits > EPS ? money(savingsDebits) : "-", money(savingsCredits), money(closingSavings)]],
   });
-  if (marked) r.note("(L) savings sent for a meeting the member was on leave at (excused); (A) received for a meeting they were marked absent at.");
+  if (marked) r.note("(L) savings sent for a meeting the member was on leave at (excused); (O) sent for a meeting they were out of station for (not an absence); (A) received for a meeting they were marked absent at.");
 
   r.heading("Loan account");
   const memberLoans = books.loans.filter((l) => l.memberId === m.dbId);
@@ -1182,7 +1289,7 @@ function memberStatement(r: Report, books: Books, p: ReportPeriod, memberId: str
     }
     for (const rc of l.receipts) {
       if (rc.date >= (p.from ?? "0000-00-00") && rc.date <= p.to) {
-        loanLines.push({ date: rc.date, order: 4, voucher: rc.voucher, text: rc.itemised ? `Repayment - ${l.loanNo}` : `Repayment b/f (not itemised) - ${l.loanNo}`, dr: 0, cr: rc.amount });
+        loanLines.push({ date: rc.date, order: 4, voucher: rc.voucher, text: rc.fromSavings ? `Set off against savings on leaving MSO - ${l.loanNo}` : rc.itemised ? `Repayment - ${l.loanNo}` : `Repayment b/f (not itemised) - ${l.loanNo}`, dr: 0, cr: rc.amount });
       }
     }
   }
@@ -1246,11 +1353,19 @@ function memberStatement(r: Report, books: Books, p: ReportPeriod, memberId: str
 
 function memberRegister(r: Report, books: Books, p: ReportPeriod) {
   const cur = r.ctx.currency;
-  const listed = books.members.filter((m) => m.joinDate <= p.to);
-  const rows = listed.map((m) => ({ m, savings: books.memberSavingsAt(m.dbId, p.to), owed: books.memberLoanOwedAt(m.dbId, p.to) }));
+  // Members on the date; those who had left by then are listed after them, while anything is still
+  // owed to them or by them, or they left in the period.
+  const hasLeft = (m: (typeof books.members)[number]) => !!m.leftOn && m.leftOn <= p.to;
+  const all = books.members
+    .filter((m) => m.joinDate <= p.to)
+    .map((m) => ({ m, savings: books.memberSavingsAt(m.dbId, p.to), owed: books.memberLoanOwedAt(m.dbId, p.to) }));
+  const current = all.filter((x) => !hasLeft(x.m));
+  const leavers = all.filter((x) => hasLeft(x.m) && (Math.abs(x.savings) > EPS || x.owed > EPS || (x.m.leftOn as string) >= (p.from ?? "0000-00-00")));
+  const rows = [...current, ...leavers];
+  const listed = current.map((x) => x.m);
   const admittedInPeriod = p.from ? listed.filter((m) => m.joinDate >= p.from!).length : listed.length;
   r.kpis([
-    { label: "Members on register", value: String(listed.length), sub: `as at ${r.d(p.to)}` },
+    { label: "Members on register", value: String(listed.length), sub: leavers.length ? `as at ${r.d(p.to)}; ${leavers.length} who left listed after` : `as at ${r.d(p.to)}` },
     { label: "Admitted in period", value: String(admittedInPeriod), sub: rangeText(r.d, p) },
     { label: "Members' savings", value: amt(cur, sumOf(rows, (x) => x.savings)) },
     { label: "Loans owed by members", value: amt(cur, sumOf(rows, (x) => x.owed)), sub: `${rows.filter((x) => x.owed > EPS).length} member(s) with loans` },
@@ -1260,11 +1375,12 @@ function memberRegister(r: Report, books: Books, p: ReportPeriod) {
     align: ["l", "l", "l", "l", "l", "r", "r"],
     widths: [36, 32, 25, "auto", 19, 25, 25],
     fontSize: 7.4,
-    body: rows.map((x) => [x.m.name, x.m.fatherName || "-", x.m.phone || "-", x.m.address || "-", r.d(x.m.joinDate), money(x.savings), money(x.owed)]),
-    foot: [[`${rows.length} members`, "", "", "", "", money(sumOf(rows, (x) => x.savings)), money(sumOf(rows, (x) => x.owed))]],
+    body: rows.map((x) => [hasLeft(x.m) ? `${x.m.name}
+Left MSO ${r.d(x.m.leftOn as string)}` : x.m.name, x.m.fatherName || "-", x.m.phone || "-", x.m.address || "-", r.d(x.m.joinDate), money(x.savings), money(x.owed)]),
+    foot: [[leavers.length ? `${current.length} members, ${leavers.length} left` : `${rows.length} members`, "", "", "", "", money(sumOf(rows, (x) => x.savings)), money(sumOf(rows, (x) => x.owed))]],
     empty: "No members on the register at this date.",
   });
-  r.note("Members are listed in order of admission. Savings balances are per the members' ledger; loan balances include flat interest charged at disbursement and any late payment penalties. Personal data in this register must be handled in confidence.");
+  r.note("Members are listed in order of admission, then members who left MSO (settled, not deleted) while anything is still due to or from them, or if they left in the period. Savings balances are per the members' ledger; loan balances include flat interest charged at disbursement and any late payment penalties. Personal data in this register must be handled in confidence.");
 }
 
 function loanPortfolio(r: Report, books: Books, p: ReportPeriod) {
@@ -1599,10 +1715,10 @@ function contributionRegister(r: Report, books: Books, p: ReportPeriod) {
   ]);
 
   // Each member's attendance mark where it explains a cell: "L" on leave (asked the committee
-  // beforehand), "A" absent; keyed memberId|meetingId.
-  const away = new Map<string, "L" | "A">();
+  // beforehand), "O" out of station, "A" absent; keyed memberId|meetingId.
+  const away = new Map<string, "L" | "O" | "A">();
   for (const mr of books.members) {
-    for (const a of mr.source.attendance) if (a.meetingId && !a.present) away.set(`${mr.dbId}|${a.meetingId}`, a.onLeave ? "L" : "A");
+    for (const a of mr.source.attendance) if (a.meetingId && !a.present) away.set(`${mr.dbId}|${a.meetingId}`, a.outOfStation ? "O" : a.onLeave ? "L" : "A");
   }
 
   const first = [es[0]?.date, books.meetings[0]?.date].filter((d): d is string => !!d).sort()[0] ?? null;
@@ -1648,7 +1764,7 @@ function contributionRegister(r: Report, books: Books, p: ReportPeriod) {
           m.name,
           ...part.map((c) => {
             const v = cell(m.dbId, c.id);
-            // "(L)" on leave or "(A)" absent at that meeting, after the amount or alone.
+            // "(L)" on leave, "(O)" out of station or "(A)" absent at that meeting, after the amount or alone.
             const mark = away.get(`${m.dbId}|${c.id}`);
             if (mark) return v > EPS ? `${whole(v)} (${mark})` : `(${mark})`;
             // Blank: not yet a member at that meeting; "-": a member who paid nothing there.
@@ -1684,7 +1800,7 @@ function contributionRegister(r: Report, books: Books, p: ReportPeriod) {
       empty: "No members recorded.",
     });
   }
-  r.note("Each column is a meeting and shows what each member paid at it. (L) means the member was on leave at that meeting: they asked the committee beforehand, so they are excused, and any amount beside it is savings they sent. (A) means the member was absent, which carries an absence charge. \"-\" means a member paid nothing at that meeting; a blank cell means they had not yet joined. \"Other\" is money received outside a meeting. Every receipt, with its voucher number, is listed in the Cash Book.");
+  r.note("Each column is a meeting and shows what each member paid at it. (L) means the member was on leave at that meeting: they asked the committee beforehand, so they are excused, and any amount beside it is savings they sent. (O) means the member was out of station: never counted as an absence, and any amount beside it is savings they sent. (A) means the member was absent, which carries an absence charge. \"-\" means a member paid nothing at that meeting; a blank cell means they had not yet joined. \"Other\" is money received outside a meeting. Every receipt, with its voucher number, is listed in the Cash Book.");
 }
 
 function reserveLedger(r: Report, books: Books, p: ReportPeriod) {
@@ -1816,12 +1932,13 @@ function yearEndStatement(r: Report, books: Books, d: Books["distributions"][num
   const reserve = r2(Number(d.reserveAllocation) || 0);
   const pool = r2(total - reserve);
   const absence = r2(Number(d.absencePenalties) || 0);
+  const leaverCharges = r2(Number(d.leaverCharges) || 0);
+  const leavers = books.entries.filter((e) => e.kind === "leaving_charge" && e.date.startsWith(`${year}-`));
   const reservePct = total > 0 ? Math.round((reserve / total) * 1000) / 10 : 0;
   const fine = r2(Number(d.absenceFine ?? r.ctx.absenceFine) || 0);
   const rows = d.memberAllocations
     .map((a) => {
       const mr = books.memberById.get(a.memberId);
-      const gross = r2(Number(a.grossAmount ?? a.amount) || 0);
       const taken = r2(Number(a.absencePenalty) || 0);
       const absences = Number(a.absences) || 0;
       return {
@@ -1829,15 +1946,16 @@ function yearEndStatement(r: Report, books: Books, d: Books["distributions"][num
         name: mr?.name ?? a.memberName,
         savings: r2(Number(a.savingsBasis) || 0),
         ratio: Number(a.ratio) || 0,
-        gross,
+        dividend: dividendOf(a),
         absences,
         taken,
+        // Only distributions saved before 07/12/2026, when a charge was never more than the share.
         waived: r2(Math.max(0, absences * fine - taken)),
-        dividend: r2(Number(a.amount) || 0),
       };
     })
     .sort((x, y) => books.memberOrder(x.memberId, y.memberId));
   const dividends = sumOf(rows, (x) => x.dividend);
+  const charged = rows.filter((x) => x.taken > EPS).length;
   const totalSavings = sumOf(rows, (x) => x.savings);
   const waived = sumOf(rows, (x) => x.waived);
 
@@ -1849,7 +1967,7 @@ function yearEndStatement(r: Report, books: Books, d: Books["distributions"][num
   r.kpis([
     { label: "Total profit", value: amt(cur, total) },
     { label: `To reserve fund (${pctText(reservePct)})`, value: amt(cur, reserve) },
-    { label: "Dividends to members", value: amt(cur, dividends), sub: `${rows.length} members, after absence charges`, tone: "good" },
+    { label: "Dividends to members", value: amt(cur, dividends), sub: `${rows.length} members`, tone: "good" },
   ]);
 
   r.heading("How the year's profit is made up");
@@ -1858,32 +1976,37 @@ function yearEndStatement(r: Report, books: Books, d: Books["distributions"][num
       { t: "item", label: `Bank profit for ${year}`, v: [bank] },
       { t: "item", label: `Loan interest collected in ${year} (loans repaid in full)`, v: [interest] },
       { t: "item", label: `Late penalties collected in ${year}`, v: [penalties] },
-      { t: "item", label: `Absence charges for ${year} (taken from members' dividends)`, v: [absence] },
+      { t: "item", label: `Absence charges for ${year} (taken from members' savings)`, v: [absence] },
+      ...(leaverCharges > EPS ? [{ t: "item" as const, label: `Absence charges of members who left in ${year} (taken when they left)`, v: [leaverCharges] }] : []),
       { t: "sub", label: "Total profit", v: [total] },
       { t: "item", label: `Less: reserve fund (${pctText(reservePct)})`, v: [-reserve] },
-      { t: "sub", label: `For members (${pctText(100 - reservePct)})`, v: [pool] },
-      { t: "item", label: "Less: absence charges taken from absent members' dividends", v: [-absence] },
-      { t: "total", label: "Dividends credited to members' savings", v: [dividends] },
+      { t: "total", label: `Dividends credited to members' savings (${pctText(100 - reservePct)})`, v: [dividends] },
     ],
     [cur],
   );
+  if (leaverCharges > EPS) {
+    r.note(`Members who left MSO in ${year} were charged for their absences that year when they left: ${leavers.map((e) => `${e.memberName} ${amt(cur, e.amount)} on ${r.d(e.date)}`).join("; ")}. They have no share in the ${year} profit.`);
+  }
+  if (absence > EPS) {
+    r.note(`On the same day, ${amt(cur, absence)} of absence charges was taken from the savings of the ${charged} member${charged === 1 ? "" : "s"} marked absent in ${year}. The charges come out of the members' own savings, not out of their dividends.`);
+  }
 
   r.heading("How each member's dividend is worked out");
   r.paragraph(
-    `The members' ${amt(cur, pool)} is divided in proportion to each member's savings on 31/12/${year} (${amt(cur, totalSavings)} in all). An absence charge of ${amt(cur, fine)} for each meeting a member was marked absent at during ${year} is then taken from their share, never more than the share. The charges are part of the year's total profit above.`,
+    `The members' ${amt(cur, pool)} is divided in proportion to each member's savings on 31/12/${year} (${amt(cur, totalSavings)} in all), and each member's dividend is credited to their savings in full. An absence charge of ${amt(cur, fine)} for each meeting a member was marked absent at during ${year} is taken from their savings at the same time. The charges are part of the year's total profit above.`,
     { size: 8.6 },
   );
   r.table({
-    head: ["Member", `Savings 31/12/${year} (${cur})`, "Share", `Share (${cur})`, "Absences", `Absence charge (${cur})`, `Dividend (${cur})`],
-    align: ["l", "r", "r", "r", "r", "r", "r"],
-    widths: ["auto", 29, 15, 25, 16, 22, 26],
+    head: ["Member", `Savings 31/12/${year} (${cur})`, "Share", `Dividend (${cur})`, "Absences", `Absence charge from savings (${cur})`],
+    align: ["l", "r", "r", "r", "r", "r"],
+    widths: ["auto", 31, 16, 28, 18, 34],
     fontSize: 7.8,
-    body: rows.map((x) => [x.name, money(x.savings), pct(x.ratio), money(x.gross), x.absences ? String(x.absences) : "-", money(x.taken ? -x.taken : 0), money(x.dividend)]),
-    foot: [[`Total (${rows.length} members)`, money(totalSavings), "100.00%", money(pool), String(rows.reduce((s, x) => s + x.absences, 0)), money(absence ? -absence : 0), money(dividends)]],
+    body: rows.map((x) => [x.name, money(x.savings), pct(x.ratio), money(x.dividend), x.absences ? String(x.absences) : "-", money(x.taken)]),
+    foot: [[`Total (${rows.length} members)`, money(totalSavings), "100.00%", money(dividends), String(rows.reduce((s, x) => s + x.absences, 0)), money(absence)]],
     empty: "No member shares were recorded for this distribution.",
   });
   if (waived > EPS) {
-    r.note(`${amt(cur, waived)} of absence charges was waived, because a charge is never more than the member's share.`);
+    r.note(`${amt(cur, waived)} of absence charges was waived: when this distribution was made, a charge was never more than the member's share.`);
   }
   r.signatures(["Prepared by - Treasurer", "Approved by - President"], "Approved for distribution at the Annual General Meeting.");
 }
@@ -1901,15 +2024,18 @@ function meetingsRegister(r: Report, books: Books, p: ReportPeriod) {
     { label: "Collected at meetings", value: amt(cur, sumOf(meetings, (m) => m.collections)), tone: "good" },
   ]);
 
-  // Each member's mark at each meeting: P present, A absent, L on leave.
+  // Each member's mark at each meeting: P present, A absent, L on leave, O out of station.
   const marks = new Map<string, Map<string, Mark>>();
   for (const mr of books.members) {
     const mine = new Map<string, Mark>();
-    for (const a of mr.source.attendance) if (a.meetingId) mine.set(a.meetingId, a.present ? "P" : a.onLeave ? "L" : "A");
+    for (const a of mr.source.attendance) if (a.meetingId) mine.set(a.meetingId, a.present ? "P" : a.outOfStation ? "O" : a.onLeave ? "L" : "A");
     marks.set(mr.dbId, mine);
   }
   const markCell = (m: Mark | undefined): CellDef | string =>
-    m === "A" ? { content: "A", styles: { textColor: C.bad, fontStyle: "bold" } } : m === "L" ? { content: "L", styles: { textColor: C.goldInk, fontStyle: "bold" } } : m ?? "–";
+    m === "A" ? { content: "A", styles: { textColor: C.bad, fontStyle: "bold" } }
+      : m === "L" ? { content: "L", styles: { textColor: C.goldInk, fontStyle: "bold" } }
+      : m === "O" ? { content: "O", styles: { textColor: C.navy, fontStyle: "bold" } }
+      : m ?? "–";
 
   let shown = 0;
   for (const y of periodYears(p, meetings[0]?.date ?? null)) {
@@ -1921,9 +2047,9 @@ function meetingsRegister(r: Report, books: Books, p: ReportPeriod) {
     if (shown++ > 0) r.newPage();
     r.heading(yearTitle(r, "Meetings", y));
     r.table({
-      head: ["No.", "Date", "Agenda", "Decisions / resolutions", "Present", "Absent", "On leave", `Collections (${cur})`],
-      align: ["r", "l", "l", "l", "r", "r", "r", "r"],
-      widths: [9, 20, 62, "auto", 15, 15, 15, 28],
+      head: ["No.", "Date", "Agenda", "Decisions / resolutions", "Present", "Absent", "On leave", "Out", `Collections (${cur})`],
+      align: ["r", "l", "l", "l", "r", "r", "r", "r", "r"],
+      widths: [9, 20, 58, "auto", 15, 15, 15, 12, 28],
       fontSize: 7.4,
       body: held.map((m, i) => [
         String(i + 1),
@@ -1933,9 +2059,10 @@ function meetingsRegister(r: Report, books: Books, p: ReportPeriod) {
         m.recorded ? String(m.present) : "n/r",
         m.recorded ? String(m.absent) : "n/r",
         m.recorded ? String(m.leave) : "n/r",
+        m.recorded ? String(m.out) : "n/r",
         money(m.collections),
       ]),
-      foot: [["", "", `${held.length} meetings`, "", String(yearTot((m) => m.present)), String(yearTot((m) => m.absent)), String(yearTot((m) => m.leave)), money(sumOf(held, (m) => m.collections))]],
+      foot: [["", "", `${held.length} meetings`, "", String(yearTot((m) => m.present)), String(yearTot((m) => m.absent)), String(yearTot((m) => m.leave)), String(yearTot((m) => m.out)), money(sumOf(held, (m) => m.collections))]],
     });
 
     r.heading(yearTitle(r, "Attendance", y), 40);
@@ -1943,18 +2070,18 @@ function meetingsRegister(r: Report, books: Books, p: ReportPeriod) {
       r.note("Attendance was not recorded at this year's meetings.");
       continue;
     }
-    const members = books.members.filter((m) => m.joinDate <= y.to);
+    const members = books.members.filter((m) => m.joinDate <= y.to && (!m.leftOn || m.leftOn >= y.from));
     const count = (memberId: string, mark: Mark) => marked.filter((mt) => marks.get(memberId)?.get(mt.dbId) === mark).length;
     const parts = splitColumns(marked);
     parts.forEach((part, i) => {
       const last = i === parts.length - 1;
       if (parts.length > 1) r.subheading(`Part ${i + 1} of ${parts.length}`);
-      const colW = Math.min(16, (r.cw - 46 - (last ? 45 : 0)) / Math.max(1, part.length));
+      const colW = Math.min(16, (r.cw - 46 - (last ? 54 : 0)) / Math.max(1, part.length));
       const yearRate = yearTot((m) => m.present + m.absent) ? yearTot((m) => m.present) / yearTot((m) => m.present + m.absent) : null;
       r.table({
-        head: ["Member", ...part.map((mt) => gridDay(mt.date)), ...(last ? ["P", "A", "L", "Attendance"] : [])],
-        align: ["l", ...part.map((): Align => "c"), ...(last ? (["r", "r", "r", "r"] as Align[]) : [])],
-        widths: ["auto", ...part.map(() => colW), ...(last ? [9, 9, 9, 18] : [])],
+        head: ["Member", ...part.map((mt) => gridDay(mt.date)), ...(last ? ["P", "A", "L", "O", "Attendance"] : [])],
+        align: ["l", ...part.map((): Align => "c"), ...(last ? (["r", "r", "r", "r", "r"] as Align[]) : [])],
+        widths: ["auto", ...part.map(() => colW), ...(last ? [9, 9, 9, 9, 18] : [])],
         fontSize: 7,
         compact: true,
         body: members.map((mr) => {
@@ -1964,16 +2091,16 @@ function meetingsRegister(r: Report, books: Books, p: ReportPeriod) {
           return [
             mr.name,
             // Blank: not yet a member at that meeting; "–": a member not marked at it.
-            ...part.map((mt) => (mt.date < mr.joinDate ? "" : markCell(marks.get(mr.dbId)?.get(mt.dbId)))),
+            ...part.map((mt) => (mt.date < mr.joinDate || (mr.leftOn && mt.date > mr.leftOn) ? "" : markCell(marks.get(mr.dbId)?.get(mt.dbId)))),
             ...(last
-              ? [String(present), String(absent), String(count(mr.dbId, "L")), { content: pct(rate, 0), styles: { fontStyle: "bold" as const, textColor: (rate ?? 1) < 0.5 ? C.bad : C.ink } }]
+              ? [String(present), String(absent), String(count(mr.dbId, "L")), String(count(mr.dbId, "O")), { content: pct(rate, 0), styles: { fontStyle: "bold" as const, textColor: (rate ?? 1) < 0.5 ? C.bad : C.ink } }]
               : []),
           ];
         }),
         foot: [[
           "Present",
           ...part.map((mt) => String(mt.present)),
-          ...(last ? [String(yearTot((m) => m.present)), String(yearTot((m) => m.absent)), String(yearTot((m) => m.leave)), pct(yearRate, 0)] : []),
+          ...(last ? [String(yearTot((m) => m.present)), String(yearTot((m) => m.absent)), String(yearTot((m) => m.leave)), String(yearTot((m) => m.out)), pct(yearRate, 0)] : []),
         ]],
         doubleRule: false,
         empty: "No members recorded.",
@@ -1989,9 +2116,9 @@ function meetingsRegister(r: Report, books: Books, p: ReportPeriod) {
     r.newPage();
     r.heading("Attendance by member for the period");
     r.table({
-      head: ["Member", "Eligible", "Present", "Absent", "On leave", "Attendance"],
-      align: ["l", "r", "r", "r", "r", "r"],
-      widths: ["auto", 28, 22, 22, 22, 26],
+      head: ["Member", "Eligible", "Present", "Absent", "On leave", "Out", "Attendance"],
+      align: ["l", "r", "r", "r", "r", "r", "r"],
+      widths: ["auto", 28, 22, 22, 22, 22, 26],
       body: books
         .attendanceSummary(p)
         .filter((s) => s.eligible > 0)
@@ -2002,16 +2129,17 @@ function meetingsRegister(r: Report, books: Books, p: ReportPeriod) {
           String(s.present),
           String(s.absent),
           String(s.leave),
+          String(s.out),
           { content: pct(s.rate, 0), styles: { fontStyle: "bold", textColor: (s.rate ?? 1) < 0.5 ? C.bad : C.ink } },
         ]),
       doubleRule: false,
       empty: "No attendance was recorded in the selected period.",
     });
   }
-  r.note("P present, A absent, L on leave. A member on leave asked the committee beforehand and is excused: there is no absence charge and those meetings are left out of their attendance. \"–\" means a member was not marked at that meeting; a blank cell means they had not yet joined. n/r = attendance not recorded; such meetings are left out of the attendance grid. Collections are contributions linked to the meeting at which they were received.");
+  r.note("P present, A absent, L on leave, O out of station. A member on leave asked the committee beforehand and is excused; a member out of station was away from the city and is never counted as absent. In both cases there is no absence charge and those meetings are left out of their attendance. \"–\" means a member was not marked at that meeting; a blank cell means they had not yet joined. n/r = attendance not recorded; such meetings are left out of the attendance grid. Collections are contributions linked to the meeting at which they were received. A member who left MSO has blank cells after the day they left.");
 }
 
-type Mark = "P" | "A" | "L";
+type Mark = "P" | "A" | "L" | "O";
 
 // ───────────────────────── Public API ─────────────────────────
 

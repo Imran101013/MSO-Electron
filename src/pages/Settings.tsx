@@ -257,8 +257,8 @@ export default function SettingsPage() {
           <div className="divide-y divide-border px-5 [@container(min-width:54rem)]:border-r">
             <SettingRow
               holdHint
-              label="Late penalty"
-              help="Added for each full month after a loan's due date (the end of the duration set when it was issued) until it is paid in full, penalties included, or the committee marks it defaulted."
+              label="Late penalty on Loans"
+              help="Added for each full month after a loan's due date."
               htmlFor="latePenaltyPerMonth"
               error={errors.latePenaltyPerMonth?.message}
               hint={was("latePenaltyPerMonth", `${money(settings.latePenaltyPerMonth)} a month`)}
@@ -274,7 +274,7 @@ export default function SettingsPage() {
             <SettingRow
               holdHint
               label="Absence penalty"
-              help="Taken from a member's dividend for each meeting of the year they were marked absent at, never more than the dividend. The charges are part of the year's profit."
+              help="Taken from a member's savings at the July AGM for each meeting of the year they were marked absent at. The charges are part of the year's profit."
               htmlFor="absencePenaltyPerMeeting"
               error={errors.absencePenaltyPerMeeting?.message}
               hint={was("absencePenaltyPerMeeting", `${money(settings.absencePenaltyPerMeeting)} a meeting`)}

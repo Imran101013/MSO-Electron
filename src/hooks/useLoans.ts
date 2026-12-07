@@ -42,6 +42,10 @@ export interface DbLoanInstallment {
   loan_id: string;
   amount: number;
   payment_date: string;
+  /** The settlement of a member leaving MSO that made this repayment (hooks/useMemberPayouts.ts). */
+  payout_id?: string | null;
+  /** Set off against the member's savings (no money moved); otherwise paid in cash. */
+  from_savings?: boolean;
   created_at: string;
 }
 
@@ -82,6 +86,7 @@ const todayKey = () => format(new Date(), "yyyy-MM-dd");
 // payment or penalty sync is never half-seen.
 interface PenaltySnapshot {
   id: string;
+  amount: number;
   loan_date: string;
   term_months: number;
   total_payable: number;
@@ -95,7 +100,7 @@ interface PenaltySnapshot {
   payments: { date: string; amount: number }[];
 }
 
-const SNAPSHOT_SQL = `SELECT l.id, l.loan_date, l.term_months, l.total_payable, l.bank_charge, l.remaining_amount, l.penalty_per_month, l.opening_as_at, l.status, l.defaulted_on,
+const SNAPSHOT_SQL = `SELECT l.id, l.amount, l.loan_date, l.term_months, l.total_payable, l.bank_charge, l.remaining_amount, l.penalty_per_month, l.opening_as_at, l.status, l.defaulted_on,
   COALESCE((SELECT json_agg(json_build_object('month', p.penalty_month, 'amount', p.amount)) FROM public.loan_penalties p WHERE p.loan_id = l.id), '[]') AS penalties,
   COALESCE((SELECT json_agg(json_build_object('date', i.payment_date, 'amount', i.amount)) FROM public.loan_installments i WHERE i.loan_id = l.id), '[]') AS payments
   FROM public.loans l`;
@@ -133,6 +138,47 @@ export async function owedWithPayment(loanId: string, payment: { date: string; a
   const chargedNow = snapshot.penalties.filter((p) => p.month !== 0).reduce((s, p) => s + Number(p.amount), 0);
   const chargedAfter = penaltiesDue({ ...input, payments: [...input.payments, payment] }, todayKey()).reduce((s, c) => s + c.amount, 0);
   return r2(Number(snapshot.remaining_amount) - chargedNow + chargedAfter);
+}
+
+/** One of a member's unpaid loans, with what it owed on a given day. */
+export interface LoanOwedOn {
+  id: string;
+  date: string;
+  amount: number;
+  status: string;
+  defaultedOn: string | null;
+  /** remaining_amount as stored now (late penalties up to today included). */
+  remainingNow: number;
+  /** Owed on the day: the total payable, bank charge and late penalties charged by then, less what
+   * was repaid by then. */
+  owed: number;
+}
+
+/**
+ * What each of a member's unpaid loans owed on `date`, oldest first: late penalties are counted up
+ * to that day only, as penaltiesDue() charges them, so a loan cleared on `date` owes no later ones.
+ */
+export async function memberLoansOwedOn(memberId: string, date: string): Promise<LoanOwedOn[]> {
+  const snapshots = await dbQuery<PenaltySnapshot>(
+    `${SNAPSHOT_SQL} WHERE l.member_id = $1 AND l.status <> 'paid' ORDER BY l.loan_date, l.created_at, l.id`,
+    [memberId]
+  );
+  return snapshots
+    .map((s) => {
+      const input = penaltyInput(s);
+      const charged = penaltiesDue(input, date).reduce((sum, c) => sum + c.amount, 0);
+      const paid = input.payments.reduce((sum, p) => (String(p.date).slice(0, 10) <= date ? sum + Number(p.amount) : sum), input.paidUndated);
+      return {
+        id: s.id,
+        date: String(s.loan_date).slice(0, 10),
+        amount: Number(s.amount),
+        status: s.status,
+        defaultedOn: s.defaulted_on ? String(s.defaulted_on).slice(0, 10) : null,
+        remainingNow: r2(Number(s.remaining_amount)),
+        owed: r2(Math.max(0, input.totalPayable + (input.openingPenalty || 0) + charged - paid)),
+      };
+    })
+    .filter((l) => l.remainingNow > 0.005 || l.owed > 0.005);
 }
 
 // Brings stored late penalties in line with penaltiesDue() for every unpaid loan (or just one).
@@ -231,6 +277,8 @@ export function useLoans() {
     try {
       const block = await cutoverBlock(formData.loan_date, settings.dateFormat);
       if (block) { toast({ title: "Date is before the cut-over", description: block, variant: "destructive" }); return null; }
+      const [borrower] = await dbQuery<{ left_on: string | null }>("SELECT left_on::text AS left_on FROM public.members WHERE id = $1", [formData.member_id]);
+      if (borrower?.left_on) { toast({ title: "Loan not issued", description: "This member has left MSO.", variant: "destructive" }); return null; }
       // The interest rate and duration are agreed for each loan. The whole amount owed is due by the
       // end of the duration, and may be repaid in any amounts at any time before then. There is no
       // instalment plan.

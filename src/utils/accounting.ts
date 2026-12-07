@@ -17,6 +17,10 @@
  *   Bank profit received      Cash               / Bank profit income
  *   Profit to members         Accumulated surplus/ Members' savings
  *   Profit to reserve         Accumulated surplus/ Reserve fund
+ *   Member leaves MSO:
+ *     Absence charges so far  Members' savings   / Accumulated surplus (part of that year's profit)
+ *     Loan set off            Members' savings   / Loans (no money moves)
+ *     Cheque paid out         Members' savings   / Cash (the bank's charge on it too)
  *
  * Profit distributions share out the bank's annual profit on the funds held in the
  * account (entered on the Profit Distribution page). Each one is posted as bank profit
@@ -115,6 +119,8 @@ export interface MemberRecord {
   joinDate: string;
   /** Balance per the member master record (members.total_budget) — used as a control total. */
   masterBalance: number;
+  /** The day the member left MSO (null while a member). */
+  leftOn: string | null;
   source: Member;
 }
 
@@ -129,6 +135,9 @@ export interface LoanReceipt {
   /** Balance owed after this receipt, including penalties charged up to its date. */
   balanceAfter: number;
   itemised: boolean;
+  /** Set off against the member's savings when they left MSO: no money moved. */
+  fromSavings: boolean;
+  payoutId?: string;
   voucher: string;
 }
 
@@ -227,7 +236,14 @@ export type EntryKind =
   /** The bank's charge on a loan's cheque withdrawal: paid out of the bank, owed back by the member. */
   | "bank_charge"
   /** Loan interest and penalties collected in the paper registers' last year, not yet shared at the cut-over. */
-  | "opening_profit";
+  | "opening_profit"
+  /** A member who left MSO: their absence charges for the year so far, taken from their savings. */
+  | "leaving_charge"
+  /** A member who left MSO: a loan cleared from their savings (no money moves). */
+  | "loan_offset"
+  /** Savings paid out to a member who left MSO (the cheque, and the bank's charge on it), or a
+   *  balance received from one (a negative amount). */
+  | "payout";
 
 const KIND_ORDER: Record<EntryKind, number> = {
   contribution: 1,
@@ -241,6 +257,9 @@ const KIND_ORDER: Record<EntryKind, number> = {
   penalty_charge: 9,
   opening_profit: 10,
   bank_charge: 11,
+  leaving_charge: 12,
+  loan_offset: 13,
+  payout: 14,
 };
 
 export const KIND_LABELS: Record<EntryKind, string> = {
@@ -255,7 +274,39 @@ export const KIND_LABELS: Record<EntryKind, string> = {
   penalty_charge: "Late payment penalty charged",
   opening_profit: "Profit not yet shared, from the paper registers",
   bank_charge: "Bank charge on a loan withdrawal",
+  leaving_charge: "Absence charges of a member who left",
+  loan_offset: "Loan set off against savings",
+  payout: "Savings paid out to a member who left",
 };
+
+/** What a ledger entry does to the member's savings: contributions and dividends add to them; the
+ *  absence charges, loans set off and payouts of a member who left take from them. */
+export function savingsEffect(e: Pick<LedgerEntry, "kind" | "amount">): number {
+  switch (e.kind) {
+    case "contribution":
+    case "profit_member":
+      return e.amount;
+    case "leaving_charge":
+    case "loan_offset":
+    case "payout":
+      return -e.amount;
+    default:
+      return 0;
+  }
+}
+
+/** The kinds that change a member's savings, for their savings account. */
+export const SAVINGS_KINDS: ReadonlySet<EntryKind> = new Set<EntryKind>(["contribution", "profit_member", "leaving_charge", "loan_offset", "payout"]);
+
+/**
+ * A member's dividend from a distribution: their full share, before the absence charges taken from
+ * their savings at the same AGM (`amount` is what their savings changed by: the dividend less the
+ * charges). Early bank-profit-only rows have no gross amount and no charges.
+ */
+export function dividendOf(a: { amount: number; grossAmount?: number | null; absencePenalty?: number | null }): number {
+  const gross = a.grossAmount === undefined || a.grossAmount === null ? null : Number(a.grossAmount);
+  return r2(gross ?? (Number(a.amount) || 0) + (Number(a.absencePenalty) || 0));
+}
 
 /** Before 20/07/2026 the app saved the reserve's share of a distribution as a "donation" row with this donor name. */
 const LEGACY_RESERVE_SHARE = "yearly profit distribution";
@@ -288,6 +339,8 @@ export interface LedgerEntry {
   loanNo?: string;
   loanId?: string;
   meetingId?: string | null;
+  /** The member's settlement on leaving (or balance paid out) the entry is part of. */
+  payoutId?: string;
   /** When the row was recorded (contributions), used to rebuild a distribution's basis. */
   createdAt?: string;
   amount: number;
@@ -323,6 +376,13 @@ export interface Movements {
   /** Bank charges on loan withdrawals: paid out of the bank, owed back by the borrowers. */
   bankCharges: number;
   repayments: number;
+  /** Loans cleared from the savings of members who left MSO (no money moved). */
+  loanOffsets: number;
+  /** Absence charges taken from members who left MSO, for the year so far (income). */
+  leavingCharges: number;
+  /** Savings paid out to members who left MSO, the bank's charges on the cheques included, less any
+   *  balance received from them. */
+  paidOut: number;
   /** Flat interest charged on loans issued in the period (income). */
   interestIncome: number;
   /** Late penalties charged in the period (income). */
@@ -361,6 +421,8 @@ export interface MeetingRecord {
   absent: number;
   /** Excused: not at the meeting, but not counted as absent. */
   leave: number;
+  /** Out of station: not at the meeting, and never counted as absent. */
+  out: number;
   recorded: boolean;
   collections: number;
   contributionCount: number;
@@ -373,6 +435,8 @@ export interface AttendanceSummaryRow {
   absent: number;
   /** Meetings on leave: left out of the rate. */
   leave: number;
+  /** Meetings out of station: left out of the rate too. */
+  out: number;
   rate: number | null;
 }
 
@@ -426,6 +490,7 @@ export function buildBooks(input: AccountingInput): Books {
       address: m.address || "",
       joinDate: join,
       masterBalance: r2(Number(m.totalBudget) || 0),
+      leftOn: m.leftOn ? dayKey(m.leftOn) : null,
       source: m,
     }));
   const memberById = new Map(members.map((m) => [m.dbId, m]));
@@ -456,12 +521,12 @@ export function buildBooks(input: AccountingInput): Books {
     // Itemised receipts, plus any repayment the loan row reflects but no installment row explains
     // (loans recorded before per-payment tracking existed) — carried as a dated opening receipt.
     const itemised = [...(loan.installments || [])]
-      .map((inst, k) => ({ date: dayKey(inst.date), amount: r2(Number(inst.amount) || 0), sourceId: inst.id || `${loan.dbId}-i${k}`, itemised: true }))
+      .map((inst, k) => ({ date: dayKey(inst.date), amount: r2(Number(inst.amount) || 0), sourceId: inst.id || `${loan.dbId}-i${k}`, itemised: true, fromSavings: !!inst.fromSavings, payoutId: inst.payoutId ?? undefined }))
       .sort((a, b) => a.date.localeCompare(b.date) || a.sourceId.localeCompare(b.sourceId));
     const itemisedTotal = sum(itemised, (x) => x.amount);
     const unitemised = r2(owedBase + penaltyTotal - systemOutstanding - itemisedTotal);
     const rawReceipts = unitemised > EPS
-      ? [{ date, amount: unitemised, sourceId: `${loan.dbId}-bf`, itemised: false }, ...itemised]
+      ? [{ date, amount: unitemised, sourceId: `${loan.dbId}-bf`, itemised: false, fromSavings: false, payoutId: undefined }, ...itemised]
       : itemised;
 
     // Interest (at issue) and penalties (as charged) are already in the balance owed, so a receipt
@@ -579,18 +644,71 @@ export function buildBooks(input: AccountingInput): Books {
       entries.push({
         ...base,
         date: rc.date,
-        kind: "repayment",
+        // A loan cleared from the savings of a member who left: off the loan and off their savings,
+        // with no money moving.
+        kind: rc.fromSavings ? "loan_offset" : "repayment",
         voucher: "",
-        particulars: rc.itemised ? `Repayment - ${loan.loanNo}` : `Repayment b/f (not itemised) - ${loan.loanNo}`,
+        particulars: rc.fromSavings
+          ? `Loan ${loan.loanNo} set off against savings on leaving MSO`
+          : rc.itemised ? `Repayment - ${loan.loanNo}` : `Repayment b/f (not itemised) - ${loan.loanNo}`,
         sourceId: rc.sourceId,
         memberId: loan.memberId,
         memberName: loan.memberName,
         loanNo: loan.loanNo,
         loanId: loan.dbId,
+        payoutId: rc.payoutId,
         amount: rc.amount,
         loans: rc.amount,
-        cashIn: rc.amount,
+        cashIn: rc.fromSavings ? 0 : rc.amount,
       });
+    }
+  }
+
+  // ── Members who left MSO: the year's absence charges so far, taken from their savings; then what
+  // is left of their savings paid out by cheque (with the bank's charge on it), or received from them.
+  // Loans set off against their savings are loan receipts (above).
+  for (const mr of members) {
+    for (const p of mr.source.payouts ?? []) {
+      const date = dayKey(p.date);
+      const line = { ...base, date, voucher: "", memberId: mr.dbId, memberName: mr.name, payoutId: p.id };
+      const leaving = p.kind === "leaving";
+      const charge = r2(Number(p.absenceCharge) || 0);
+      if (charge > EPS) {
+        const fine = Number(p.absenceFine) || 0;
+        entries.push({
+          ...line,
+          kind: "leaving_charge",
+          particulars: `Absence charges for ${p.absenceYear ?? date.slice(0, 4)} so far${p.absences && fine ? ` (${p.absences} x ${fine.toLocaleString("en-US")})` : ""} - left MSO`,
+          sourceId: `${p.id}-absence`,
+          amount: charge,
+        });
+      }
+      const bank = r2(Number(p.bankCharge) || 0);
+      if (bank > EPS) {
+        entries.push({
+          ...line,
+          kind: "payout",
+          particulars: "Bank charge on the payout cheque - from the member's savings",
+          sourceId: `${p.id}-bank-charge`,
+          amount: bank,
+          cashOut: bank,
+        });
+      }
+      const cheque = r2(Number(p.chequeAmount) || 0);
+      if (Math.abs(cheque) > EPS) {
+        const no = p.chequeNo ? ` (cheque no. ${p.chequeNo})` : "";
+        entries.push({
+          ...line,
+          kind: "payout",
+          particulars: cheque < 0
+            ? `Received from the member${leaving ? " on leaving MSO" : ", who has left MSO"}`
+            : leaving ? `Savings paid out on leaving MSO${no}` : `Balance paid out after leaving MSO${no}`,
+          sourceId: p.id,
+          amount: cheque,
+          cashIn: cheque < 0 ? -cheque : 0,
+          cashOut: cheque > 0 ? cheque : 0,
+        });
+      }
     }
   }
 
@@ -635,19 +753,30 @@ export function buildBooks(input: AccountingInput): Books {
         cashIn: bankProfit,
       });
     }
+    // Each member's dividend is credited in full, and their absence charges for the year are taken
+    // from their savings on the same day: two lines of the member's account, both under the
+    // distribution's journal voucher, which together are what their savings changed by.
     for (const a of d.memberAllocations) {
       const mr = memberById.get(a.memberId);
+      const net = r2(Number(a.amount) || 0);
+      const charge = r2(Number(a.absencePenalty) || 0);
+      const line = { ...base, date: dayKey(d.date), kind: "profit_member" as const, voucher: d.voucher, memberId: a.memberId, memberName: mr?.name ?? a.memberName };
       entries.push({
-        ...base,
-        date: dayKey(d.date),
-        kind: "profit_member",
-        voucher: d.voucher,
+        ...line,
         particulars: d.profitYear ? `Dividend for ${d.profitYear} - ${d.voucher}` : `Share of bank profit - ${d.voucher}`,
         sourceId: `${d.id}-${a.memberId}`,
-        memberId: a.memberId,
-        memberName: mr?.name ?? a.memberName,
-        amount: r2(Number(a.amount) || 0),
+        amount: charge > EPS ? r2(net + charge) : net,
       });
+      if (charge > EPS) {
+        const absences = Number(a.absences) || 0;
+        const fine = Number(d.absenceFine) || 0;
+        entries.push({
+          ...line,
+          particulars: `Absence charges for ${d.profitYear ?? dayKey(d.date).slice(0, 4)}${absences && fine ? ` (${absences} x ${fine.toLocaleString("en-US")})` : ""} - ${d.voucher}`,
+          sourceId: `${d.id}-${a.memberId}-absence`,
+          amount: -charge,
+        });
+      }
     }
   }
 
@@ -700,8 +829,16 @@ export function buildBooks(input: AccountingInput): Books {
   let pv = 0;
   let jv = distributions.length;
   const jvByDate = new Map(distributions.map((d) => [dayKey(d.date), d.voucher]));
+  // One journal voucher for each settlement's charges and loans set off.
+  const jvByPayout = new Map<string, string>();
   for (const e of entries) {
     if (e.kind === "profit_member") continue;
+    if (e.kind === "leaving_charge" || e.kind === "loan_offset") {
+      const id = e.payoutId ?? e.sourceId;
+      if (!jvByPayout.has(id)) jvByPayout.set(id, `JV-${pad(++jv, 4)}`);
+      e.voucher = jvByPayout.get(id) as string;
+      continue;
+    }
     // A penalty charge moves no cash; like the interest charged at issue, it is referenced by its loan number.
     if (e.kind === "penalty_charge") e.voucher = e.loanNo ?? "";
     else if (e.kind === "profit_reserve") e.voucher = jvByDate.get(e.date) ?? `JV-${pad(++jv, 4)}`;
@@ -711,17 +848,18 @@ export function buildBooks(input: AccountingInput): Books {
   for (const loan of loans) {
     loan.disbursementVoucher = entries.find((e) => e.kind === "disbursement" && e.loanId === loan.dbId)?.voucher ?? "";
     for (const rc of loan.receipts) {
-      rc.voucher = entries.find((e) => e.kind === "repayment" && e.sourceId === rc.sourceId)?.voucher ?? "";
+      rc.voucher = entries.find((e) => (e.kind === "repayment" || e.kind === "loan_offset") && e.sourceId === rc.sourceId)?.voucher ?? "";
     }
   }
 
   // ── Meetings, attendance and meeting-linked collections
-  const attendanceByMeeting = new Map<string, { present: number; absent: number; leave: number }>();
+  const attendanceByMeeting = new Map<string, { present: number; absent: number; leave: number; out: number }>();
   for (const mr of members) {
     for (const a of mr.source.attendance) {
       if (!a.meetingId) continue;
-      const agg = attendanceByMeeting.get(a.meetingId) ?? { present: 0, absent: 0, leave: 0 };
+      const agg = attendanceByMeeting.get(a.meetingId) ?? { present: 0, absent: 0, leave: 0, out: 0 };
       if (a.present) agg.present++;
+      else if (a.outOfStation) agg.out++;
       else if (a.onLeave) agg.leave++;
       else agg.absent++;
       attendanceByMeeting.set(a.meetingId, agg);
@@ -740,6 +878,7 @@ export function buildBooks(input: AccountingInput): Books {
         present: att?.present ?? 0,
         absent: att?.absent ?? 0,
         leave: att?.leave ?? 0,
+        out: att?.out ?? 0,
         recorded: !!att,
         collections: sum(linked, (e) => e.amount),
         contributionCount: linked.length,
@@ -802,12 +941,12 @@ export function buildBooks(input: AccountingInput): Books {
     const es = upTo(asAt);
     const of = (k: EntryKind, pick: (e: LedgerEntry) => number = (e) => e.amount) => sum(es.filter((e) => e.kind === k), pick);
     const cash = r2(sum(es, (e) => e.cashIn) - sum(es, (e) => e.cashOut));
-    const loansReceivable = r2(of("disbursement", (e) => e.loans) + of("bank_charge", (e) => e.loans) + of("penalty_charge", (e) => e.loans) - of("repayment", (e) => e.loans));
+    const loansReceivable = r2(of("disbursement", (e) => e.loans) + of("bank_charge", (e) => e.loans) + of("penalty_charge", (e) => e.loans) - of("repayment", (e) => e.loans) - of("loan_offset", (e) => e.loans));
     const allowance = allowanceAt(asAt);
     const netLoans = r2(loansReceivable - allowance);
-    const savings = r2(of("contribution") + of("profit_member"));
+    const savings = sum(es, savingsEffect);
     const reserve = r2(of("donation") + of("profit_reserve") - of("expense"));
-    const surplus = r2(of("disbursement", (e) => e.interest) + of("penalty_charge", (e) => e.penalty) + of("bank_profit") + of("opening_profit") - of("profit_member") - of("profit_reserve") - allowance);
+    const surplus = r2(of("disbursement", (e) => e.interest) + of("penalty_charge", (e) => e.penalty) + of("bank_profit") + of("opening_profit") + of("leaving_charge") - of("profit_member") - of("profit_reserve") - allowance);
     const totalAssets = r2(cash + netLoans);
     const totalFunds = r2(savings + reserve + surplus);
     return { asAt, cash, loansReceivable, allowance, netLoans, totalAssets, savings, reserve, surplus, totalFunds, difference: r2(totalAssets - totalFunds) };
@@ -822,6 +961,9 @@ export function buildBooks(input: AccountingInput): Books {
       disbursements: of("disbursement"),
       bankCharges: of("bank_charge"),
       repayments: of("repayment"),
+      loanOffsets: of("loan_offset"),
+      leavingCharges: of("leaving_charge"),
+      paidOut: of("payout"),
       interestIncome: of("disbursement", (e) => e.interest),
       penaltyIncome: of("penalty_charge", (e) => e.penalty),
       interestReceived: sum(paidInPeriod, (l) => l.interest),
@@ -839,7 +981,7 @@ export function buildBooks(input: AccountingInput): Books {
   };
 
   const memberSavingsAt = (memberId: string, asAt: string | null) =>
-    sum(upTo(asAt).filter((e) => e.memberId === memberId && (e.kind === "contribution" || e.kind === "profit_member")), (e) => e.amount);
+    sum(upTo(asAt).filter((e) => e.memberId === memberId), savingsEffect);
 
   const memberLoanOwedAt = (memberId: string, asAt: string | null) =>
     asAt === null ? 0 : sum(loans.filter((l) => l.memberId === memberId), (l) => loanPositionAt(l, asAt)?.outstanding ?? 0);
@@ -886,7 +1028,7 @@ export function buildBooks(input: AccountingInput): Books {
       out.push(
         check(
           "Members' share of the year's profit: declared vs. credited",
-          // Each member's absence charges come off their own share, so they are not credited.
+          // Each member's savings are credited with their dividend less their absence charges.
           sum(distUpTo, (d) => d.totalProfit - d.reserveAllocation - (Number(d.absencePenalties) || 0)),
           sum(distUpTo, (d) => sum(d.memberAllocations, (a) => a.amount)),
           "Small differences arise from rounding each member's share to the nearest paisa.",
@@ -901,14 +1043,16 @@ export function buildBooks(input: AccountingInput): Books {
   const attendanceSummary = (period: ReportPeriod): AttendanceSummaryRow[] => {
     const held = meetings.filter((m) => m.recorded && inPeriod(m.date, period));
     return members.map((mr) => {
-      const eligibleMeetings = held.filter((m) => m.date >= mr.joinDate);
+      // From joining until leaving MSO.
+      const eligibleMeetings = held.filter((m) => m.date >= mr.joinDate && (!mr.leftOn || m.date <= mr.leftOn));
       const ids = new Set(eligibleMeetings.map((m) => m.dbId));
       const marked = mr.source.attendance.filter((a) => a.meetingId && ids.has(a.meetingId));
       const present = marked.filter((a) => a.present).length;
-      const leave = marked.filter((a) => !a.present && a.onLeave).length;
+      const out = marked.filter((a) => !a.present && a.outOfStation).length;
+      const leave = marked.filter((a) => !a.present && !a.outOfStation && a.onLeave).length;
       const eligible = eligibleMeetings.length;
-      const counted = eligible - leave;
-      return { member: mr, eligible, present, absent: counted - present, leave, rate: counted ? present / counted : null };
+      const counted = eligible - leave - out;
+      return { member: mr, eligible, present, absent: counted - present, leave, out, rate: counted ? present / counted : null };
     });
   };
 

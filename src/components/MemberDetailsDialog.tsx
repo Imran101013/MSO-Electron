@@ -1,7 +1,7 @@
 import { useEffect, useState, type ElementType, type ReactNode } from "react";
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { Cake, CalendarDays, Loader2, Mail, MapPin, MessageCircle, Phone, Upload, User } from "lucide-react";
+import { Cake, CalendarDays, IdCard, Loader2, LogOut, MapPin, MessageCircle, Phone, Upload, User, Wallet } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -11,14 +11,17 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useSettings } from "@/contexts/SettingsContext";
 import { dbQuery } from "@/lib/db";
 import { cn } from "@/lib/utils";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { parseLocalDate } from "@/hooks/useLoans";
 import { ATTENDANCE_LABEL, type AttendanceStatus } from "@/hooks/useAttendance";
 import ViewReportButton from "@/components/ViewReportButton";
 import AmountsNote from "@/components/AmountsNote";
 import { TablePager, usePaged } from "@/components/TablePager";
+import YearGroups from "@/components/YearGroups";
+import { yearOfDay } from "@/lib/openYears";
 import { PHOTO_ACCEPT, photoFromFile } from "@/lib/memberPhoto";
-import { ageFrom, durationSince, formatMemberSummary, getMemberRecord, type LoanState, type MemberRecord } from "@/utils/memberRecord";
+import { ageFrom, durationSince, formatMemberSummary, getMemberRecord, type LoanState, type MemberRecord, type SavingsEntry } from "@/utils/memberRecord";
+import SettleMemberDialog from "@/components/SettleMemberDialog";
 
 type ShareResult = { opened?: "app" | "web"; copied?: boolean; error?: string };
 type Bridge = { shareWhatsApp?: (text: string, phone?: string) => Promise<ShareResult> };
@@ -32,7 +35,6 @@ interface MemberDetailsDialogProps {
 }
 
 /** Member Details: profile, account summary, savings account (with meeting attendance) and loans. */
-const NO_SAVINGS: MemberRecord["savings"] = [];
 const NO_LOANS: MemberRecord["loans"] = [];
 
 export default function MemberDetailsDialog({ memberId, open, onOpenChange, onChanged }: MemberDetailsDialogProps) {
@@ -42,8 +44,8 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
   const [loadError, setLoadError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [sharing, setSharing] = useState(false);
-  // Savings history, newest first, paged like the app's other tables.
-  const savingsPaged = usePaged(record?.savings ?? NO_SAVINGS, memberId ?? null);
+  // Leaves MSO, or settling a balance after they left.
+  const [settle, setSettle] = useState<"leaving" | "balance" | null>(null);
   const loansPaged = usePaged(record?.loans ?? NO_LOANS, memberId ?? null);
 
   const load = async (id: string) => {
@@ -131,9 +133,13 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                   </AvatarFallback>
                 </Avatar>
                 <div className="min-w-0 flex-1">
-                  <DialogTitle className="text-xl font-bold text-foreground leading-tight truncate">{record.member.name}</DialogTitle>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <DialogTitle className="text-xl font-bold text-foreground leading-tight truncate">{record.member.name}</DialogTitle>
+                    {record.leftOn && <Badge variant="outline" className="flex-shrink-0 text-[10px]">Left MSO</Badge>}
+                  </div>
                   <DialogDescription className="text-sm text-muted-foreground mt-0.5">
-                    {record.member.father_name ? `Father: ${record.member.father_name} · ` : ""}Member since {day(record.member.join_date)}
+                    {record.member.father_name ? `Father: ${record.member.father_name} · ` : ""}
+                    {record.leftOn ? `Member from ${day(record.member.join_date)} to ${day(record.leftOn)}` : `Member since ${day(record.member.join_date)}`}
                   </DialogDescription>
                   <AmountsNote className="block mt-1" />
                 </div>
@@ -146,18 +152,36 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                     <Button variant="outline" size="sm" className="gap-2 h-8 rounded-sm justify-start" onClick={updatePhoto} disabled={uploading}>
                       {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} Update photo
                     </Button>
+                    {!record.leftOn && (
+                      <Button variant="outline" size="sm" className="gap-2 h-8 rounded-sm justify-start" onClick={() => setSettle("leaving")}>
+                        <LogOut className="w-3.5 h-3.5" /> Leaves MSO
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>
             </div>
 
             <div className="overflow-y-auto flex-1 px-6 py-5 space-y-5">
+              {record.leftOn && <LeftNotice record={record} day={day} amount={amount} canSettle={isAdmin} onSettle={() => setSettle("balance")} />}
+
               {/* Account summary */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <SummaryTile
                   label="Savings balance"
                   value={amount(record.savingsBalance)}
-                  sub={record.profitTotal > 0 ? `Contributions ${amount(record.contributionsTotal)} + profit ${amount(record.profitTotal)}` : "Total contributions"}
+                  sub={
+                    record.profitTotal > 0 || record.payouts.length > 0
+                      ? [
+                          `Contributions ${amount(record.contributionsTotal)}`,
+                          record.profitTotal > 0 ? `+ profit ${amount(record.profitTotal)}` : "",
+                          record.absenceChargesTotal > 0 ? `− absence charges ${amount(record.absenceChargesTotal)}` : "",
+                          record.loanOffsetTotal > 0 ? `− loans set off ${amount(record.loanOffsetTotal)}` : "",
+                          Math.abs(record.paidOutTotal) > 0.005 ? `${record.paidOutTotal > 0 ? "− paid out" : "+ received"} ${amount(Math.abs(record.paidOutTotal))}` : "",
+                          record.bankChargesTotal > 0 ? `− bank charge ${amount(record.bankChargesTotal)}` : "",
+                        ].filter(Boolean).join(" ")
+                      : "Total contributions"
+                  }
                   // tone="good"
                 />
                 <SummaryTile
@@ -169,13 +193,11 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                 <SummaryTile
                   label="Attendance"
                   value={record.recordedMeetings ? `${Math.round((record.attended / record.recordedMeetings) * 100)}%` : "—"}
-                  sub={
-                    record.recordedMeetings
-                      ? `${record.attended} of ${record.recordedMeetings} meetings${record.onLeaveMeetings ? ` · ${record.onLeaveMeetings} on leave` : ""}`
-                      : record.onLeaveMeetings
-                        ? `${record.onLeaveMeetings} on leave`
-                        : "No attendance recorded"
-                  }
+                  sub={[
+                    record.recordedMeetings ? `${record.attended} of ${record.recordedMeetings} meetings` : "",
+                    record.onLeaveMeetings ? `${record.onLeaveMeetings} on leave` : "",
+                    record.outMeetings ? `${record.outMeetings} out` : "",
+                  ].filter(Boolean).join(" · ") || "No attendance recorded"}
                 />
                 <SummaryTile
                   label="Last dividend"
@@ -204,7 +226,7 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                   />
                   <Detail icon={CalendarDays} label="Member since" value={`${day(record.member.join_date)} · ${durationSince(record.member.join_date)}`} mono />
                   <Detail icon={Phone} label="Phone" value={record.member.phone || "—"} mono />
-                  <Detail icon={Mail} label="Email" value={record.member.email || "—"} />
+                  <Detail icon={IdCard} label="CNIC number" value={record.member.cnic || "—"} mono />
                   <Detail icon={MapPin} label="Address" value={record.member.address || "—"} wide />
                 </dl>
               </div>
@@ -231,21 +253,35 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                             <TableHead className="num px-2.5">Balance</TableHead>
                           </TableRow>
                         </TableHeader>
-                        <TableBody>
-                          {savingsPaged.rows.map((s, i) => (
-                            <TableRow key={i}>
+                        {/* Savings history, newest first, by year: each distributed year folds to its one line. */}
+                        <YearGroups
+                          rows={record.savings}
+                          yearOf={(s) => yearOfDay(s.date)}
+                          settledYear={record.settledYear}
+                          noun="entries"
+                          colSpan={5}
+                          resetKey={memberId}
+                          summary={(rows) => {
+                            const first = rows[rows.length - 1];
+                            const into = rows.reduce((t, s) => (s.amount > 0 ? t + s.amount : t), 0);
+                            const out = rows.reduce((t, s) => (s.amount < 0 ? t - s.amount : t), 0);
+                            return `Opening ${amount(first.balance - first.amount)} · in ${into ? `+${amount(into)}` : "0"} · out ${out ? `−${amount(out)}` : "0"} · closing ${amount(rows[0].balance)}`;
+                          }}
+                          renderRows={(rows, offset) => rows.map((s, i) => (
+                            <TableRow key={`${s.date}-${offset + i}`}>
                               <TableCell className="figure px-2.5 py-1.5">{day(s.date)}</TableCell>
-                              <TableCell className={cn("px-2.5 py-1.5", s.kind !== "contribution" && "font-medium text-primary")}>{s.kind === "profit" ? "Profit share" : s.kind === "opening" ? "Brought forward" : "Contribution"}</TableCell>
+                              <TableCell className={cn("px-2.5 py-1.5", s.amount < 0 ? "font-medium text-destructive" : s.kind !== "contribution" && "font-medium text-primary")}>
+                                {savingsLabel(s)}
+                              </TableCell>
                               <TableCell className="px-2.5 py-1.5">
                                 {s.attendance === null ? <span className="text-xs text-muted-foreground">—</span> : <PresenceBadge status={s.attendance} />}
                               </TableCell>
-                              <TableCell className="num figure px-2.5 py-1.5 font-semibold">{amount(s.amount)}</TableCell>
+                              <TableCell className={cn("num figure px-2.5 py-1.5 font-semibold", s.amount < 0 && "text-destructive")}>{amount(s.amount)}</TableCell>
                               <TableCell className="num figure px-2.5 py-1.5 text-muted-foreground">{amount(s.balance)}</TableCell>
                             </TableRow>
                           ))}
-                        </TableBody>
+                        />
                       </Table>
-                      <TablePager paged={savingsPaged} noun="entries" />
                     </div>
                   )}
                 </TabsContent>
@@ -332,8 +368,8 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                               ) : (
                                 <div className="flex flex-wrap gap-1.5">
                                   {l.repayments.map((p, i) => (
-                                    <span key={i} className="figure text-xs px-2 py-1 rounded-sm border border-border/60 bg-muted/40">
-                                      {day(p.date)} · {amount(p.amount)}
+                                    <span key={i} className="figure text-xs px-2 py-1 rounded-sm border border-border/60 bg-muted/40" title={p.fromSavings ? "Set off against savings on leaving MSO" : undefined}>
+                                      {day(p.date)} · {amount(p.amount)}{p.fromSavings ? " · from savings" : ""}
                                     </span>
                                   ))}
                                 </div>
@@ -351,7 +387,73 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
           </>
         )}
       </DialogContent>
+      {ready && settle && (
+        <SettleMemberDialog
+          memberId={record.member.id}
+          memberName={record.member.name}
+          kind={settle}
+          open={!!settle}
+          onOpenChange={(o) => !o && setSettle(null)}
+          onSettled={() => { load(record.member.id); onChanged?.(); }}
+        />
+      )}
     </Dialog>
+  );
+}
+
+function savingsLabel(s: SavingsEntry): string {
+  switch (s.kind) {
+    case "profit": return "Profit share";
+    case "absence": return `Absence charges${s.year ? ` for ${s.year}` : ""}`;
+    case "opening": return "Brought forward";
+    case "leaving-charge": return s.year ? `Absence charges for ${s.year} so far, on leaving` : "Absence charges, on leaving";
+    case "loan-offset": return "Loans set off against savings";
+    case "bank-charge": return "Bank charge on the cheque";
+    case "payout": return s.amount > 0 ? "Received from the member" : "Paid out by cheque";
+    default: return "Contribution";
+  }
+}
+
+/** ", after 1,500 of absence charges, 34,500 of loans set off and the 300 bank charge" (only the parts there were). */
+function afterCharges(p: MemberRecord["payouts"][number], amount: (v: number) => string) {
+  const parts = [
+    p.absenceCharge > 0 ? `${amount(p.absenceCharge)} of absence charges` : "",
+    p.loanOffset > 0 ? `${amount(p.loanOffset)} of loans set off` : "",
+    p.bankCharge > 0 ? `the ${amount(p.bankCharge)} bank charge` : "",
+  ].filter(Boolean);
+  if (!parts.length) return "";
+  return `, after ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0]}`;
+}
+
+/** A member who left: when, what they were paid, and anything still to settle (a dividend from the AGM after they left, or a loan). */
+function LeftNotice({ record, day, amount, canSettle, onSettle }: { record: MemberRecord; day: (k: string | null) => string; amount: (v: number) => string; canSettle: boolean; onSettle: () => void }) {
+  const leaving = record.payouts.find((p) => p.kind === "leaving");
+  const paid = record.payouts.reduce((s, p) => s + p.chequeAmount, 0);
+  const balance = record.savingsBalance;
+  const owing = record.loanOutstanding;
+  const toSettle = Math.abs(balance) > 0.005 || (owing > 0.005 && balance > 0.005);
+  return (
+    <div className="rounded-sm border border-primary/30 bg-primary/5 px-4 py-3 text-sm space-y-1">
+      <p className="font-semibold text-foreground">Left MSO on {day(record.leftOn)}</p>
+      <p className="text-xs text-muted-foreground">
+        {paid > 0.005 ? `Paid out ${amount(paid)} by cheque` : paid < -0.005 ? `Paid MSO ${amount(-paid)}` : "Nothing paid out"}
+        {leaving?.chequeNo ? ` (cheque no. ${leaving.chequeNo})` : ""}
+        {leaving ? afterCharges(leaving, amount) : ""}.
+        {owing > 0.005 ? ` Still owes ${amount(owing)} on loans.` : ""}
+      </p>
+      {toSettle && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <p className="text-xs font-medium text-foreground">
+            {balance > 0.005 ? `Balance to pay out: ${amount(balance)}` : balance < -0.005 ? `Owes MSO ${amount(-balance)} on savings` : ""}
+          </p>
+          {canSettle && (
+            <Button size="sm" variant="outline" className="h-7 gap-1.5 rounded-sm" onClick={onSettle}>
+              <Wallet className="w-3.5 h-3.5" /> Settle balance
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -398,7 +500,7 @@ function Figure({ label, value, tone }: { label: string; value: string; tone?: "
 }
 
 function PresenceBadge({ status }: { status: AttendanceStatus }) {
-  const variant = status === "present" ? "secondary" : status === "leave" ? "outline" : "destructive";
+  const variant = status === "present" ? "secondary" : status === "leave" ? "outline" : status === "out" ? "default" : "destructive";
   return <Badge variant={variant} className="text-[10px] whitespace-nowrap">{ATTENDANCE_LABEL[status]}</Badge>;
 }
 

@@ -1,7 +1,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Plus, TrendingUp, TrendingDown, PiggyBank, Wallet, ArrowDownCircle } from "lucide-react";
-import { useOrganization } from "@/contexts/OrganizationContext";
+import { useOrganization, type ReserveTransaction } from "@/contexts/OrganizationContext";
 import {
   Dialog, DialogContent, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
@@ -16,14 +16,17 @@ import { cn } from "@/lib/utils";
 import { parseLocalDate } from "@/hooks/useLoans";
 import { useBooksConfig } from "@/lib/books";
 import { useMemo, useState } from "react";
-import { TablePager, usePaged } from "@/components/TablePager";
+import YearGroups from "@/components/YearGroups";
+import { useSettledYear, yearOfDay } from "@/lib/openYears";
 import { DatePicker } from "@/components/ui/date-picker";
 import StatCard from "@/components/StatCard";
 import AmountsNote from "@/components/AmountsNote";
 import ViewReportButton from "@/components/ViewReportButton";
 import { Badge } from "@/components/ui/badge";
-import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useSettings } from "@/contexts/SettingsContext";
+
+const yearOfTx = (tx: ReserveTransaction) => yearOfDay(String(tx.date).slice(0, 10));
 
 export default function Reserve() {
   const {
@@ -38,8 +41,25 @@ export default function Reserve() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { settings } = useSettings();
   const { config: books } = useBooksConfig();
-  const ordered = useMemo(() => [...reserveTransactions].reverse(), [reserveTransactions]);
-  const paged = usePaged(ordered);
+  const { settledYear } = useSettledYear();
+  // Newest first. Numbered in date order, and each year's closing balance for its year line.
+  const { numberOf, closingOf } = useMemo(() => {
+    const numberOf = new Map<string, number>();
+    const closingOf = new Map<number, number>();
+    let balance = 0;
+    [...reserveTransactions].reverse().forEach((tx, i) => {
+      numberOf.set(tx.id, i + 1);
+      balance += tx.type === "expense" ? -tx.amount : tx.amount;
+      closingOf.set(yearOfTx(tx), balance);
+    });
+    return { numberOf, closingOf };
+  }, [reserveTransactions]);
+  const yearSummary = (rows: typeof reserveTransactions, year: number) => {
+    const into = rows.reduce((s, tx) => (tx.type === "expense" ? s : s + tx.amount), 0);
+    const out = rows.reduce((s, tx) => (tx.type === "expense" ? s + tx.amount : s), 0);
+    const n = rows.length;
+    return `${n} transaction${n === 1 ? "" : "s"} · in ${into ? `+${into.toLocaleString()}` : "0"} · out ${out ? `−${out.toLocaleString()}` : "0"} · balance ${(closingOf.get(year) ?? 0).toLocaleString()}`;
+  };
   const [formData, setFormData] = useState({
     type: "donation",
     amount: "",
@@ -246,14 +266,20 @@ export default function Reserve() {
                     <TableHead className="num w-36 pr-5">Amount</TableHead>
                   </TableRow>
                 </TableHeader>
-                <TableBody>
-                  {paged.rows.map((tx, idx) => {
+                <YearGroups
+                  rows={reserveTransactions}
+                  yearOf={yearOfTx}
+                  settledYear={settledYear}
+                  noun="transactions"
+                  colSpan={6}
+                  summary={yearSummary}
+                  renderRows={(rows) => rows.map((tx) => {
                     const isInflow = tx.type !== "expense";
                     const label = tx.type === "expense" ? "Expense" : tx.type === "profit_allocation" ? "Profit Share" : tx.type === "opening" ? "Brought forward" : "Deposit";
                     return (
                       <TableRow key={tx.id}>
                         <TableCell className="figure pl-5 text-xs text-muted-foreground">
-                          {reserveTransactions.length - (paged.offset + idx)}
+                          {numberOf.get(tx.id)}
                         </TableCell>
                         <TableCell>
                           <Badge variant={isInflow ? "secondary" : "destructive"}>
@@ -278,7 +304,7 @@ export default function Reserve() {
                       </TableRow>
                     );
                   })}
-                </TableBody>
+                />
                 <TableFooter>
                   <TableRow>
                     <TableCell colSpan={5} className="pl-5">Balance</TableCell>
@@ -286,7 +312,6 @@ export default function Reserve() {
                   </TableRow>
                 </TableFooter>
               </Table>
-              <TablePager paged={paged} noun="transactions" />
             </div>
           )}
         </CardContent>

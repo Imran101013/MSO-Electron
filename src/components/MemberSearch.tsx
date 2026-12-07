@@ -82,9 +82,12 @@ export default function MemberSearch() {
                   <p className="text-xs text-foreground truncate">
                     {member.name}
                   </p>
-                  <p className="text-xs text-muted-foreground truncate">
-                    {member.email}
-                  </p>
+                  {(member.fatherName || member.leftOn) && (
+                    <p className="text-xs text-muted-foreground truncate">
+                      {member.fatherName ? `s/o ${member.fatherName}` : ""}
+                      {member.leftOn ? `${member.fatherName ? " · " : ""}left MSO` : ""}
+                    </p>
+                  )}
                 </div>
               </button>
             ))}

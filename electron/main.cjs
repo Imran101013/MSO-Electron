@@ -58,7 +58,7 @@ ipcMain.handle('db-query', async (_, { sql, params, actor }) => {
 // Tables that participate in JSON backup/restore, in FK-safe (parent-first) order.
 const BACKUP_TABLES = [
   'users', 'user_roles', 'members', 'meetings', 'upcoming_meetings', 'bank_profits',
-  'loans', 'loan_schedule', 'loan_installments', 'loan_penalties', 'monthly_contributions',
+  'loans', 'loan_schedule', 'member_payouts', 'loan_installments', 'loan_penalties', 'monthly_contributions',
   'attendance', 'reserve_transactions', 'profit_distributions', 'profit_allocations',
   'audit_log', 'app_config',
 ];
@@ -191,6 +191,46 @@ ipcMain.handle('share-whatsapp', async (_, { text, phone }) => {
   return openWhatsApp(text, phone);
 });
 
+// A distributed year's reports, saved as PDFs for the committee's file (Profit Distribution page).
+// The folder is the one picked here: the page can write only into a folder the user chose.
+let reportsFolder = null;
+let reportsSavedIn = null;
+const safeName = (name) => String(name).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '').trim();
+
+ipcMain.handle('reports-pick-folder', async (_, { title }) => {
+  const { canceled, filePaths } = await dialog.showOpenDialog({
+    title: typeof title === 'string' && title ? title : 'Choose a folder for the reports',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (canceled || !filePaths[0]) return { canceled: true };
+  reportsFolder = filePaths[0];
+  return { folder: reportsFolder };
+});
+
+ipcMain.handle('reports-save', async (_, { subfolder, files }) => {
+  if (!reportsFolder) return { error: 'Choose a folder first.' };
+  if (!Array.isArray(files) || files.length === 0) return { error: 'There are no reports to save.' };
+  try {
+    const dir = subfolder ? path.join(reportsFolder, safeName(subfolder) || 'Reports') : reportsFolder;
+    fs.mkdirSync(dir, { recursive: true });
+    for (const f of files) {
+      const name = safeName(path.basename(String(f.name)));
+      if (!name.toLowerCase().endsWith('.pdf')) return { error: `Not a PDF: ${name}` };
+      fs.writeFileSync(path.join(dir, name), Buffer.from(f.data));
+    }
+    reportsSavedIn = dir;
+    return { folder: dir };
+  } catch (err) {
+    return { error: err.message };
+  }
+});
+
+ipcMain.handle('reports-open-folder', async () => {
+  if (!reportsSavedIn) return { error: 'No reports have been saved yet.' };
+  const problem = await shell.openPath(reportsSavedIn);
+  return problem ? { error: problem } : { success: true };
+});
+
 // Each loan has its own duration (term_months), entered when it is issued. Before that, every loan
 // ran for one year whatever term_months held (the column began with a default of 1 and was not
 // read). The first time a database is opened by this version, and when a backup made before it is
@@ -275,6 +315,15 @@ async function ensureSchema() {
       -- A member not at a meeting is either absent or on leave (excused: their contribution was
       -- sent, and the absence charge and attendance figures don't count it). present stays false.
       ALTER TABLE public.attendance ADD COLUMN IF NOT EXISTS on_leave BOOLEAN NOT NULL DEFAULT false;
+      -- Or out of station (away from the city): never an absence either, with or without a
+      -- contribution sent, and no need to ask beforehand. One mark only, so never also present or on leave.
+      ALTER TABLE public.attendance ADD COLUMN IF NOT EXISTS out_of_station BOOLEAN NOT NULL DEFAULT false;
+      DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'attendance_out_of_station_alone') THEN
+          ALTER TABLE public.attendance ADD CONSTRAINT attendance_out_of_station_alone CHECK (NOT (out_of_station AND (present OR on_leave)));
+        END IF;
+      END $$;
 
       -- Late penalties charged after a loan's due date; remaining_amount includes them.
       CREATE TABLE IF NOT EXISTS public.loan_penalties (
@@ -315,6 +364,13 @@ async function ensureSchema() {
           ALTER TABLE public.members DROP COLUMN register_no;
         END IF;
       END $$;
+      -- A member's CNIC number (optional), kept as 12345-1234567-1. Members no longer take an email
+      -- address; any already saved stays in the column.
+      ALTER TABLE public.members ADD COLUMN IF NOT EXISTS cnic TEXT;
+      -- Phone numbers brought in from Excel lost their leading 0 (Excel keeps them as numbers):
+      -- 3001234567 becomes 03001234567 again, and 923001234567 becomes +923001234567.
+      UPDATE public.members SET phone = '0' || phone WHERE phone ~ '^3[0-9]{9}$';
+      UPDATE public.members SET phone = '+' || phone WHERE phone ~ '^923[0-9]{9}$';
       ALTER TABLE public.monthly_contributions ADD COLUMN IF NOT EXISTS is_opening BOOLEAN NOT NULL DEFAULT false;
       ALTER TABLE public.loans ADD COLUMN IF NOT EXISTS opening_as_at DATE;
       -- The day the committee marked a loan defaulted: late penalties stop then (utils/loanPenalty.ts)
@@ -357,6 +413,42 @@ async function ensureSchema() {
       );
       CREATE INDEX IF NOT EXISTS bank_profits_year_idx ON public.bank_profits (profit_year);
       ALTER TABLE public.profit_distributions ADD COLUMN IF NOT EXISTS bank_profit_recorded BOOLEAN NOT NULL DEFAULT false;
+
+      -- A member who leaves MSO is settled, not deleted (src/hooks/useMemberPayouts.ts): left_on is
+      -- the day they left. Each settlement is a member_payouts row: on leaving ('leaving': the year's
+      -- absence charges so far, loans set off against their savings, the bank charge on the cheque
+      -- and the cheque itself), or later ('balance': a dividend credited at the AGM after they left,
+      -- paid out). A negative cheque_amount is money received from the member. Loan repayments made
+      -- by the settlement carry its payout_id; from_savings marks a loan set off against savings
+      -- (no money moved), the others are the rest of a loan the member paid in cash.
+      ALTER TABLE public.members ADD COLUMN IF NOT EXISTS left_on DATE;
+      CREATE TABLE IF NOT EXISTS public.member_payouts (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        member_id UUID NOT NULL REFERENCES public.members(id) ON DELETE CASCADE,
+        payout_date DATE NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('leaving', 'balance')),
+        savings_before DECIMAL(12,2) NOT NULL DEFAULT 0,
+        absence_year INTEGER,
+        absences INTEGER NOT NULL DEFAULT 0,
+        absence_fine DECIMAL(12,2) NOT NULL DEFAULT 0,
+        absence_charge DECIMAL(12,2) NOT NULL DEFAULT 0,
+        loans_owed DECIMAL(12,2) NOT NULL DEFAULT 0,
+        loan_offset DECIMAL(12,2) NOT NULL DEFAULT 0,
+        loan_paid_cash DECIMAL(12,2) NOT NULL DEFAULT 0,
+        loans_left DECIMAL(12,2) NOT NULL DEFAULT 0,
+        shortfall_choice TEXT CHECK (shortfall_choice IN ('paid', 'owing', 'defaulted')),
+        bank_charge DECIMAL(12,2) NOT NULL DEFAULT 0,
+        cheque_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+        cheque_no TEXT,
+        notes TEXT,
+        details JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS member_payouts_member_idx ON public.member_payouts (member_id);
+      ALTER TABLE public.loan_installments ADD COLUMN IF NOT EXISTS payout_id UUID REFERENCES public.member_payouts(id);
+      ALTER TABLE public.loan_installments ADD COLUMN IF NOT EXISTS from_savings BOOLEAN NOT NULL DEFAULT false;
+      -- The absence charges taken from members who left during the profit year, part of its total.
+      ALTER TABLE public.profit_distributions ADD COLUMN IF NOT EXISTS leaver_charges DECIMAL(12,2) NOT NULL DEFAULT 0;
 
       ALTER TABLE public.reserve_transactions DROP CONSTRAINT IF EXISTS reserve_transactions_transaction_type_check;
       ALTER TABLE public.reserve_transactions ADD CONSTRAINT reserve_transactions_transaction_type_check
@@ -431,6 +523,8 @@ async function ensureSchema() {
       'profit_distributions', 'profit_allocations', 'bank_profits',
       // Attendance decides each member's absence charge, so changes to it are kept too.
       'attendance',
+      // A member's settlement on leaving MSO (or a balance paid out after).
+      'member_payouts',
     ];
     for (const table of auditedTables) {
       await client.query(`DROP TRIGGER IF EXISTS audit_${table} ON public.${table};`);

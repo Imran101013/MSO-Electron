@@ -2,7 +2,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DollarSign, Building2, HandCoins } from "lucide-react";
 import { TablePager, usePaged } from "@/components/TablePager";
-import { useMemo, useEffect } from "react";
+import { useMemo, useEffect, useState } from "react";
 import StatCard from "@/components/StatCard";
 import AmountsNote from "@/components/AmountsNote";
 import ViewReportButton from "@/components/ViewReportButton";
@@ -22,6 +22,8 @@ import { useLoans } from "@/hooks/useLoans";
 import { onMeetingSaved } from "@/lib/events";
 import { useTotalBudget } from "@/hooks/useTotalBudget";
 import { useLocation } from "react-router-dom";
+import { useSettledYear } from "@/lib/openYears";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 const axisTick = { fontSize: 11, fontFamily: "Public Sans", fill: "hsl(var(--muted-foreground))" };
@@ -73,13 +75,13 @@ export default function Budget() {
 
   const contributionsPaged = usePaged(latestMeetingContributions, latestMeeting?.id ?? null);
 
-  // Who wasn't present at the latest meeting, so a payment from a member on leave is tagged.
+  // Who wasn't present at the latest meeting, so a payment from a member on leave or out of station is tagged.
   const latestMarks = useMemo(
     () =>
       awayMarks(
         attendance
           .filter((a) => a.meeting_id === latestMeeting?.id)
-          .map((a) => ({ memberId: a.member_id, present: a.present, onLeave: a.on_leave })),
+          .map((a) => ({ memberId: a.member_id, present: a.present, onLeave: a.on_leave, outOfStation: a.out_of_station })),
       ),
     [attendance, latestMeeting],
   );
@@ -99,17 +101,23 @@ export default function Budget() {
     return latestMeeting.meeting_date === format(new Date(), "yyyy-MM-dd");
   }, [latestMeeting]);
 
+  // The chart shows the open years (not yet shared out at an AGM); every year on request.
+  const { settledYear } = useSettledYear();
+  const [allYears, setAllYears] = useState(false);
+  const hasClosedMonths = settledYear !== null && contributions.some((c) => !c.is_opening && Number(c.contribution_date.slice(0, 4)) <= settledYear);
+  const showAll = allYears || !hasClosedMonths;
+
   const monthlyTrend = useMemo(() => {
     const map: Record<string, number> = {};
     // Balances brought forward from the paper registers are not a month's contributions.
-    contributions.filter((c) => !c.is_opening).forEach((c) => {
+    contributions.filter((c) => !c.is_opening && (showAll || settledYear === null || Number(c.contribution_date.slice(0, 4)) > settledYear)).forEach((c) => {
       const key = format(new Date(c.contribution_date), "yyyy-MM");
       map[key] = (map[key] || 0) + c.amount;
     });
     return Object.entries(map)
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([month, total]) => ({ month: format(new Date(month + "-01"), "MMM yy"), total }));
-  }, [contributions]);
+  }, [contributions, showAll, settledYear]);
 
   return (
     <div className="space-y-6">
@@ -248,9 +256,24 @@ export default function Budget() {
               <div className="flex items-center gap-2">
                 Monthly Contributions
               </div>
+              {hasClosedMonths && (
+                <ToggleGroup
+                  type="single"
+                  size="sm"
+                  variant="outline"
+                  value={allYears ? "all" : "open"}
+                  onValueChange={(v) => v && setAllYears(v === "all")}
+                  aria-label="Years shown"
+                >
+                  <ToggleGroupItem value="open" className="h-7 rounded-sm px-2 font-sans text-xs font-normal">Open years</ToggleGroupItem>
+                  <ToggleGroupItem value="all" className="h-7 rounded-sm px-2 font-sans text-xs font-normal">All years</ToggleGroupItem>
+                </ToggleGroup>
+              )}
             </CardTitle>
             <CardDescription className="text-xs">
-              Contributions collected each month
+              {showAll || settledYear === null
+                ? "Contributions collected each month"
+                : `Contributions collected each month since 1 January ${settledYear + 1}, the years not yet shared out at an AGM`}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-1 flex-col px-3 pt-3 pb-3">

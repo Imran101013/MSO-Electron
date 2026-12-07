@@ -396,8 +396,8 @@ function ImportPreview({ check, replacing, onClose }: { check: OpeningCheck | nu
                   <Total label="Absence charges" note={`${chargedAbsences.toLocaleString()} × ${fine.toLocaleString()}`} value={money(absenceCharges)} />
                   <Total label={`Total profit for ${check.profit.year}`} value={money(profitTotal)} strong />
                   <p className="text-xs text-muted-foreground">
-                    Absence charges are taken from members' dividends at the AGM, never more than a member's share
-                    {chargedAbsences < t.absences ? ", and members with no savings pay none" : ""}. They are not money in the bank, so the bank
+                    Absence charges are taken from members' savings at the AGM
+                    {chargedAbsences < t.absences ? "; members with no savings pay none" : ""}. They are not money in the bank, so the bank
                     balance below leaves them out.
                   </p>
                 </div>

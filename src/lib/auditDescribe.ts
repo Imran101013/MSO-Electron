@@ -39,6 +39,7 @@ export const AUDIT_AREAS: Record<string, string> = {
   bank_profits: "Bank profit",
   profit_distributions: "Profit distributions",
   profit_allocations: "Dividends",
+  member_payouts: "Members leaving",
 };
 
 export const ACTION_LABEL: Record<AuditLogEntry["action"], string> = { insert: "Added", update: "Changed", delete: "Removed" };
@@ -48,7 +49,7 @@ const text = (v: unknown) => (v === null || v === undefined ? "" : String(v).tri
 const dayKey = (v: unknown) => text(v).slice(0, 10);
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
 
-const attendanceOf = (r: Row) => (r.present ? "Present" : r.on_leave ? "On leave" : "Absent");
+const attendanceOf = (r: Row) => (r.present ? "Present" : r.out_of_station ? "Out of station" : r.on_leave ? "On leave" : "Absent");
 const LOAN_STATUS: Record<string, string> = { active: "Active", paid: "Repaid in full", defaulted: "Defaulted" };
 const RESERVE_TYPE: Record<string, string> = {
   donation: "Donation",
@@ -56,9 +57,15 @@ const RESERVE_TYPE: Record<string, string> = {
   profit_allocation: "Share of the year's profit",
   opening: "Balance brought forward from the paper registers",
 };
+const PAYOUT_KIND: Record<string, string> = { leaving: "Left MSO", balance: "Balance after leaving" };
+const SHORTFALL: Record<string, string> = {
+  paid: "The member paid the rest now",
+  owing: "The rest stays owing on the loan",
+  defaulted: "The rest is marked defaulted",
+};
 const isBankCharge = (r: Row) => r.transaction_type === "expense" && r.donor_name === "Bank" && text(r.notes).startsWith("Bank charge on the cheque withdrawal");
 
-type Kind = "money" | "day" | "text" | "member" | "meeting" | "loan" | "attendance" | "loanStatus" | "reserveType" | "percent" | "months" | "number" | "yes" | "penaltyMonth" | "year";
+type Kind = "money" | "day" | "text" | "member" | "meeting" | "loan" | "attendance" | "loanStatus" | "reserveType" | "percent" | "months" | "number" | "yes" | "penaltyMonth" | "year" | "payoutKind" | "shortfall" | "cheque";
 /** [column, label, kind]. "attendance", "loan" and "year" are worked out from the row and the joins. */
 type Spec = [string, string, Kind];
 
@@ -75,7 +82,14 @@ const FIELDS: Record<string, Spec[]> = {
     ["defaulted_on", "Marked defaulted on", "day"], ["penalty_per_month", "Late penalty per month", "money"],
     ["opening_as_at", "Brought forward from the paper registers as at", "day"],
   ],
-  loan_installments: [["loan_id", "Loan", "loan"], ["amount", "Amount repaid", "money"], ["payment_date", "Paid on", "day"]],
+  loan_installments: [["loan_id", "Loan", "loan"], ["amount", "Amount repaid", "money"], ["payment_date", "Paid on", "day"], ["from_savings", "Set off against savings on leaving MSO", "yes"]],
+  member_payouts: [
+    ["member_id", "Member", "member"], ["kind", "Settlement", "payoutKind"], ["payout_date", "Date", "day"],
+    ["savings_before", "Savings before", "money"], ["absences", "Absences this year", "number"], ["absence_charge", "Absence charges taken from savings", "money"],
+    ["loans_owed", "Owed on loans", "money"], ["loan_offset", "Loans set off against savings", "money"], ["loan_paid_cash", "Rest of the loans paid in cash", "money"],
+    ["loans_left", "Still owed on loans", "money"], ["shortfall_choice", "Committee's decision on the rest", "shortfall"],
+    ["bank_charge", "Bank charge on the cheque", "money"], ["cheque_amount", "Paid to the member", "cheque"], ["cheque_no", "Cheque no.", "text"], ["notes", "Notes", "text"],
+  ],
   loan_penalties: [["loan_id", "Loan", "loan"], ["penalty_month", "For", "penaltyMonth"], ["charge_date", "Charged on", "day"], ["amount", "Amount", "money"]],
   loan_schedule: [
     ["loan_id", "Loan", "loan"], ["installment_number", "Instalment", "number"], ["due_date", "Due on", "day"],
@@ -97,8 +111,8 @@ const FIELDS: Record<string, Spec[]> = {
   ],
   profit_allocations: [
     ["member_id", "Member", "member"], ["distribution_id", "Profit year", "year"], ["savings_basis", "Savings on 31 December", "money"],
-    ["gross_amount", "Share before absence charges", "money"], ["absences", "Absences", "number"],
-    ["absence_penalty", "Absence charges", "money"], ["amount", "Dividend credited", "money"],
+    ["gross_amount", "Dividend", "money"], ["absences", "Absences", "number"],
+    ["absence_penalty", "Absence charges taken from savings", "money"], ["amount", "Net added to savings", "money"],
   ],
 };
 
@@ -134,6 +148,9 @@ export function describeEntry(e: AuditLogEntry, f: Format): EntryDescription {
       case "yes": return v ? "Yes" : "";
       case "penaltyMonth": return num(v) === 0 ? "Penalties brought forward from the paper registers" : `The ${ordinal(num(v))} month late`;
       case "year": return e.distribution_year ? String(e.distribution_year) : "";
+      case "payoutKind": return PAYOUT_KIND[text(v)] ?? text(v);
+      case "shortfall": return v ? SHORTFALL[text(v)] ?? text(v) : "";
+      case "cheque": return num(v) < 0 ? `${money(-num(v))} received from the member` : money(v);
       default: return text(v);
     }
   };
@@ -183,6 +200,7 @@ export function describeEntry(e: AuditLogEntry, f: Format): EntryDescription {
       return say("Loan details changed", loan);
     }
     case "loan_installments":
+      if (r.from_savings) return say(removed ? "Loan set-off removed" : "Loan set off against savings", `${money(r.amount)} of ${loanName} cleared from ${memberShort}'s savings on leaving MSO, ${day(r.payment_date)}`);
       if (e.action === "update") return say("Loan repayment changed", `${loanName}: ${money(before.amount)} → ${money(after.amount)}`);
       return say(removed ? "Loan repayment removed" : "Loan repayment", `${money(r.amount)} from ${memberShort} on ${day(r.payment_date)}, toward ${e.loan_amount != null ? `the loan of ${money(e.loan_amount)}${e.loan_date ? ` from ${day(e.loan_date)}` : ""}` : "a loan no longer in the records"}`);
     case "loan_penalties": {
@@ -207,8 +225,23 @@ export function describeEntry(e: AuditLogEntry, f: Format): EntryDescription {
       return say(removed ? "Profit distribution undone" : "Profit distributed", `The ${text(r.profit_year)} profit of ${money(r.total_profit)}, shared on ${day(r.distribution_date)}; ${money(r.reserve_allocation)} to the reserve fund`);
     case "profit_allocations": {
       const year = e.distribution_year ? `the ${e.distribution_year} profit` : "a profit distribution";
-      const charge = num(r.absence_penalty) > 0 ? ` after ${money(r.absence_penalty)} in absence charges` : "";
-      return say(removed ? "Dividend removed" : "Dividend credited", `${money(r.amount)} to ${memberShort} from ${year}${charge}`);
+      const charge = num(r.absence_penalty);
+      const dividend = r.gross_amount == null ? num(r.amount) + charge : num(r.gross_amount);
+      const taken = charge > 0 ? `; ${money(charge)} of absence charges taken from their savings` : "";
+      return say(removed ? "Dividend removed" : "Dividend credited", `${money(dividend)} to ${memberShort} from ${year}${taken}`);
+    }
+    case "member_payouts": {
+      const cheque = num(r.cheque_amount);
+      const paid = cheque > 0 ? `cheque of ${money(cheque)}` : cheque < 0 ? `${money(-cheque)} received from them` : "nothing paid out";
+      const extra = [
+        num(r.absence_charge) > 0 ? `${money(r.absence_charge)} absence charges` : "",
+        num(r.loan_offset) > 0 ? `${money(r.loan_offset)} of loans set off` : "",
+        num(r.bank_charge) > 0 ? `${money(r.bank_charge)} bank charge` : "",
+      ].filter(Boolean).join(", ");
+      if (r.kind === "leaving") {
+        return say(removed ? "Member leaving undone" : "Member left MSO", `${memberShort} left on ${day(r.payout_date)}: ${paid}${extra ? ` (after ${extra})` : ""}`);
+      }
+      return say(removed ? "Balance payout undone" : cheque < 0 ? "Balance received" : "Balance paid out", `${memberShort}, who left MSO: ${paid} on ${day(r.payout_date)}${extra ? ` (after ${extra})` : ""}`);
     }
     case "all_records":
       return { title: "All records cleared", detail: text(after.note) || "Every record was cleared from Settings", fields: [] };

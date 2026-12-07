@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -15,7 +16,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { History, Loader2, Undo2, ChevronLeft, ChevronRight, Trash2, Eye, Eraser } from "lucide-react";
+import { History, Loader2, Undo2, ChevronLeft, ChevronRight, Trash2, Eye, Eraser, Search } from "lucide-react";
 import { format } from "date-fns";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -40,7 +41,18 @@ export default function AuditLog() {
   const { isAdmin } = useAuth();
   const { refreshData } = useOrganization();
   const { toast } = useToast();
-  const { entries, tableFilter, setTableFilter, page, setPage, hasMore, isLoading, deleteEntry, countAll, clearAll, refresh } = useAuditLog();
+  const {
+    entries, tableFilter, setTableFilter, yearFilter, setYearFilter, years, setMemberSearch,
+    page, setPage, hasMore, isLoading, deleteEntry, countAll, clearAll, refresh,
+  } = useAuditLog();
+  // The member search as typed; the log is searched once typing pauses.
+  const [searchText, setSearchText] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setMemberSearch(searchText), 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchText]);
+  const filtered = tableFilter !== "all" || yearFilter !== null || searchText.trim() !== "";
   const [entryToView, setEntryToView] = useState<AuditLogEntry | null>(null);
   const [entryToDelete, setEntryToDelete] = useState<AuditLogEntry | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -130,7 +142,25 @@ export default function AuditLog() {
             <p className="text-sm text-muted-foreground mt-0.5">Every financial record change, automatically tracked</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="Search a member"
+              aria-label="Search the log by member name"
+              className="h-9 w-[200px] rounded-sm pl-8"
+            />
+          </div>
+          <Select value={yearFilter === null ? "all" : String(yearFilter)} onValueChange={(v) => setYearFilter(v === "all" ? null : Number(v))}>
+            <SelectTrigger className="w-[130px] h-9 rounded-sm" aria-label="Year of the change"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All years</SelectItem>
+              {years.map((y) => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}
+            </SelectContent>
+          </Select>
           <Select value={tableFilter} onValueChange={setTableFilter}>
             <SelectTrigger className="w-[200px] h-9 rounded-sm"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -142,7 +172,7 @@ export default function AuditLog() {
               variant="outline"
               size="sm"
               className="h-9 gap-1.5 rounded-sm text-destructive hover:text-destructive"
-              disabled={isLoading || (entries.length === 0 && page === 0 && tableFilter === "all")}
+              disabled={isLoading || (entries.length === 0 && page === 0 && !filtered)}
               onClick={openClearAll}
             >
               <Eraser className="w-3.5 h-3.5" /> Clear all
@@ -168,7 +198,7 @@ export default function AuditLog() {
               <div className="w-12 h-12 rounded-sm border-2 border-border bg-muted flex items-center justify-center mx-auto mb-3">
                 <History className="w-6 h-6 text-muted-foreground" />
               </div>
-              <p className="text-sm text-muted-foreground">No changes recorded yet</p>
+              <p className="text-sm text-muted-foreground">{filtered ? "No changes match the search and filters" : "No changes recorded yet"}</p>
             </div>
           ) : (
             <div className="overflow-x-auto">

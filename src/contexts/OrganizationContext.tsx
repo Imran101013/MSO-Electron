@@ -8,6 +8,7 @@ import { useMeetings, DbMeeting } from "@/hooks/useMeetings";
 import { useReserveTransactions } from "@/hooks/useReserveTransactions";
 import { useProfitDistributions } from "@/hooks/useProfitDistributions";
 import { useBankProfits } from "@/hooks/useBankProfits";
+import { toMemberPayout, useMemberPayouts } from "@/hooks/useMemberPayouts";
 import { fetchBooksConfig, type OpeningProfit } from "@/lib/books";
 import type { YearEndPlan } from "@/utils/yearEndProfit";
 
@@ -27,6 +28,8 @@ export interface Attendance {
   present: boolean;
   /** Not at the meeting but excused (present is false): not an absence. */
   onLeave?: boolean;
+  /** Out of station (present is false): never an absence either. */
+  outOfStation?: boolean;
   meetingId?: string;
 }
 
@@ -34,6 +37,38 @@ export interface LoanInstallment {
   id?: string;
   date: string;
   amount: number;
+  /** Set off against the member's savings when they left MSO (no money moved). */
+  fromSavings?: boolean;
+  /** The settlement (member_payouts) the repayment was made by, if any. */
+  payoutId?: string | null;
+}
+
+/** A member's settlement on leaving MSO, or a balance paid out after (hooks/useMemberPayouts.ts). */
+export interface MemberPayout {
+  id: string;
+  date: string;
+  kind: "leaving" | "balance";
+  savingsBefore: number;
+  absenceYear: number | null;
+  absences: number;
+  absenceFine: number;
+  /** The absence charges for the year so far, taken from their savings. */
+  absenceCharge: number;
+  loansOwed: number;
+  /** Loans cleared from their savings. */
+  loanOffset: number;
+  /** The rest of their loans, paid by the member in cash at the settlement. */
+  loanPaidCash: number;
+  /** Still owed on their loans after the settlement. */
+  loansLeft: number;
+  shortfallChoice: "paid" | "owing" | "defaulted" | null;
+  /** The bank's charge on the cheque, taken from their savings. */
+  bankCharge: number;
+  /** Paid to the member; negative when the member paid MSO. */
+  chequeAmount: number;
+  chequeNo: string | null;
+  notes: string | null;
+  createdAt?: string;
 }
 
 export interface LoanPenalty {
@@ -101,11 +136,11 @@ export interface ReserveTransaction {
 export interface ProfitAllocation {
   memberId: string;
   memberName: string;
-  /** The dividend credited to the member's savings. */
+  /** What the member's savings changed by: the dividend less the absence charges (utils/accounting.ts dividendOf). */
   amount: number;
   ratio: number;
-  /** Year-end distributions: the share before the absence penalty, the absences it was charged
-   *  for, the penalty taken, and the savings on 31 December the share was based on. */
+  /** Year-end distributions: the dividend (the member's full share), the absences charged for, the
+   *  charges taken from the member's savings, and the savings on 31 December the share was based on. */
   grossAmount?: number;
   absences?: number;
   absencePenalty?: number;
@@ -115,9 +150,9 @@ export interface ProfitAllocation {
 export interface ProfitDistribution {
   id: string;
   date: string;
-  /** The year's total profit (year-end distributions: bank profit + loan interest + late penalties collected). */
+  /** The year's total profit (year-end distributions: bank profit + loan interest + late penalties collected + absence charges). */
   totalProfit: number;
-  /** The committee's amount for the reserve fund; absence penalties go to it on top. */
+  /** The reserve fund's share of the total. */
   reserveAllocation: number;
   memberAllocations: ProfitAllocation[];
   createdAt?: string;
@@ -128,6 +163,8 @@ export interface ProfitDistribution {
   loanPenalties?: number;
   absencePenalties?: number;
   absenceFine?: number;
+  /** Absence charges taken during the year from members who left MSO (part of the total). */
+  leaverCharges?: number;
   /** The bank profit came from the year's recorded bank profit entries (counted when the bank
    * credited it), not typed in at the AGM (counted on the AGM date). */
   bankProfitRecorded?: boolean;
@@ -175,6 +212,10 @@ export interface Member {
   attendance: Attendance[];
   loans: Loan[];
   totalBudget: number;
+  /** yyyy-MM-dd the member left MSO (null while a member). */
+  leftOn: string | null;
+  /** Their settlement on leaving, and any balance paid out after; oldest first. */
+  payouts: MemberPayout[];
 }
 
 interface OrganizationContextType {
@@ -221,6 +262,7 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
   const { transactions: dbReserveTransactions, addTransaction: dbAddReserveTransaction, fetchTransactions } = useReserveTransactions();
   const { distributions: dbDistributions, allocations: dbAllocations, recordYearEnd, fetchDistributions } = useProfitDistributions();
   const { bankProfits: dbBankProfits, fetchBankProfits } = useBankProfits();
+  const { payouts: dbPayouts, fetchPayouts } = useMemberPayouts();
   const [openingProfit, setOpeningProfit] = useState<OpeningProfit | null>(null);
   const fetchOpeningProfit = () => fetchBooksConfig().then((c) => setOpeningProfit(c.openingProfit)).catch(() => {});
   useEffect(() => { fetchOpeningProfit(); }, []);
@@ -263,6 +305,7 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
       fetchTransactions(),
       fetchDistributions(),
       fetchBankProfits(),
+      fetchPayouts(),
       fetchOpeningProfit(),
     ]);
     await new Promise<void>((resolve) => {
@@ -285,6 +328,8 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
                 id: inst.id,
                 date: inst.payment_date,
                 amount: inst.amount,
+                fromSavings: !!inst.from_savings,
+                payoutId: inst.payout_id ?? null,
               }));
 
             return {
@@ -327,6 +372,7 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
             date: att.created_at.substring(0, 10),
             present: att.present,
             onLeave: !!att.on_leave,
+            outOfStation: !!att.out_of_station,
             meetingId: att.meeting_id,
           }));
 
@@ -345,12 +391,14 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
           attendance: memberAttendance,
           loans: memberLoans,
           totalBudget: dbMember.total_budget,
+          leftOn: dbMember.left_on ? String(dbMember.left_on).slice(0, 10) : null,
+          payouts: dbPayouts.filter((p) => p.member_id === dbMember.id).map(toMemberPayout),
         };
       });
 
       setMembers(transformedMembers);
     }
-  }, [dbMembers, dbLoans, dbInstallments, dbPenalties, dbContributions, dbAttendance]);
+  }, [dbMembers, dbLoans, dbInstallments, dbPenalties, dbContributions, dbAttendance, dbPayouts]);
 
   // Transform meetings data
   useEffect(() => {
@@ -399,6 +447,7 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
       loanPenalties: dist.loan_penalties ?? 0,
       absencePenalties: dist.absence_penalties ?? 0,
       absenceFine: dist.absence_fine ?? undefined,
+      leaverCharges: Number(dist.leaver_charges) || 0,
       bankProfitRecorded: !!dist.bank_profit_recorded,
       memberAllocations: dbAllocations
         .filter((a) => a.distribution_id === dist.id)

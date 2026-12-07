@@ -8,7 +8,7 @@ import type { YearEndPlan } from "@/utils/yearEndProfit";
 export interface DbProfitDistribution {
   id: string;
   distribution_date: string;
-  /** The year's total profit: bank profit + loan interest + late penalties collected. */
+  /** The year's total profit: bank profit + loan interest + late penalties collected + absence charges. */
   total_profit: number;
   /** The reserve fund's share of the total. */
   reserve_allocation: number;
@@ -19,6 +19,8 @@ export interface DbProfitDistribution {
   loan_penalties?: number;
   absence_penalties?: number;
   absence_fine?: number | null;
+  /** Absence charges taken during the year from members who left MSO (part of total_profit). */
+  leaver_charges?: number;
   /** The bank profit came from the year's recorded bank profit entries (hooks/useBankProfits.ts). */
   bank_profit_recorded?: boolean;
   created_at: string;
@@ -28,11 +30,15 @@ export interface DbProfitAllocation {
   id: string;
   distribution_id: string;
   member_id: string;
-  /** The dividend credited to the member's savings (after any absence penalty). */
+  /** What the member's savings changed by: gross_amount less absence_penalty (negative when the
+   * charges were more than the dividend). */
   amount: number;
   ratio: number;
+  /** The dividend: the member's share of the members' part (null on early bank-profit-only rows, where it is amount). */
   gross_amount?: number | null;
   absences?: number;
+  /** Absence charges, taken from the member's savings at the AGM (until 07/12/2026: from the dividend,
+   * never more than it). */
   absence_penalty?: number;
   savings_basis?: number | null;
   created_at: string;
@@ -63,7 +69,7 @@ export function useProfitDistributions() {
   /**
    * Records an annual distribution (utils/yearEndProfit.ts) in one statement, so it lands in full
    * or not at all: the distribution, one line per member, each member's savings credited with their
-   * dividend, and the reserve fund's share.
+   * dividend less their absence charges, and the reserve fund's share.
    */
   const recordYearEnd = async (plan: YearEndPlan, distributionDate: string) => {
     try {
@@ -94,8 +100,8 @@ export function useProfitDistributions() {
       const [result] = await dbQuery<{ id: string }>(
         `WITH d AS (
            INSERT INTO public.profit_distributions
-             (distribution_date, total_profit, reserve_allocation, profit_year, bank_profit, loan_interest, loan_penalties, absence_penalties, absence_fine, bank_profit_recorded)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, true) RETURNING id
+             (distribution_date, total_profit, reserve_allocation, profit_year, bank_profit, loan_interest, loan_penalties, absence_penalties, absence_fine, bank_profit_recorded, leaver_charges)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, true, $19) RETURNING id
          ),
          a AS (
            INSERT INTO public.profit_allocations (distribution_id, member_id, amount, ratio, gross_amount, absences, absence_penalty, savings_basis)
@@ -117,16 +123,17 @@ export function useProfitDistributions() {
          SELECT (SELECT id FROM d) AS id, (SELECT COUNT(*) FROM a) AS allocations, (SELECT COUNT(*) FROM m) AS members, (SELECT COUNT(*) FROM r) AS reserve`,
         [
           distributionDate, plan.totalProfit, plan.reserve, plan.year, plan.bankProfit, plan.loanInterest, plan.loanPenalties, plan.absencePenalties, plan.absenceFine,
-          rows.map((x) => x.memberId), rows.map((x) => x.dividend), rows.map((x) => x.ratio), rows.map((x) => x.gross),
-          rows.map((x) => x.absences), rows.map((x) => x.penalty), rows.map((x) => x.savings),
+          rows.map((x) => x.memberId), rows.map((x) => x.net), rows.map((x) => x.ratio), rows.map((x) => x.dividend),
+          rows.map((x) => x.absences), rows.map((x) => x.charge), rows.map((x) => x.savings),
           [plan.reserve],
           [`Reserve share (${plan.reservePercent}%) of the ${plan.year} profit`],
+          plan.leaverCharges,
         ]
       );
 
       toast({
         title: "Profit Distributed",
-        description: `${settings.currency} ${plan.totalProfit.toLocaleString()} for ${plan.year}: ${settings.currency} ${plan.dividends.toLocaleString()} to ${rows.length} member(s), ${settings.currency} ${plan.reserve.toLocaleString()} to the reserve fund.`,
+        description: `${settings.currency} ${plan.totalProfit.toLocaleString()} for ${plan.year}: ${settings.currency} ${plan.dividends.toLocaleString()} in dividends to ${rows.length} member(s), ${settings.currency} ${plan.reserve.toLocaleString()} to the reserve fund${plan.absencePenalties > 0 ? `, and ${settings.currency} ${plan.absencePenalties.toLocaleString()} of absence charges taken from members' savings` : ""}.`,
       });
       await fetchDistributions();
       return result ?? null;

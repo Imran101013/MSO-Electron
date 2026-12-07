@@ -126,10 +126,8 @@ export default function Dashboard() {
   const lastLoaded = lastMeeting !== null && lastRecord?.id === lastMeeting.id;
   const last = lastLoaded ? lastRecord.record : null;
 
-  // Calculate total members
-  const totalMembers = useMemo(() => {
-    return members.length;
-  }, [members]);
+  // Members now: not those who left MSO.
+  const totalMembers = useMemo(() => members.filter((m) => !m.left_on).length, [members]);
 
   // Total Budget: the money in the bank account (see hooks/useTotalBudget.ts).
   const { totalBudget, isLoading: budgetLoading } = useTotalBudget();
@@ -552,7 +550,7 @@ export default function Dashboard() {
                   ) : (
                     <>
                       {last.attendance.length > 0 ? (
-                        <dl className="grid grid-cols-3 divide-x divide-border border-y border-border text-center">
+                        <dl className="grid grid-cols-4 divide-x divide-border border-y border-border text-center">
                           <div className="py-2">
                             <dt className="text-[10.5px] text-muted-foreground">
                               Present
@@ -567,6 +565,14 @@ export default function Dashboard() {
                             </dt>
                             <dd className="figure text-base font-semibold text-foreground">
                               {last.onLeave.length}
+                            </dd>
+                          </div>
+                          <div className="py-2">
+                            <dt className="text-[10.5px] text-muted-foreground">
+                              Out of station
+                            </dt>
+                            <dd className="figure text-base font-semibold text-foreground">
+                              {last.outOfStation.length}
                             </dd>
                           </div>
                           <div className="py-2">

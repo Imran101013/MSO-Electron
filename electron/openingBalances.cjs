@@ -101,7 +101,8 @@ async function writeTemplate(filePath, { cutoverDate, currency, absenceFine = 0 
   members.columns = [
     { header: 'Name', width: 28 },
     { header: "Father's name", width: 28 },
-    { header: 'Phone', width: 18 },
+    // Text, so Excel keeps the 0 at the start of 03001234567.
+    { header: 'Phone', width: 18, style: { numFmt: '@' } },
     { header: 'Address', width: 36 },
     { header: 'Join date', width: 14, style: { numFmt: 'dd/mm/yyyy' } },
     { header: `Savings balance (${currency})`, width: 22, style: { numFmt: MONEY } },
@@ -185,7 +186,7 @@ async function writeTemplate(filePath, { cutoverDate, currency, absenceFine = 0 
     profit.getRow(6).font = { bold: true };
     for (const c of ['B5', 'B6']) profit.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F2F2' } };
     profit.getCell('B5').font = { color: { argb: 'FF555555' } };
-    profit.getRow(8).values = [`Each member's absences in ${Y} go in the last column of the Members sheet. The two grey rows are worked out for checking; don't type over them. At the AGM a member's absence charges are never more than their share, so the total there can be a little lower. Leave everything blank if the ${Y} profit was already shared on paper.`];
+    profit.getRow(8).values = [`Each member's absences in ${Y} go in the last column of the Members sheet. The two grey rows are worked out for checking; don't type over them. At the AGM each member's absence charges are taken from their savings. Leave everything blank if the ${Y} profit was already shared on paper.`];
     profit.getRow(8).getCell(1).alignment = { wrapText: true };
     profit.getRow(8).height = 64;
   }
@@ -221,6 +222,16 @@ function cellValue(cell) {
   return v;
 }
 
+// Excel keeps a phone number typed as 03001234567 as the number 3001234567, dropping the 0; put it
+// back (and the + of +923001234567) so the number reads as it was written in the register.
+function phoneText(v) {
+  if (v === null || v === undefined) return null;
+  const s = String(v).trim();
+  if (/^3\d{9}$/.test(s)) return `0${s}`;
+  if (/^923\d{9}$/.test(s)) return `+${s}`;
+  return s;
+}
+
 function readRows(sheet, cols, firstRow = 2) {
   const out = [];
   if (!sheet) return out;
@@ -251,7 +262,8 @@ async function readTemplate(filePath) {
   if (version && version < TEMPLATE_VERSION) {
     return { error: 'This file was made from an older template that still has a Reg. no. column. Download the template again from Settings and copy the figures into it.' };
   }
-  const members = readRows(wb.getWorksheet('Members'), ['name', 'fatherName', 'phone', 'address', 'joinDate', 'savings', 'absences']);
+  const members = readRows(wb.getWorksheet('Members'), ['name', 'fatherName', 'phone', 'address', 'joinDate', 'savings', 'absences'])
+    .map((m) => ({ ...m, phone: phoneText(m.phone) }));
   const loans = readRows(wb.getWorksheet('Open loans'), ['memberName', 'fatherName', 'loanDate', 'amount', 'interest', 'repaid', 'penalties', 'check', 'defaulted', 'note']);
   const reserveSheet = wb.getWorksheet('Reserve');
   const reserve = reserveSheet ? cellValue(reserveSheet.getCell('B2')) : null;
@@ -487,6 +499,10 @@ async function removeOpening(client) {
   if (withPayments > 0) {
     return { error: `Repayments have been recorded since the cut-over on ${withPayments} opening loan${withPayments === 1 ? '' : 's'}, so the opening balances can't be removed. Correct them by importing a fixed file instead.` };
   }
+  // A member's settlement on leaving paid out savings that include the opening balances.
+  if ((await client.query('SELECT 1 FROM public.member_payouts LIMIT 1')).rowCount > 0) {
+    return { error: "A member who left MSO has been settled with savings that include the opening balances, so they can't be removed. Correct them by importing a fixed file instead." };
+  }
   const cfg = await getConfig(client);
   const openingProfit = cfg.opening_profit ? JSON.parse(cfg.opening_profit) : null;
   if (openingProfit && (await client.query('SELECT 1 FROM public.profit_distributions WHERE profit_year = $1', [openingProfit.year])).rowCount > 0) {
@@ -507,6 +523,7 @@ async function removeOpening(client) {
        AND NOT EXISTS (SELECT 1 FROM public.loans l WHERE l.member_id = m.id)
        AND NOT EXISTS (SELECT 1 FROM public.attendance a WHERE a.member_id = m.id)
        AND NOT EXISTS (SELECT 1 FROM public.profit_allocations p WHERE p.member_id = m.id)
+       AND NOT EXISTS (SELECT 1 FROM public.member_payouts x WHERE x.member_id = m.id)
      RETURNING id`,
   )).rowCount;
   await client.query("DELETE FROM public.app_config WHERE key IN ('opening_summary', 'opening_profit')");
@@ -515,7 +532,7 @@ async function removeOpening(client) {
 
 // Every record except the admin login and the app's settings.
 const RECORD_TABLES = [
-  'attendance', 'monthly_contributions', 'loan_installments', 'loan_penalties', 'loan_schedule', 'loans',
+  'attendance', 'monthly_contributions', 'loan_installments', 'member_payouts', 'loan_penalties', 'loan_schedule', 'loans',
   'profit_allocations', 'profit_distributions', 'reserve_transactions', 'bank_profits', 'meetings', 'upcoming_meetings',
   'members', 'audit_log',
 ];

@@ -1,7 +1,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Plus, Calendar, Eye, Clock, Loader2, Trash2, CalendarDays, Share2, MapPin, Pencil } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -25,14 +25,16 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { useMeetings, DbMeeting, DbUpcomingMeeting } from "@/hooks/useMeetings";
 import { dbQuery } from "@/lib/db";
 import { useMembers } from "@/hooks/useMembers";
-import { attendanceLockedYear, attendanceStatus, saveMeetingAttendance, useAttendance, type AttendanceStatus } from "@/hooks/useAttendance";
+import { ATTENDANCE_LABEL, attendanceLockedYear, attendanceStatus, saveMeetingAttendance, useAttendance, type AttendanceStatus } from "@/hooks/useAttendance";
 import { useContributions } from "@/hooks/useContributions";
 import { buildMeetingShareMessage, getMeetingRecord, formatAmount, formatDay, formatTime, reserveLabel, type AmountRow, type MeetingRecord } from "@/utils/meetingShare";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 import { useBooksConfig } from "@/lib/books";
-import { emitMeetingSaved } from "@/lib/events";
+import { emitMeetingSaved, onMeetingSaved } from "@/lib/events";
 import { TablePager, usePaged } from "@/components/TablePager";
+import YearGroups from "@/components/YearGroups";
+import { useSettledYear, yearOfDay } from "@/lib/openYears";
 import { addBankProfit, bankProfitProblem } from "@/hooks/useBankProfits";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
@@ -44,7 +46,8 @@ type MeetingFormValues = z.infer<typeof meetingSchema>;
 type UpcomingMeetingFormValues = z.infer<typeof upcomingMeetingSchema>;
 interface MemberContribution { memberId: string; memberName: string; amount: number; status: AttendanceStatus; }
 /** status null: not marked at this meeting (no attendance row). */
-interface AttendanceEditRow { memberId: string; name: string; status: AttendanceStatus | null; }
+/** `leftOn`: the member has left MSO and was settled with their absences, so their mark stays as it is. */
+interface AttendanceEditRow { memberId: string; name: string; status: AttendanceStatus | null; leftOn?: string | null; }
 const NO_EDIT_ROWS: AttendanceEditRow[] = [];
 const NO_RESERVE: MeetingRecord["reserve"] = [];
 const NO_BANK_PROFITS: MeetingRecord["bankProfits"] = [];
@@ -55,7 +58,10 @@ export default function Meetings() {
   const { meetings, upcomingMeetings, isLoading, addMeeting, deleteMeeting, addUpcomingMeeting, deleteUpcomingMeeting } = useMeetings();
   const { members, isLoading: membersLoading } = useMembers();
   const { bulkRecordAttendance } = useAttendance();
-  const { bulkAddContributions } = useContributions();
+  const { contributions, bulkAddContributions, fetchContributions } = useContributions();
+  // The year lines total each year's collections; a change to a meeting's attendance can change them.
+  useEffect(() => onMeetingSaved(() => { fetchContributions(); }), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const { settledYear } = useSettledYear();
   const { settings } = useSettings();
   const { config: books } = useBooksConfig();
   const { isAdmin } = useAuth();
@@ -78,7 +84,6 @@ export default function Meetings() {
   const [bankCreditedOn, setBankCreditedOn] = useState<Date | undefined>(undefined);
   const [bankYear, setBankYear] = useState<number | null>(null);
   const upcomingPaged = usePaged(upcomingMeetings);
-  const meetingsPaged = usePaged(meetings);
   const addPaged = usePaged(memberContributions, isAddOpen ? "open" : "closed");
   // Only one meeting's details are open at a time, so their lists are paged here.
   const editPaged = usePaged(attendanceEdit ?? NO_EDIT_ROWS, attendanceEdit ? viewMeetingId : null);
@@ -87,12 +92,14 @@ export default function Meetings() {
   // A member who paid savings at the open meeting can't be changed to absent: no contribution is
   // accepted from an absent member. (One already marked absent, from before this rule, is left be.)
   const paidAtViewed = new Set((viewRecord?.savings ?? []).filter((s) => Number(s.amount) > 0).map((s) => s.memberId));
-  const absentAtViewed = new Set((viewRecord?.attendance ?? []).filter((a) => !a.present && !a.onLeave).map((a) => a.memberId));
+  const absentAtViewed = new Set((viewRecord?.attendance ?? []).filter((a) => !a.present && !a.onLeave && !a.outOfStation).map((a) => a.memberId));
   const paidSoNotAbsent = (memberId: string) => paidAtViewed.has(memberId) && !absentAtViewed.has(memberId);
 
   const form = useForm<MeetingFormValues>({ resolver: zodResolver(meetingSchema), defaultValues: { date: undefined, venue: "", agenda: "", decisions: "" } });
   const scheduleForm = useForm<UpcomingMeetingFormValues>({ resolver: zodResolver(upcomingMeetingSchema), defaultValues: { date: undefined, time: "", venue: "" } });
-  const approvedMembers = members;
+  // Members who left MSO aren't at later meetings.
+  const approvedMembers = members.filter((m) => !m.left_on);
+  const leftOn = new Map(members.filter((m) => m.left_on).map((m) => [m.id, String(m.left_on).slice(0, 10)]));
 
   // Meetings set up with Schedule Meeting (date and venue), loaded when Add New Meeting opens.
   const [schedules, setSchedules] = useState<{ meeting_date: string; venue: string }[]>([]);
@@ -141,8 +148,8 @@ export default function Meetings() {
     if (scheduled) fillVenue(scheduled.venue, scheduledNote(scheduled.meeting_date));
   };
 
-  // No contribution is accepted from a member marked absent: only one who asked the committee
-  // beforehand (on leave) may send it. Marking someone absent clears their amount.
+  // No contribution is accepted from a member marked absent: one who asked the committee
+  // beforehand (on leave) or is out of station may send it. Marking someone absent clears their amount.
   const updateContribution = (memberId: string, field: 'amount' | 'status', value: number | AttendanceStatus) =>
     setMemberContributions(prev => prev.map(mc => mc.memberId !== memberId ? mc : value === "absent" ? { ...mc, status: "absent", amount: 0 } : { ...mc, [field]: value }));
 
@@ -196,24 +203,24 @@ export default function Meetings() {
       toast.error("Attendance can't be changed", { description: `The ${lockedYear} profit has already been distributed with this meeting's absence charges.` });
       return;
     }
-    const marked = new Map(record.attendance.map((a) => [a.memberId, attendanceStatus({ present: a.present, on_leave: a.onLeave })]));
+    const marked = new Map(record.attendance.map((a) => [a.memberId, attendanceStatus({ present: a.present, on_leave: a.onLeave, out_of_station: a.outOfStation })]));
     const roster = [
       ...record.savings.map((s) => ({ memberId: s.memberId, name: s.name })),
       ...record.attendance.filter((a) => !record.savings.some((s) => s.memberId === a.memberId)),
     ];
-    setAttendanceEdit(roster.map((r) => ({ memberId: r.memberId, name: r.name, status: marked.get(r.memberId) ?? null })));
+    setAttendanceEdit(roster.map((r) => ({ memberId: r.memberId, name: r.name, status: marked.get(r.memberId) ?? null, leftOn: leftOn.get(r.memberId) ?? null })));
   };
 
   const saveAttendanceEdit = async (meeting: DbMeeting) => {
     if (!attendanceEdit) return;
     const paidButAbsent = attendanceEdit.filter((r) => r.status === "absent" && paidSoNotAbsent(r.memberId)).map((r) => r.name);
     if (paidButAbsent.length) {
-      toast.error("Attendance not saved", { description: `${paidButAbsent.join(", ")} paid savings at this meeting, so can't be marked absent. Mark them On leave if they asked the committee beforehand.` });
+      toast.error("Attendance not saved", { description: `${paidButAbsent.join(", ")} paid savings at this meeting, so can't be marked absent. Mark them On leave if they asked the committee beforehand, or Out if they were out of station.` });
       return;
     }
     setIsSavingAttendance(true);
     try {
-      const rows = attendanceEdit.flatMap((r) => (r.status ? [{ memberId: r.memberId, status: r.status }] : []));
+      const rows = attendanceEdit.flatMap((r) => (r.status && !r.leftOn ? [{ memberId: r.memberId, status: r.status }] : []));
       const res = await saveMeetingAttendance(meeting.id, rows);
       if (!res.saved) {
         toast.error("Attendance not saved", { description: `The ${meeting.meeting_date.slice(0, 4)} profit has already been distributed with this meeting's absence charges.` });
@@ -600,7 +607,7 @@ export default function Meetings() {
                         <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                           Member Attendance & Contributions
                         </p>
-                        {memberContributions.length > 0 && (
+                        {/* {memberContributions.length > 0 && (
                           <AttendanceTally
                             statuses={memberContributions.map(
                               (mc) => mc.status,
@@ -611,19 +618,20 @@ export default function Meetings() {
                               )
                             }
                           />
-                        )}
-                        <p className="text-xs text-muted-foreground">
-                          On leave: asked the committee beforehand, so their
-                          contribution is accepted and there is no absence
+                        )} */}
+                        {/* <p className="text-xs text-muted-foreground">
+                          On leave: asked the committee beforehand. Out: out of
+                          station. Either way their contribution is accepted if
+                          they sent it (otherwise 0), and there is no absence
                           charge. No contribution is accepted from a member
                           marked No (absent).
-                        </p>
+                        </p> */}
                         <div className="overflow-hidden rounded-sm border border-border">
                           <Table className="table-fixed">
                             <TableHeader>
                               <TableRow>
                                 <TableHead className="px-2.5">Member</TableHead>
-                                <TableHead className="w-[13.5rem] px-2.5">Present</TableHead>
+                                <TableHead className="w-[16.5rem] px-2.5">Present</TableHead>
                                 <TableHead className="num w-40 px-2.5">Amount</TableHead>
                               </TableRow>
                             </TableHeader>
@@ -797,8 +805,19 @@ export default function Meetings() {
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-border/60">
-              {meetingsPaged.rows.map((meeting) => (
+            <YearGroups
+              rows={meetings}
+              yearOf={(m) => yearOfDay(m.meeting_date)}
+              settledYear={settledYear}
+              noun="meetings"
+              summary={(rows) => {
+                const ids = new Set(rows.map((m) => m.id));
+                const collected = contributions.reduce((s, c) => (c.meeting_id && ids.has(c.meeting_id) ? s + c.amount : s), 0);
+                return `${rows.length} meeting${rows.length === 1 ? "" : "s"} · ${collected.toLocaleString()} collected`;
+              }}
+              renderRows={(rows) => (
+            <div className="divide-y divide-border/60 border-t border-border/60">
+              {rows.map((meeting) => (
                 <div
                   key={meeting.id}
                   className="flex items-center justify-between px-5 py-2 hover:bg-muted/30 transition-colors"
@@ -929,7 +948,7 @@ export default function Meetings() {
                                             prev.map((r) => ({
                                               ...r,
                                               status:
-                                                s === "absent" && paidSoNotAbsent(r.memberId)
+                                                r.leftOn || (s === "absent" && paidSoNotAbsent(r.memberId))
                                                   ? r.status
                                                   : s,
                                             })),
@@ -945,6 +964,11 @@ export default function Meetings() {
                                           <span className="text-sm font-medium truncate">
                                             {r.name}
                                           </span>
+                                          {r.leftOn ? (
+                                            <span className="text-xs text-muted-foreground" title="Settled with this mark when they left MSO">
+                                              {r.status ? ATTENDANCE_LABEL[r.status] : "Not marked"} · left MSO {formatDay(r.leftOn, settings)}
+                                            </span>
+                                          ) : (
                                           <AttendanceToggle
                                             value={r.status}
                                             memberName={r.name}
@@ -961,6 +985,7 @@ export default function Meetings() {
                                               )
                                             }
                                           />
+                                          )}
                                         </div>
                                       ))}
                                       <TablePager
@@ -974,8 +999,8 @@ export default function Meetings() {
                                         0,
                                         4,
                                       )}{" "}
-                                      absence charges follow these marks; on
-                                      leave is excused.
+                                      absence charges follow these marks; On
+                                      leave and Out are never absences.
                                       {attendanceEdit.some((r) => paidSoNotAbsent(r.memberId)) &&
                                         " Members who paid savings at this meeting can't be marked No."}
                                       {attendanceEdit.some((r) => !r.status) &&
@@ -1015,7 +1040,7 @@ export default function Meetings() {
                                   </p>
                                 ) : (
                                   <div className="space-y-3">
-                                    <div className="grid grid-cols-3 gap-10">
+                                    <div className="grid grid-cols-4 gap-6">
                                       <div className="p-1 rounded-sm border border-border text-center">
                                         <p className="text-[10.5px] font-medium text-muted-foreground">
                                           Present
@@ -1040,6 +1065,14 @@ export default function Meetings() {
                                           {viewRecord.onLeave.length}
                                         </p>
                                       </div>
+                                      <div className="p-1 rounded-sm border border-border text-center">
+                                        <p className="text-[10.5px] font-medium text-muted-foreground">
+                                          Out of station
+                                        </p>
+                                        <p className="figure text-lg font-semibold text-foreground">
+                                          {viewRecord.outOfStation.length}
+                                        </p>
+                                      </div>
                                     </div>
                                     <div>
                                       <p className="text-xs font-semibold text-muted-foreground mb-2">
@@ -1048,7 +1081,7 @@ export default function Meetings() {
                                       </p>
                                       {viewRecord.absent.length === 0 ? (
                                         <p className="text-sm text-muted-foreground">
-                                          {viewRecord.onLeave.length
+                                          {viewRecord.onLeave.length || viewRecord.outOfStation.length
                                             ? "None."
                                             : "None - all members were present."}
                                         </p>
@@ -1060,8 +1093,8 @@ export default function Meetings() {
                                         />
                                       )}
                                     </div>
-                                    {/* Members on leave have no list of their own: they are
-                                        tagged On leave in the Savings table below. */}
+                                    {/* Members on leave or out of station have no list of their
+                                        own: they are tagged in the Savings table below. */}
                                   </div>
                                 )}
                               </div>
@@ -1070,9 +1103,9 @@ export default function Meetings() {
                               <div>
                                 <SectionLabel>Savings</SectionLabel>
                                 {/* Absent members who paid nothing are left out (they are
-                                    listed above). Members on leave stay in, tagged On leave,
-                                    whether or not they sent their savings; an absent member
-                                    with an amount would be tagged Absent. */}
+                                    listed above). Members on leave or out of station stay in,
+                                    tagged, whether or not they sent their savings; an absent
+                                    member with an amount would be tagged Absent. */}
                                 <AmountTable
                                   rows={viewRecord.savings.filter((r) => {
                                     const mark = viewRecord.attendance.find(
@@ -1081,7 +1114,8 @@ export default function Meetings() {
                                     return !(
                                       Number(r.amount) === 0 &&
                                       mark?.present === false &&
-                                      !mark.onLeave
+                                      !mark.onLeave &&
+                                      !mark.outOfStation
                                     );
                                   })}
                                   marks={awayMarks(viewRecord.attendance)}
@@ -1230,8 +1264,9 @@ export default function Meetings() {
                 </div>
               ))}
             </div>
+              )}
+            />
           )}
-          <TablePager paged={meetingsPaged} noun="meetings" />
         </CardContent>
       </Card>
 
@@ -1303,7 +1338,7 @@ function AttendanceTally({ statuses, onMarkAll }: { statuses: (AttendanceStatus 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="figure text-xs text-muted-foreground">
-        {count("present")} present · {count("absent")} absent · {count("leave")} on leave{unmarked ? ` · ${unmarked} not marked` : ""}
+        {count("present")} present · {count("absent")} absent · {count("leave")} on leave · {count("out")} out of station{unmarked ? ` · ${unmarked} not marked` : ""}
       </p>
       <div className="flex items-center gap-1.5">
         <span className="text-xs text-muted-foreground">Mark all</span>
@@ -1315,14 +1350,16 @@ function AttendanceTally({ statuses, onMarkAll }: { statuses: (AttendanceStatus 
 }
 
 /**
- * Yes / No / On leave for one member; null shows none selected (not marked). `paid`: they paid
- * savings at this meeting, so No is unavailable (no contribution is accepted from an absent member).
+ * Yes / No / On leave / Out (of station) for one member; null shows none selected (not marked).
+ * `paid`: they paid savings at this meeting, so No is unavailable (no contribution is accepted
+ * from an absent member).
  */
 function AttendanceToggle({ value, onChange, memberName, paid = false }: { value: AttendanceStatus | null; onChange: (v: AttendanceStatus) => void; memberName: string; paid?: boolean }) {
-  const options: Array<{ value: AttendanceStatus; label: string; on: string }> = [
+  const options: Array<{ value: AttendanceStatus; label: string; on: string; hint?: string }> = [
     { value: "present", label: "Yes", on: "data-[state=on]:bg-secondary data-[state=on]:text-secondary-foreground" },
     { value: "absent", label: "No", on: "data-[state=on]:bg-destructive data-[state=on]:text-destructive-foreground" },
     { value: "leave", label: "On leave", on: "data-[state=on]:bg-accent data-[state=on]:text-accent-foreground" },
+    { value: "out", label: "Out", on: "data-[state=on]:bg-primary data-[state=on]:text-primary-foreground", hint: "Out of station: never counted as absent" },
   ];
   return (
     <ToggleGroup
@@ -1337,7 +1374,7 @@ function AttendanceToggle({ value, onChange, memberName, paid = false }: { value
           key={o.value}
           value={o.value}
           disabled={paid && o.value === "absent"}
-          title={paid && o.value === "absent" ? "Paid savings at this meeting, so can't be marked absent" : undefined}
+          title={paid && o.value === "absent" ? "Paid savings at this meeting, so can't be marked absent" : o.hint}
           className={cn("h-7 rounded-[3px] px-2.5 text-xs text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:font-semibold data-[state=on]:shadow-xs", o.on)}
         >
           {o.label}
@@ -1347,7 +1384,7 @@ function AttendanceToggle({ value, onChange, memberName, paid = false }: { value
   );
 }
 
-/** Numbered list of members (absent, or on leave) at a meeting, paged like the other tables. */
+/** Numbered list of members (e.g. the absent) at a meeting, paged like the other tables. */
 function NameList({ names, resetKey, noun }: { names: string[]; resetKey: string; noun: string }) {
   const paged = usePaged(names, resetKey);
   return (
@@ -1373,7 +1410,7 @@ function AmountTable({ rows, totalLabel, empty, marks }: {
   rows: AmountRow[];
   totalLabel: string;
   empty: string;
-  /** Members not present at the meeting: their name is tagged On leave or Absent. */
+  /** Members not present at the meeting: their name is tagged On leave, Out of station or Absent. */
   marks?: Map<string, AwayMark>;
 }) {
   const paged = usePaged(rows);

@@ -34,10 +34,12 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import AmountsNote from "@/components/AmountsNote";
+import { openYearsFrom, settledYearOf } from "@/lib/openYears";
 
-type PeriodPreset = "all" | "this-year" | "last-year" | "this-month" | "last-month" | "custom";
+type PeriodPreset = "open" | "all" | "this-year" | "last-year" | "this-month" | "last-month" | "custom";
 
 const PRESETS: { value: PeriodPreset; label: string }[] = [
+  { value: "open", label: "Open years" },
   { value: "all", label: "Since inception" },
   { value: "this-year", label: "This year to date" },
   { value: "last-year", label: "Last financial year" },
@@ -48,11 +50,21 @@ const PRESETS: { value: PeriodPreset; label: string }[] = [
 
 const iso = (d: Date) => format(d, "yyyy-MM-dd");
 
-function resolvePeriod(preset: PeriodPreset, from?: Date, to?: Date): ReportPeriod {
+/**
+ * "open": the years not yet shared out at an AGM, from 1 January after the last year distributed
+ * (lib/openYears.ts); earlier years come in as the balances brought forward. Since inception
+ * while no year has been distributed.
+ */
+function resolvePeriod(preset: PeriodPreset, settledYear: number | null, from?: Date, to?: Date): ReportPeriod {
   const today = todayKey();
   const now = new Date();
   const y = now.getFullYear();
   switch (preset) {
+    case "open": {
+      const start = openYearsFrom(settledYear);
+      // This year distributed early: nothing is open, so the year itself.
+      return { from: start && start > today ? `${y}-01-01` : start, to: today };
+    }
     case "this-year":
       return { from: `${y}-01-01`, to: today };
     case "last-year":
@@ -77,7 +89,7 @@ export default function ReportsPage() {
   const { settings } = useSettings();
   const { openReport } = useReportViewer();
 
-  const [preset, setPreset] = useState<PeriodPreset>("all");
+  const [preset, setPreset] = useState<PeriodPreset>("open");
   const [customFrom, setCustomFrom] = useState<Date | undefined>();
   const [customTo, setCustomTo] = useState<Date | undefined>();
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
@@ -102,7 +114,8 @@ export default function ReportsPage() {
     [members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit],
   );
 
-  const period = resolvePeriod(preset, customFrom, customTo);
+  const settledYear = settledYearOf(profitDistributions);
+  const period = resolvePeriod(preset, settledYear, customFrom, customTo);
   const periodInvalid = !!period.from && period.from > period.to;
   const fmt = (key: string) => format(parseDay(key), settings.dateFormat || "dd/MM/yyyy");
   const periodText = period.from ? `${fmt(period.from)} – ${fmt(period.to)}` : `Inception – ${fmt(period.to)}`;
@@ -158,6 +171,7 @@ export default function ReportsPage() {
               <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
                 Period reports cover the selected dates with balances brought
                 forward. As-at reports show the position at the end date.
+                Open years start after the last year distributed at an AGM.
               </p>
             </div>
           </div>
@@ -350,7 +364,7 @@ export default function ReportsPage() {
             icon: PieChart,
             title: "Profit Distribution Statement",
             description:
-              "How the year's profit is made up, the reserve fund's share and each member's dividend after absence charges.",
+              "How the year's profit is made up, the reserve fund's share, each member's dividend and the absence charges taken from their savings.",
           },
           { distributionId: selectedDistributionId ?? undefined },
           <Select
@@ -390,7 +404,7 @@ export default function ReportsPage() {
           icon: CalendarDays,
           title: "Meetings & Attendance Register",
           description:
-            "Year by year: each meeting's agenda, resolutions and collections, and an attendance grid (present, absent, on leave) by member.",
+            "Year by year: each meeting's agenda, resolutions and collections, and an attendance grid (present, absent, on leave, out of station) by member.",
         })}
       </Section>
     </div>

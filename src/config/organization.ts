@@ -1,7 +1,7 @@
 export const ORGANIZATION_CONFIG = {
   // Finance settings
-  // Taken from a member's dividend for each meeting of the year they were marked absent at.
-  ABSENCE_PENALTY_PER_MEETING: 50,
+  // Taken from a member's savings at the AGM for each meeting of the year they were marked absent at.
+  ABSENCE_PENALTY_PER_MEETING: 250,
   // Share of each year's profit (bank profit + loan interest + penalties + absence charges)
   // credited to the reserve fund at the AGM; members share the rest.
   RESERVE_PERCENT_OF_PROFIT: 30,
@@ -26,6 +26,9 @@ export const ORGANIZATION_CONFIG = {
     // Both formats
     ALL: /^(\+92|0)\d{10,11}$/,
   },
+
+  // CNIC number as saved: 13 digits written 12345-1234567-1
+  CNIC_PATTERN: /^\d{5}-\d{7}-\d$/,
 
   // Default date formats
   DATE_FORMAT: "dd/MM/yyyy",

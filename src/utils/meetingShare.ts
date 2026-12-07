@@ -15,11 +15,13 @@ type ShareSettings = FormatSettings & Pick<Settings, "organizationName">;
 export interface MeetingRecord {
   meeting: DbMeeting;
   venue: string | null;
-  attendance: { memberId: string; name: string; present: boolean; onLeave: boolean }[];
+  attendance: { memberId: string; name: string; present: boolean; onLeave: boolean; outOfStation: boolean }[];
   presentCount: number;
   absent: string[];
   /** Not at the meeting but excused (asked the committee beforehand); not counted as absent. */
   onLeave: string[];
+  /** Out of station (away from the city); never counted as absent. */
+  outOfStation: string[];
   /** Every member who had joined by the meeting, with 0 for those who paid nothing. */
   savings: AmountRow[];
   /** Loan repayments since the previous meeting (or the cut-over), up to and including this one. */
@@ -67,8 +69,8 @@ export async function getMeetingRecord(meeting: DbMeeting): Promise<MeetingRecor
   const since = (col: string) => `${col} <= $1::date AND ($2::date IS NULL OR ${col} > $2::date)`;
 
   const [attendance, savings, collected, newLoans, reserve, venueRows, nextRows, bankProfits] = await Promise.all([
-    dbQuery<{ memberId: string; name: string; present: boolean; onLeave: boolean }>(
-      `SELECT m.id AS "memberId", m.name, a.present, a.on_leave AS "onLeave" FROM public.attendance a JOIN public.members m ON m.id = a.member_id WHERE a.meeting_id = $1 ${byMember}`,
+    dbQuery<{ memberId: string; name: string; present: boolean; onLeave: boolean; outOfStation: boolean }>(
+      `SELECT m.id AS "memberId", m.name, a.present, a.on_leave AS "onLeave", a.out_of_station AS "outOfStation" FROM public.attendance a JOIN public.members m ON m.id = a.member_id WHERE a.meeting_id = $1 ${byMember}`,
       [meeting.id],
     ),
     dbQuery<AmountRow>(
@@ -114,8 +116,9 @@ export async function getMeetingRecord(meeting: DbMeeting): Promise<MeetingRecor
     venue: meeting.venue?.trim() || venueRows[0]?.venue || null,
     attendance,
     presentCount: attendance.filter((a) => a.present).length,
-    absent: attendance.filter((a) => !a.present && !a.onLeave).map((a) => a.name),
-    onLeave: attendance.filter((a) => !a.present && a.onLeave).map((a) => a.name),
+    absent: attendance.filter((a) => !a.present && !a.onLeave && !a.outOfStation).map((a) => a.name),
+    onLeave: attendance.filter((a) => !a.present && !a.outOfStation && a.onLeave).map((a) => a.name),
+    outOfStation: attendance.filter((a) => !a.present && a.outOfStation).map((a) => a.name),
     savings,
     collected,
     newLoans,
@@ -136,7 +139,7 @@ export async function getMeetingRecord(meeting: DbMeeting): Promise<MeetingRecor
  * the totals at a glance first, then the agenda, attendance and each member's figures.
  */
 export function formatMeetingMessage(record: MeetingRecord, settings: ShareSettings): string {
-  const { meeting, savings, collected, newLoans, reserve, attendance, presentCount, absent, onLeave, next, totals } = record;
+  const { meeting, savings, collected, newLoans, reserve, attendance, presentCount, absent, onLeave, outOfStation, next, totals } = record;
   const date = (key: string) => formatDay(key, settings);
   const longDate = (key: string) => `${format(parseLocalDate(key.slice(0, 10)), "EEEE")}, ${date(key)}`;
   // Members' figures with a total; a member who paid nothing shows why, if their attendance says.
@@ -153,21 +156,26 @@ export function formatMeetingMessage(record: MeetingRecord, settings: ShareSetti
   const markOf = (memberId: string) => attendance.find((x) => x.memberId === memberId);
   const isAbsent = (memberId: string) => {
     const a = markOf(memberId);
-    return !!a && !a.present && !a.onLeave;
+    return !!a && !a.present && !a.onLeave && !a.outOfStation;
   };
   const isOnLeave = (memberId: string) => {
     const a = markOf(memberId);
-    return !!a && !a.present && a.onLeave;
+    return !!a && !a.present && !a.outOfStation && a.onLeave;
+  };
+  const isOut = (memberId: string) => {
+    const a = markOf(memberId);
+    return !!a && !a.present && a.outOfStation;
   };
   // As in the Meeting Details dialog: absent members who paid nothing are left out of Savings
-  // (they are listed under Attendance); members on leave stay in, tagged (L), with 0 if they sent
-  // nothing; an absent member with an amount is tagged (A). Short tags, so a name, its tag and
-  // the amount fit on one line.
+  // (they are listed under Attendance); members on leave or out of station stay in, tagged (L) or
+  // (O), with 0 if they sent nothing; an absent member with an amount is tagged (A). Short tags,
+  // so a name, its tag and the amount fit on one line.
   const savingsRows = savings.filter((r) => !(Number(r.amount) === 0 && isAbsent(r.memberId)));
-  const paidNothing = (memberId: string) => (isOnLeave(memberId) ? 0 : "–");
-  const awayTag = (r: AmountRow) => (isOnLeave(r.memberId) ? "(L)" : isAbsent(r.memberId) ? "(A)" : undefined);
+  const paidNothing = (memberId: string) => (isOnLeave(memberId) || isOut(memberId) ? 0 : "–");
+  const awayTag = (r: AmountRow) => (isOnLeave(r.memberId) ? "(L)" : isOut(r.memberId) ? "(O)" : isAbsent(r.memberId) ? "(A)" : undefined);
   const tagKey = [
     savingsRows.some((r) => isOnLeave(r.memberId)) && "(L) on leave",
+    savingsRows.some((r) => isOut(r.memberId)) && "(O) out of station",
     savingsRows.some((r) => isAbsent(r.memberId)) && "(A) absent",
   ].filter(Boolean).join(" · ");
 
@@ -178,7 +186,7 @@ export function formatMeetingMessage(record: MeetingRecord, settings: ShareSetti
   if (meeting.decisions?.trim()) out.push("", heading("Decisions"), meeting.decisions.trim());
 
   if (attendance.length) {
-    out.push("", heading("Attendance"), `Present ${presentCount} · Absent ${absent.length} · On leave ${onLeave.length}`);
+    out.push("", heading("Attendance"), `Present ${presentCount} · Absent ${absent.length} · On leave ${onLeave.length} · Out of station ${outOfStation.length}`);
     if (absent.length) out.push("", "Absent members:", ...absent.map((name, i) => `${i + 1}. ${name}`));
   }
 

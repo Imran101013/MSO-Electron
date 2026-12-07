@@ -32,12 +32,14 @@ export type UndoKind =
   | "reserve-remove" | "reserve-restore"
   | "bank-profit-remove" | "bank-profit-restore"
   | "attendance-revert"
-  | "distribution-undo";
+  | "distribution-undo"
+  | "payout-undo";
 
 export type UndoCheck = { kind: UndoKind; reason?: undefined } | { kind: null; reason: string };
 
 const OPENING = "Opening balances from the paper registers are changed by importing the corrected file again (Settings).";
 const NOT_HERE = "This change can't be undone here.";
+const SETTLEMENT = "This is part of a member's settlement on leaving MSO. Undo the settlement itself (Members leaving).";
 const IS_BANK_CHARGE = (t: Row) =>
   t.transaction_type === "expense" && t.donor_name === "Bank" && String(t.notes ?? "").startsWith("Bank charge on the cheque withdrawal for ");
 
@@ -52,6 +54,7 @@ export function undoKind(e: AuditLogEntry): UndoCheck {
       if (e.action === "delete") return { kind: "contribution-restore" };
       return no(NOT_HERE);
     case "loan_installments":
+      if (row.payout_id) return no(SETTLEMENT);
       if (e.action === "insert") return { kind: "payment-remove" };
       if (e.action === "delete") return { kind: "payment-restore" };
       return no(NOT_HERE);
@@ -91,6 +94,10 @@ export function undoKind(e: AuditLogEntry): UndoCheck {
       return { kind: "distribution-undo" };
     case "profit_allocations":
       return no("This is one member's dividend from a profit distribution. Undo the distribution itself.");
+    case "member_payouts":
+      if (e.action === "insert") return { kind: "payout-undo" };
+      if (e.action === "delete") return no("This settlement was undone. To settle the member again, use Leaves MSO in their details on the Members page.");
+      return no(NOT_HERE);
     case "all_records":
       return no("Clearing all records can't be undone here. Restore a backup instead (Settings).");
     default:
@@ -168,6 +175,7 @@ export async function prepareUndo(e: AuditLogEntry, f: UndoFormat): Promise<Prep
     case "bank-profit-restore": return bankProfitRestore(before, f);
     case "attendance-revert": return attendanceRevert(e.record_id, before, after, f);
     case "distribution-undo": return distributionUndo(after, f);
+    case "payout-undo": return payoutUndo(after, f);
   }
   return { reason: NOT_HERE };
 }
@@ -206,12 +214,12 @@ async function contributionRestore(c: Row, f: UndoFormat): Promise<Prepared> {
   const blocked = (await settledProblem(c.contribution_date, f)) ?? (await cutoverBlock(key(c.contribution_date), f.dateFormat));
   if (blocked) return { reason: blocked };
   const name = await memberName(c.member_id);
-  // No contribution is accepted from a member marked absent (only on leave, asked beforehand).
+  // No contribution is accepted from a member marked absent (only on leave, asked beforehand, or out of station).
   const [absent] = c.meeting_id
-    ? await dbQuery("SELECT 1 FROM public.attendance WHERE meeting_id = $1 AND member_id = $2 AND NOT present AND NOT on_leave", [c.meeting_id, c.member_id])
+    ? await dbQuery("SELECT 1 FROM public.attendance WHERE meeting_id = $1 AND member_id = $2 AND NOT present AND NOT on_leave AND NOT out_of_station", [c.meeting_id, c.member_id])
     : [];
   if (absent) {
-    return { reason: `${name} is marked Absent at that meeting, and no contribution is accepted from an absent member. If they asked the committee beforehand, mark them On leave there first (Meetings → meeting details → Edit).` };
+    return { reason: `${name} is marked Absent at that meeting, and no contribution is accepted from an absent member. If they asked the committee beforehand, mark them On leave there first, or Out if they were out of station (Meetings → meeting details → Edit).` };
   }
   return {
     title: "Put this contribution back?",
@@ -377,6 +385,12 @@ async function defaultUndo(id: string | null, before: Row, after: Row, f: UndoFo
   }
   const settled = await settledProblem(after.defaulted_on, f);
   if (settled) return { reason: settled };
+  const [bySettlement] = await dbQuery(
+    `SELECT 1 FROM public.member_payouts p, jsonb_array_elements(p.details->'loans') x
+     WHERE p.shortfall_choice = 'defaulted' AND p.payout_date = $2::date AND x->>'loan_id' = $1::text LIMIT 1`,
+    [loan.id, key(after.defaulted_on)],
+  );
+  if (bySettlement) return { reason: SETTLEMENT };
   const label = await loanLabel(loan, f);
   return {
     title: "Undo marking this loan defaulted?",
@@ -578,15 +592,15 @@ async function bankProfitRestore(b: Row, f: UndoFormat): Promise<Prepared> {
 // ── Attendance: absences are charged at the AGM, so a mark can't change once its year is distributed.
 
 async function attendanceRevert(id: string | null, before: Row, after: Row, f: UndoFormat): Promise<Prepared> {
-  const [cur] = await dbQuery<{ present: boolean; on_leave: boolean; member_id: string; meeting_id: string; meeting_date: string }>(
-    `SELECT a.present, a.on_leave, a.member_id, a.meeting_id, mt.meeting_date::text AS meeting_date
+  const [cur] = await dbQuery<{ present: boolean; on_leave: boolean; out_of_station: boolean; member_id: string; meeting_id: string; meeting_date: string }>(
+    `SELECT a.present, a.on_leave, a.out_of_station, a.member_id, a.meeting_id, mt.meeting_date::text AS meeting_date
      FROM public.attendance a JOIN public.meetings mt ON mt.id = a.meeting_id WHERE a.id = $1`,
     [id],
   );
   if (!cur) return { reason: "This attendance mark is no longer in the records: its meeting was deleted." };
   const now = attendanceStatus(cur);
-  const back = attendanceStatus({ present: !!before.present, on_leave: !!before.on_leave });
-  const changedTo = attendanceStatus({ present: !!after.present, on_leave: !!after.on_leave });
+  const back = attendanceStatus({ present: !!before.present, on_leave: !!before.on_leave, out_of_station: !!before.out_of_station });
+  const changedTo = attendanceStatus({ present: !!after.present, on_leave: !!after.on_leave, out_of_station: !!after.out_of_station });
   if (now === back) return { reason: `This mark is already back to ${ATTENDANCE_LABEL[back]}.` };
   if (now !== changedTo) return { reason: "This mark has been changed again since. Undo the later change first." };
   const locked = await attendanceLockedYear(cur.meeting_id);
@@ -617,10 +631,11 @@ async function attendanceRevert(id: string | null, before: Row, after: Row, f: U
 // ── Profit distribution: dividends credited to every member's savings and a share to the reserve fund.
 
 async function distributionUndo(d: Row, f: UndoFormat): Promise<Prepared> {
-  const [cur] = await dbQuery<{ profit_year: number; distribution_date: string; reserve_allocation: number; members: number; dividends: number; latest: number }>(
+  const [cur] = await dbQuery<{ profit_year: number; distribution_date: string; reserve_allocation: number; members: number; dividends: number; charges: number; latest: number }>(
     `SELECT d.profit_year, d.distribution_date::text AS distribution_date, d.reserve_allocation,
        (SELECT COUNT(*) FROM public.profit_allocations a WHERE a.distribution_id = d.id)::int AS members,
-       (SELECT COALESCE(SUM(a.amount), 0) FROM public.profit_allocations a WHERE a.distribution_id = d.id) AS dividends,
+       (SELECT COALESCE(SUM(COALESCE(a.gross_amount, a.amount + a.absence_penalty)), 0) FROM public.profit_allocations a WHERE a.distribution_id = d.id) AS dividends,
+       (SELECT COALESCE(SUM(a.absence_penalty), 0) FROM public.profit_allocations a WHERE a.distribution_id = d.id) AS charges,
        (SELECT MAX(x.profit_year) FROM public.profit_distributions x)::int AS latest
      FROM public.profit_distributions d WHERE d.id = $1`,
     [d.id],
@@ -630,6 +645,17 @@ async function distributionUndo(d: Row, f: UndoFormat): Promise<Prepared> {
   if (Number(cur.latest) > year) {
     return { reason: `The ${cur.latest} profit was distributed after this one, using members' savings that include these dividends. Undo the ${cur.latest} distribution first.` };
   }
+  // A member who left was paid their dividend from this distribution afterwards.
+  const [paidOut] = await dbQuery<{ name: string }>(
+    `SELECT m.name FROM public.member_payouts p JOIN public.members m ON m.id = p.member_id
+     WHERE p.kind = 'balance' AND p.payout_date >= $2::date
+       AND EXISTS (SELECT 1 FROM public.profit_allocations a WHERE a.distribution_id = $1 AND a.member_id = p.member_id)
+     ORDER BY p.payout_date LIMIT 1`,
+    [d.id, cur.distribution_date],
+  );
+  if (paidOut) {
+    return { reason: `${paidOut.name}, who has left MSO, was paid the balance after this distribution. Undo that payout first (Members leaving).` };
+  }
   const reserve = num(cur.reserve_allocation);
   const balance = await reserveBalance();
   if (balance - reserve < -0.005) {
@@ -637,7 +663,7 @@ async function distributionUndo(d: Row, f: UndoFormat): Promise<Prepared> {
   }
   return {
     title: `Undo the ${year} profit distribution?`,
-    body: `Takes back the ${year} profit shared on ${f.day(cur.distribution_date)}: ${f.money(num(cur.dividends))} of dividends off ${cur.members} members' savings, and ${f.money(reserve)} out of the reserve fund. The ${year} profit can then be distributed again, and its records, attendance and bank profit can be changed.`,
+    body: `Takes back the ${year} profit shared on ${f.day(cur.distribution_date)}: ${f.money(num(cur.dividends))} of dividends off ${cur.members} members' savings${num(cur.charges) > 0 ? `, ${f.money(num(cur.charges))} of absence charges given back to their savings` : ""}, and ${f.money(reserve)} out of the reserve fund. The ${year} profit can then be distributed again, and its records, attendance and bank profit can be changed.`,
     run: async () => {
       const [res] = await dbQuery<{ removed: number }>(
         `WITH d AS (
@@ -660,6 +686,81 @@ async function distributionUndo(d: Row, f: UndoFormat): Promise<Prepared> {
       );
       if (!res || Number(res.removed) !== 1) throw new Error(CHANGED);
       return `The ${year} profit distribution was undone. The ${year} profit can be distributed again on the Profit Distribution page.`;
+    },
+  };
+}
+
+// ── A member leaving MSO (hooks/useMemberPayouts.ts): their savings less the year's absence charges,
+// the loans set off and the bank charge, paid out; the loans' balances and status; the day they left.
+
+async function payoutUndo(p: Row, f: UndoFormat): Promise<Prepared> {
+  const [cur] = await dbQuery<{
+    member_id: string; kind: string; payout_date: string; absence_charge: number; loan_offset: number; loan_paid_cash: number;
+    bank_charge: number; cheque_amount: number; later: number; later_payments: number; loan_ids: string[] | null;
+  }>(
+    `SELECT p.member_id, p.kind, p.payout_date::text AS payout_date, p.absence_charge, p.loan_offset, p.loan_paid_cash, p.bank_charge, p.cheque_amount,
+       (SELECT COUNT(*) FROM public.member_payouts x WHERE x.member_id = p.member_id AND x.created_at > p.created_at)::int AS later,
+       (SELECT COUNT(*) FROM public.loan_installments i
+          WHERE i.loan_id IN (SELECT (e->>'loan_id')::uuid FROM jsonb_array_elements(p.details->'loans') e)
+            AND i.created_at > p.created_at AND i.payout_id IS DISTINCT FROM p.id)::int AS later_payments,
+       (SELECT array_agg(e->>'loan_id') FROM jsonb_array_elements(p.details->'loans') e) AS loan_ids
+     FROM public.member_payouts p WHERE p.id = $1`,
+    [p.id],
+  );
+  if (!cur) return { reason: "This settlement is no longer in the records: it was already undone." };
+  const settled = await settledProblem(cur.payout_date, f);
+  if (settled) return { reason: settled };
+  const name = await memberName(cur.member_id);
+  if (Number(cur.later) > 0) return { reason: `A later payout to ${name} is recorded. Undo that one first.` };
+  if (Number(cur.later_payments) > 0) return { reason: `A repayment was recorded on ${name}'s loan after this settlement. Undo that repayment first.` };
+  const leaving = cur.kind === "leaving";
+  const cheque = num(cur.cheque_amount);
+  const parts = [
+    num(cur.absence_charge) > 0 ? `the ${f.money(num(cur.absence_charge))} of absence charges` : "",
+    num(cur.loan_offset) > 0 ? `the ${f.money(num(cur.loan_offset))} of loans set off against savings` : "",
+    num(cur.loan_paid_cash) > 0 ? `the ${f.money(num(cur.loan_paid_cash))} of loans paid in cash` : "",
+    num(cur.bank_charge) > 0 ? `the ${f.money(num(cur.bank_charge))} bank charge` : "",
+    cheque > 0 ? `the cheque of ${f.money(cheque)}` : cheque < 0 ? `the ${f.money(-cheque)} received from them` : "",
+  ].filter(Boolean);
+  const loanIds = (cur.loan_ids ?? []).filter(Boolean);
+  return {
+    title: leaving ? "Undo this member leaving MSO?" : "Undo this balance payout?",
+    body: `Takes back ${parts.length ? parts.join(", ") : "the settlement"} on ${f.day(cur.payout_date)}${leaving ? `, and makes ${name} a member again` : ` for ${name}`}. Their savings go back to what they were${loanIds.length ? ", their loans owe again what they owed, and late penalties are worked out again" : ""}.`,
+    run: async () => {
+      const [res] = await dbQuery<{ removed: number }>(
+        `WITH p AS (
+           SELECT * FROM public.member_payouts x
+           WHERE x.id = $1 AND ${notSettled("x.payout_date")}
+             AND NOT EXISTS (SELECT 1 FROM public.member_payouts y WHERE y.member_id = x.member_id AND y.created_at > x.created_at)
+             AND NOT EXISTS (
+               SELECT 1 FROM public.loan_installments i
+               WHERE i.loan_id IN (SELECT (e->>'loan_id')::uuid FROM jsonb_array_elements(x.details->'loans') e)
+                 AND i.created_at > x.created_at AND i.payout_id IS DISTINCT FROM x.id)
+           FOR UPDATE
+         ),
+         i AS (DELETE FROM public.loan_installments WHERE payout_id IN (SELECT id FROM p) RETURNING loan_id, amount),
+         s AS (SELECT loan_id, SUM(amount) AS amount FROM i GROUP BY loan_id),
+         b AS (
+           SELECT (e->>'loan_id')::uuid AS loan_id, e->>'status_before' AS status_before, NULLIF(e->>'defaulted_on_before', '')::date AS defaulted_on_before
+           FROM p, jsonb_array_elements(p.details->'loans') e
+         ),
+         l AS (
+           UPDATE public.loans SET remaining_amount = loans.remaining_amount + COALESCE(s.amount, 0), status = b.status_before, defaulted_on = b.defaulted_on_before
+           FROM b LEFT JOIN s ON s.loan_id = b.loan_id WHERE loans.id = b.loan_id RETURNING loans.id
+         ),
+         m AS (
+           UPDATE public.members SET
+             total_budget = COALESCE(members.total_budget, 0) + p.absence_charge + p.loan_offset + p.bank_charge + p.cheque_amount,
+             left_on = CASE WHEN p.kind = 'leaving' THEN NULL ELSE members.left_on END
+           FROM p WHERE members.id = p.member_id RETURNING members.id
+         ),
+         x AS (DELETE FROM public.member_payouts WHERE id IN (SELECT id FROM p) RETURNING id)
+         SELECT (SELECT COUNT(*) FROM x)::int AS removed, (SELECT COUNT(*) FROM l)::int AS loans, (SELECT COUNT(*) FROM m)::int AS members`,
+        [p.id],
+      );
+      if (!res || Number(res.removed) !== 1) throw new Error(CHANGED);
+      for (const id of loanIds) await syncLoanPenalties(id);
+      return leaving ? `${name} is a member again; the settlement was undone.` : `The balance payout to ${name} was undone.`;
     },
   };
 }

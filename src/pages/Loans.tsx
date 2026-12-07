@@ -296,7 +296,7 @@ export default function Loans() {
                             <FormControl>
                               <SelectTrigger className="h-9 rounded-sm"><SelectValue placeholder="Select a member" /></SelectTrigger>
                             </FormControl>
-                            <SelectContent>{members.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}</SelectContent>
+                            <SelectContent>{members.filter((m) => !m.left_on).map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}</SelectContent>
                           </Select>
                           <FormMessage className="text-xs" />
                         </FormItem>
@@ -474,7 +474,7 @@ export default function Loans() {
         {[
           { label: "Total Outstanding", value: loanStats.totalOutstanding.toLocaleString(), icon: TrendingDown, color: "border-destructive/40 bg-destructive/10 text-destructive" },
           { label: "Active Loans", value: `${loanStats.activeLoansCount} loan${loanStats.activeLoansCount === 1 ? "" : "s"} · ${loanStats.membersWithLoans} member${loanStats.membersWithLoans === 1 ? "" : "s"}`, icon: HandCoins, color: "border-primary/40 bg-primary/10 text-primary" },
-          { label: "Total Recovered", value: loanStats.totalRecovered.toLocaleString(), icon: CheckCircle2, color: "border-secondary/40 bg-secondary/10 text-secondary" },
+          // { label: "Total Recovered", value: loanStats.totalRecovered.toLocaleString(), icon: CheckCircle2, color: "border-secondary/40 bg-secondary/10 text-secondary" },
           { label: "Overdue (past due date)", value: `${loanStats.overdueCount} loan${loanStats.overdueCount === 1 ? "" : "s"} · ${loanStats.overdueAmount.toLocaleString()}`, icon: AlertTriangle, color: "border-accent/60 bg-accent/15 text-accent-foreground dark:text-accent" },
         ].map(({ label, value, icon, color }) => (
           <StatCard key={label} title={label} value={value} icon={icon} iconColor={color} />

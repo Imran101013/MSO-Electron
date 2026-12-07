@@ -94,7 +94,9 @@ CREATE TABLE public.attendance (
     meeting_id uuid NOT NULL,
     present boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    on_leave boolean DEFAULT false NOT NULL
+    on_leave boolean DEFAULT false NOT NULL,
+    out_of_station boolean DEFAULT false NOT NULL,
+    CONSTRAINT attendance_out_of_station_alone CHECK ((NOT (out_of_station AND (present OR on_leave))))
 );
 
 --
@@ -147,7 +149,9 @@ CREATE TABLE public.loan_installments (
     loan_id uuid NOT NULL,
     amount numeric(12,2) NOT NULL,
     payment_date date DEFAULT CURRENT_DATE NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    payout_id uuid,
+    from_savings boolean DEFAULT false NOT NULL
 );
 
 --
@@ -217,6 +221,35 @@ CREATE TABLE public.meetings (
 );
 
 --
+-- Name: member_payouts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.member_payouts (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    member_id uuid NOT NULL,
+    payout_date date NOT NULL,
+    kind text NOT NULL,
+    savings_before numeric(12,2) DEFAULT 0 NOT NULL,
+    absence_year integer,
+    absences integer DEFAULT 0 NOT NULL,
+    absence_fine numeric(12,2) DEFAULT 0 NOT NULL,
+    absence_charge numeric(12,2) DEFAULT 0 NOT NULL,
+    loans_owed numeric(12,2) DEFAULT 0 NOT NULL,
+    loan_offset numeric(12,2) DEFAULT 0 NOT NULL,
+    loan_paid_cash numeric(12,2) DEFAULT 0 NOT NULL,
+    loans_left numeric(12,2) DEFAULT 0 NOT NULL,
+    shortfall_choice text,
+    bank_charge numeric(12,2) DEFAULT 0 NOT NULL,
+    cheque_amount numeric(12,2) DEFAULT 0 NOT NULL,
+    cheque_no text,
+    notes text,
+    details jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT member_payouts_kind_check CHECK ((kind = ANY (ARRAY['leaving'::text, 'balance'::text]))),
+    CONSTRAINT member_payouts_shortfall_choice_check CHECK ((shortfall_choice = ANY (ARRAY['paid'::text, 'owing'::text, 'defaulted'::text])))
+);
+
+--
 -- Name: members; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -236,7 +269,9 @@ CREATE TABLE public.members (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     login_password text,
-    is_opening boolean DEFAULT false NOT NULL
+    is_opening boolean DEFAULT false NOT NULL,
+    cnic text,
+    left_on date
 );
 
 --
@@ -302,7 +337,8 @@ CREATE TABLE public.profit_distributions (
     loan_penalties numeric(12,2) DEFAULT 0 NOT NULL,
     absence_penalties numeric(12,2) DEFAULT 0 NOT NULL,
     absence_fine numeric(12,2),
-    bank_profit_recorded boolean DEFAULT false NOT NULL
+    bank_profit_recorded boolean DEFAULT false NOT NULL,
+    leaver_charges numeric(12,2) DEFAULT 0 NOT NULL
 );
 
 --
@@ -447,6 +483,13 @@ ALTER TABLE ONLY public.meetings
     ADD CONSTRAINT meetings_pkey PRIMARY KEY (id);
 
 --
+-- Name: member_payouts member_payouts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.member_payouts
+    ADD CONSTRAINT member_payouts_pkey PRIMARY KEY (id);
+
+--
 -- Name: members members_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -537,6 +580,12 @@ ALTER TABLE ONLY public.users
 CREATE INDEX bank_profits_year_idx ON public.bank_profits USING btree (profit_year);
 
 --
+-- Name: member_payouts_member_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX member_payouts_member_idx ON public.member_payouts USING btree (member_id);
+
+--
 -- Name: profit_distributions_year_key; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -577,6 +626,12 @@ CREATE TRIGGER audit_loan_schedule AFTER INSERT OR DELETE OR UPDATE ON public.lo
 --
 
 CREATE TRIGGER audit_loans AFTER INSERT OR DELETE OR UPDATE ON public.loans FOR EACH ROW EXECUTE FUNCTION public.audit_trigger_fn();
+
+--
+-- Name: member_payouts audit_member_payouts; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_member_payouts AFTER INSERT OR DELETE OR UPDATE ON public.member_payouts FOR EACH ROW EXECUTE FUNCTION public.audit_trigger_fn();
 
 --
 -- Name: monthly_contributions audit_monthly_contributions; Type: TRIGGER; Schema: public; Owner: -
@@ -655,6 +710,12 @@ CREATE TRIGGER note_change_loans AFTER INSERT OR DELETE ON public.loans FOR EACH
 --
 
 CREATE TRIGGER note_change_meetings AFTER INSERT OR DELETE ON public.meetings FOR EACH ROW EXECUTE FUNCTION public.note_data_change_fn();
+
+--
+-- Name: member_payouts note_change_member_payouts; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER note_change_member_payouts AFTER INSERT OR DELETE ON public.member_payouts FOR EACH ROW EXECUTE FUNCTION public.note_data_change_fn();
 
 --
 -- Name: members note_change_members; Type: TRIGGER; Schema: public; Owner: -
@@ -759,6 +820,12 @@ CREATE TRIGGER note_truncate_loans AFTER TRUNCATE ON public.loans FOR EACH STATE
 CREATE TRIGGER note_truncate_meetings AFTER TRUNCATE ON public.meetings FOR EACH STATEMENT EXECUTE FUNCTION public.note_data_change_fn();
 
 --
+-- Name: member_payouts note_truncate_member_payouts; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER note_truncate_member_payouts AFTER TRUNCATE ON public.member_payouts FOR EACH STATEMENT EXECUTE FUNCTION public.note_data_change_fn();
+
+--
 -- Name: members note_truncate_members; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -861,6 +928,12 @@ CREATE TRIGGER note_update_loans AFTER UPDATE ON public.loans FOR EACH ROW WHEN 
 CREATE TRIGGER note_update_meetings AFTER UPDATE ON public.meetings FOR EACH ROW WHEN (((to_jsonb(old.*) - 'updated_at'::text) IS DISTINCT FROM (to_jsonb(new.*) - 'updated_at'::text))) EXECUTE FUNCTION public.note_data_change_fn();
 
 --
+-- Name: member_payouts note_update_member_payouts; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER note_update_member_payouts AFTER UPDATE ON public.member_payouts FOR EACH ROW WHEN (((to_jsonb(old.*) - 'updated_at'::text) IS DISTINCT FROM (to_jsonb(new.*) - 'updated_at'::text))) EXECUTE FUNCTION public.note_data_change_fn();
+
+--
 -- Name: members note_update_members; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -961,6 +1034,13 @@ ALTER TABLE ONLY public.loan_installments
     ADD CONSTRAINT loan_installments_loan_id_fkey FOREIGN KEY (loan_id) REFERENCES public.loans(id) ON DELETE CASCADE;
 
 --
+-- Name: loan_installments loan_installments_payout_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.loan_installments
+    ADD CONSTRAINT loan_installments_payout_id_fkey FOREIGN KEY (payout_id) REFERENCES public.member_payouts(id);
+
+--
 -- Name: loan_penalties loan_penalties_loan_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -980,6 +1060,13 @@ ALTER TABLE ONLY public.loan_schedule
 
 ALTER TABLE ONLY public.loans
     ADD CONSTRAINT loans_member_id_fkey FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE;
+
+--
+-- Name: member_payouts member_payouts_member_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.member_payouts
+    ADD CONSTRAINT member_payouts_member_id_fkey FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE;
 
 --
 -- Name: members members_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

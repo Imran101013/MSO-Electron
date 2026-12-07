@@ -10,9 +10,39 @@ import { buildBooks } from "@/utils/accounting";
 import { buildReport, reportTitle, type ReportRequest } from "@/utils/pdfReports";
 import { cutoverMessage, fetchBooksConfig, firstBookDay } from "@/lib/books";
 
+export type SavedReports = { canceled: true } | { error: string } | { folder: string; count: number };
+
 interface ReportViewerContextType {
   /** Reloads the records, builds the report and shows it, with a Download button. */
   openReport: (request: ReportRequest) => void;
+  /**
+   * Asks for a folder (the dialog titled `title`), reloads the records, builds the reports and
+   * saves them there as PDFs, in `subfolder`. Reports dated before the cut-over are left out.
+   */
+  saveReports: (requests: ReportRequest[], subfolder: string, title: string) => Promise<SavedReports>;
+  /** Opens the folder the reports were last saved in. */
+  openSavedFolder: () => Promise<void>;
+}
+
+type SaveBridge = {
+  pickReportsFolder?: (title: string) => Promise<{ canceled?: boolean; folder?: string; error?: string }>;
+  saveReports?: (subfolder: string, files: { name: string; data: Uint8Array }[]) => Promise<{ folder?: string; error?: string }>;
+  openReportsFolder?: () => Promise<{ success?: boolean; error?: string }>;
+};
+const bridge = () => (window as unknown as { electronAPI?: SaveBridge }).electronAPI;
+
+/**
+ * Records up to the cut-over are in the paper registers, so a report's period starts the day after
+ * it; a report as at the cut-over date itself shows the opening balances. A string: why the report
+ * can't be made.
+ */
+function fitToBooks(asked: ReportRequest, cutoverDate: string | null, dateFormat: string): ReportRequest | string {
+  if (!cutoverDate) return asked;
+  const p = asked.period;
+  if (p.to < cutoverDate) return cutoverMessage(cutoverDate, dateFormat).replace("Choose a date", "Choose a report date");
+  const first = firstBookDay(cutoverDate);
+  const from = p.to === cutoverDate ? null : !p.from || p.from < first ? first : p.from;
+  return { ...asked, period: { from, to: p.to } };
 }
 
 const ReportViewerContext = createContext<ReportViewerContextType | undefined>(undefined);
@@ -33,21 +63,15 @@ export function ReportViewerProvider({ children }: { children: ReactNode }) {
 
   const openReport = async (asked: ReportRequest) => {
     const id = ++requestId.current;
-    // Records up to the cut-over are in the paper registers, so a report's period starts the day
-    // after it; a report as at the cut-over date itself shows the opening balances.
     let request = asked;
     try {
       const { cutoverDate } = await fetchBooksConfig();
-      if (cutoverDate) {
-        const p = asked.period;
-        if (p.to < cutoverDate) {
-          setViewing({ request: asked, stage: "error", error: cutoverMessage(cutoverDate, settings.dateFormat).replace("Choose a date", "Choose a report date") });
-          return;
-        }
-        const first = firstBookDay(cutoverDate);
-        const from = p.to === cutoverDate ? null : !p.from || p.from < first ? first : p.from;
-        request = { ...asked, period: { from, to: p.to } };
+      const fitted = fitToBooks(asked, cutoverDate, settings.dateFormat);
+      if (typeof fitted === "string") {
+        setViewing({ request: asked, stage: "error", error: fitted });
+        return;
       }
+      request = fitted;
     } catch {
       // No cut-over could be read: report on everything recorded.
     }
@@ -80,6 +104,57 @@ export function ReportViewerProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshed]);
 
+  // Saving reports to a folder: built, like a viewed report, from a render after the refresh.
+  const [saveJob, setSaveJob] = useState<{ requests: ReportRequest[]; subfolder: string; resolve: (r: SavedReports) => void } | null>(null);
+
+  const saveReports = async (requests: ReportRequest[], subfolder: string, title: string): Promise<SavedReports> => {
+    const api = bridge();
+    if (!api?.pickReportsFolder || !api.saveReports) return { error: "Saving reports to a folder needs the MSO desktop app." };
+    const picked = await api.pickReportsFolder(title);
+    if (picked.error) return { error: picked.error };
+    if (picked.canceled || !picked.folder) return { canceled: true };
+    let fitted = requests;
+    try {
+      const { cutoverDate } = await fetchBooksConfig();
+      fitted = requests.map((r) => fitToBooks(r, cutoverDate, settings.dateFormat)).filter((r): r is ReportRequest => typeof r !== "string");
+    } catch {
+      // No cut-over could be read: report on everything recorded.
+    }
+    if (!fitted.length) return { error: "These reports are all dated before the cut-over: that year is in the paper registers." };
+    try {
+      await refreshData();
+    } catch {
+      // Build from the records already loaded.
+    }
+    return new Promise((resolve) => setSaveJob({ requests: fitted, subfolder, resolve }));
+  };
+
+  useEffect(() => {
+    if (!saveJob) return;
+    const job = saveJob;
+    setSaveJob(null);
+    (async () => {
+      try {
+        const books = buildBooks({ members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit });
+        const files: { name: string; data: Uint8Array }[] = [];
+        for (const request of job.requests) {
+          const { doc, filename } = await buildReport(books, request, settings);
+          files.push({ name: filename, data: new Uint8Array(doc.output("arraybuffer")) });
+        }
+        const res = await bridge()!.saveReports!(job.subfolder, files);
+        job.resolve(res.error || !res.folder ? { error: res.error ?? "The reports could not be saved." } : { folder: res.folder, count: files.length });
+      } catch (err: unknown) {
+        job.resolve({ error: err instanceof Error ? err.message : "The reports could not be saved." });
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saveJob]);
+
+  const openSavedFolder = async () => {
+    const res = await bridge()?.openReportsFolder?.();
+    if (res?.error) toast.error("Could not open the folder", { description: res.error });
+  };
+
   const url = viewing?.stage === "ready" ? viewing.url : null;
   useEffect(() => () => {
     if (url) URL.revokeObjectURL(url);
@@ -99,7 +174,7 @@ export function ReportViewerProvider({ children }: { children: ReactNode }) {
   const title = viewing ? reportTitle(viewing.request.kind) : "";
 
   return (
-    <ReportViewerContext.Provider value={{ openReport }}>
+    <ReportViewerContext.Provider value={{ openReport, saveReports, openSavedFolder }}>
       {children}
       <Dialog open={!!viewing} onOpenChange={(o) => { if (!o) close(); }}>
         <DialogContent className="w-[96vw] max-w-[1200px] h-[92vh] p-0 gap-0 flex flex-col overflow-hidden rounded-sm">

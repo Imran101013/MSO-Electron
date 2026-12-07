@@ -9,10 +9,16 @@ import type { Books } from "@/utils/accounting";
  *   + the interest and late penalties collected that year (loans repaid in full during the year)
  *   + the absence charges: a fixed amount for each meeting of the year a member was marked absent at.
  * - A fixed share of that total (Settings, 30%) goes to the reserve fund; the rest is shared among
- *   members in proportion to their savings balance on 31 December (past dividends included).
- * - Each member's absence charges are taken from their own share, never more than the share (any
- *   excess is waived). Because the charges are part of the total, they are in effect shared out
- *   again: 30% to the reserve and 70% among all members.
+ *   members in proportion to their savings balance on 31 December (past dividends included), and
+ *   each member's dividend is credited to their savings in full.
+ * - Each member's absence charges are taken from their savings at the AGM, in full (user, 07/12/2026;
+ *   before then they came off the dividend, never more than it, and any excess was waived). Because
+ *   the charges are part of the total, they are in effect shared out again: 30% to the reserve and
+ *   70% among all members. A member with no savings on 31 December gets no dividend and pays no charge.
+ * - A member who left MSO during the year was charged for their absences so far when they left
+ *   (utils/settlement.ts); those charges are part of the year's total too. They get no share of that
+ *   year (they are no longer a member at its end), but one who leaves before the AGM is still in the
+ *   previous year's distribution.
  *
  * Shares are worked out to the paisa with the largest-remainder method, so they add up to the
  * members' part exactly.
@@ -35,17 +41,16 @@ export interface YearEndRow {
   /** Savings balance on 31 December of the year. */
   savings: number;
   ratio: number;
-  /** Share of the members' part, before the member's absence charges. */
-  gross: number;
-  absences: number;
-  /** Absences × the charge per meeting. */
-  penaltyDue: number;
-  /** What is actually taken: the charges, but never more than the share. */
-  penalty: number;
-  /** Charges not taken because the share was smaller. */
-  waived: number;
-  /** Credited to the member's savings. */
+  /** The member's share of the members' part, credited to their savings in full. */
   dividend: number;
+  absences: number;
+  /** Absences × the charge per meeting, taken from the member's savings at the AGM. */
+  charge: number;
+  /** Charges not taken: only on distributions saved before 07/12/2026, when a charge was never more
+   * than the member's share. Always 0 now. */
+  waived: number;
+  /** What the member's savings change by at the AGM: the dividend less the absence charges. */
+  net: number;
 }
 
 export interface YearEndPlan {
@@ -59,22 +64,27 @@ export interface YearEndPlan {
   /** The year is in the paper registers: interest, penalties and absences were entered from them
    * with the opening balances (lib/books.ts OpeningProfit) instead of coming from the app's records. */
   fromRegisters: boolean;
-  /** Absence charges taken from dividends (part of the total). */
+  /** Absence charges taken from the absent members' savings (part of the total). */
   absencePenalties: number;
+  /** Absence charges taken during the year from members who left MSO (part of the total). */
+  leaverCharges: number;
+  leavers: { memberId: string; name: string; leftOn: string; absences: number; charge: number }[];
   absences: number;
   absenceFine: number;
-  /** Bank profit + loan interest + late penalties + absence charges. */
+  /** Bank profit + loan interest + late penalties + absence charges (members' and leavers'). */
   totalProfit: number;
   reservePercent: number;
   /** The reserve fund's share of the total. */
   reserve: number;
-  /** The members' share of the total, before absence charges are taken from it. */
+  /** The members' share of the total: their dividends. */
   pool: number;
   rows: YearEndRow[];
   totalSavings: number;
   waived: number;
-  /** Credited to members: their share less the absence charges. */
+  /** Dividends credited to members' savings (the pool, shared out to the paisa). */
   dividends: number;
+  /** What members' savings change by in all: the dividends less the absence charges. */
+  net: number;
   /** Reasons the plan can't be saved (empty when it can). */
   problems: string[];
 }
@@ -127,59 +137,60 @@ export function planYearEnd(
   const base = r2(bankProfit + loanInterest + loanPenalties);
 
   // Absences at the year's meetings, from the attendance marked at each meeting (for a year in the
-  // paper registers, the counts entered from them). A member on leave is excused, not absent.
+  // paper registers, the counts entered from them). A member on leave or out of station is not absent.
   const meetingDate = new Map(books.meetings.map((m) => [m.dbId, m.date]));
   const absencesOf = (memberId: string) => {
     if (registers) return Math.max(0, Math.floor(Number(registers.absences[memberId]) || 0));
     const mr = books.memberById.get(memberId);
-    return (mr?.source.attendance ?? []).filter((a) => a.meetingId && a.present === false && !a.onLeave && inYear(meetingDate.get(a.meetingId) ?? null)).length;
+    return (mr?.source.attendance ?? []).filter((a) => a.meetingId && a.present === false && !a.onLeave && !a.outOfStation && inYear(meetingDate.get(a.meetingId) ?? null)).length;
   };
 
-  // Savings on 31 December; members with nothing saved get no share (and so pay no charges).
+  // Absence charges already taken from members who left during the year.
+  const leavers = books.entries
+    .filter((e) => e.kind === "leaving_charge" && inYear(e.date) && e.memberId)
+    .map((e) => {
+      const m = books.memberById.get(e.memberId as string);
+      const p = m?.source.payouts.find((x) => x.id === e.payoutId);
+      return { memberId: e.memberId as string, name: e.memberName ?? m?.name ?? "", leftOn: e.date, absences: p?.absences ?? 0, charge: e.amount };
+    })
+    .sort((a, b) => a.leftOn.localeCompare(b.leftOn) || books.memberOrder(a.memberId, b.memberId));
+  const leaverCharges = r2(leavers.reduce((s, l) => s + l.charge, 0));
+
+  // Savings on 31 December; members with nothing saved get no share (and so pay no charges), nor do
+  // those who left MSO by then.
   const members = books.members
+    .filter((m) => !m.leftOn || m.leftOn > yearEnd)
     .map((m) => ({ memberId: m.dbId, name: m.name, savings: r2(books.memberSavingsAt(m.dbId, yearEnd)), absences: absencesOf(m.dbId) }))
     .filter((m) => m.savings > EPS);
   const totalSavings = r2(members.reduce((s, m) => s + m.savings, 0));
   if (members.length === 0) problems.push(`No member has savings on 31/12/${year}, so there is no one to share the profit with.`);
 
-  // The charges are part of the total they are taken from, and a charge is never more than the
-  // member's share, so the amount actually collected is found by repeating until it settles.
-  const split = (charges: number) => {
-    const totalProfit = r2(base + charges);
-    const reserve = r2((totalProfit * reservePercent) / 100);
-    const pool = r2(totalProfit - reserve);
-    const gross = shareOut(Math.round(pool * 100), members.map((m) => m.savings)).map((p) => p / 100);
-    const taken = members.map((m, i) => r2(Math.min(m.absences * absenceFine, gross[i])));
-    return { totalProfit, reserve, pool, gross, taken, collected: r2(taken.reduce((s, t) => s + t, 0)) };
-  };
-  let charges = r2(members.reduce((s, m) => s + m.absences * absenceFine, 0));
-  let result = split(charges);
-  for (let k = 0; k < 50 && Math.abs(result.collected - charges) > EPS; k++) {
-    charges = result.collected;
-    result = split(charges);
-  }
+  // Each charge is taken in full from the member's savings, so the charges are known before the split.
+  const charges = r2(members.reduce((s, m) => s + m.absences * absenceFine, 0));
+  const totalProfit = r2(base + charges + leaverCharges);
+  const reserve = r2((totalProfit * reservePercent) / 100);
+  const pool = r2(totalProfit - reserve);
+  const shares = shareOut(Math.round(pool * 100), members.map((m) => m.savings)).map((p) => p / 100);
 
   const rows: YearEndRow[] = members
     .map((m, i) => {
-      const gross = result.gross[i];
-      const penaltyDue = r2(m.absences * absenceFine);
-      const penalty = result.taken[i];
+      const dividend = shares[i];
+      const charge = r2(m.absences * absenceFine);
       return {
         memberId: m.memberId,
         name: m.name,
         savings: m.savings,
         ratio: totalSavings > 0 ? m.savings / totalSavings : 0,
-        gross,
+        dividend,
         absences: m.absences,
-        penaltyDue,
-        penalty,
-        waived: r2(penaltyDue - penalty),
-        dividend: r2(gross - penalty),
+        charge,
+        waived: 0,
+        net: r2(dividend - charge),
       };
     })
     .sort((a, b) => books.memberOrder(a.memberId, b.memberId));
 
-  if (result.totalProfit <= EPS) problems.push(`There is no profit to distribute for ${year}: no bank profit is recorded for it and no loan was repaid in full that year.`);
+  if (totalProfit <= EPS) problems.push(`There is no profit to distribute for ${year}: no bank profit is recorded for it and no loan was repaid in full that year.`);
 
   return {
     year,
@@ -190,17 +201,20 @@ export function planYearEnd(
     loanPenalties,
     collectedLoans,
     fromRegisters: !!registers,
-    absencePenalties: result.collected,
+    absencePenalties: charges,
+    leaverCharges,
+    leavers,
     absences: rows.reduce((s, r) => s + r.absences, 0),
     absenceFine,
-    totalProfit: result.totalProfit,
+    totalProfit,
     reservePercent,
-    reserve: result.reserve,
-    pool: result.pool,
+    reserve,
+    pool,
     rows,
     totalSavings,
-    waived: r2(rows.reduce((s, r) => s + r.waived, 0)),
+    waived: 0,
     dividends: r2(rows.reduce((s, r) => s + r.dividend, 0)),
+    net: r2(rows.reduce((s, r) => s + r.net, 0)),
     problems,
   };
 }

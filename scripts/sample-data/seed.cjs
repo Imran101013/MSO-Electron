@@ -241,6 +241,8 @@ async function seedInApp(D) {
   const { checkOpeningFile } = await import('/src/utils/openingBalances.ts');
   const { buildBooks, todayKey } = await import('/src/utils/accounting.ts');
   const { planYearEnd } = await import('/src/utils/yearEndProfit.ts');
+  const { planSettlement } = await import('/src/utils/settlement.ts');
+  const { loadSettlementFacts, recordSettlement } = await import('/src/hooks/useMemberPayouts.ts');
   const { ORGANIZATION_CONFIG } = await import('/src/config/organization.ts');
 
   // The pages' hooks, mounted off-screen. `live` always holds their latest render.
@@ -364,7 +366,7 @@ async function seedInApp(D) {
     for (const [i, u] of D.memberUpdates.entries()) {
       const m = live.members.members.find((x) => x.id === memberId[u.key]);
       await act(`Editing ${m.name}`, (L) => L.members.updateMember(m.id, {
-        name: m.name, father_name: m.father_name, email: u.email || '', phone: m.phone || '', address: m.address || '',
+        name: m.name, father_name: m.father_name, cnic: u.cnic || '', phone: m.phone || '', address: m.address || '',
         dob: u.dob, join_date: m.join_date, profile_picture: u.photo ? photo(i + 3) : m.profile_picture,
       }));
     }
@@ -385,10 +387,11 @@ async function seedInApp(D) {
       ...D.appLoans.flatMap((l) => l.pay.map(([date, amount]) => ({ key: l.key, date, amount }))),
     ];
     const meetingId = {};
+    const leftOn = {};
     let photoSeed = 20;
     const addNewMember = async (n) => {
       const created = await act(`Adding ${n.name}`, (L) => L.members.addMember({
-        name: n.name, father_name: n.father_name, email: n.email, phone: n.phone, address: n.address,
+        name: n.name, father_name: n.father_name, cnic: n.cnic, phone: n.phone, address: n.address,
         dob: n.dob, join_date: n.join_date, profile_picture: n.photo ? photo(photoSeed++) : undefined,
       }));
       memberId[n.key] = created.id;
@@ -396,21 +399,26 @@ async function seedInApp(D) {
     };
 
     for (const mt of D.meetings) {
+      // New members, added on the Members page the day they join (at or before this meeting).
+      for (const n of D.newMembers.filter((x) => x.join_date <= mt.date && !memberId[x.key])) {
+        setClock(n.join_date);
+        await addNewMember(n);
+      }
+
       setClock(mt.date);
       const venue = D.VENUES[mt.venue];
       // Scheduled beforehand (Meetings -> Schedule Meeting).
       await act(`Scheduling ${mt.date}`, (L) => L.meetings.addUpcomingMeeting({ meeting_date: mt.date, meeting_time: mt.time, venue }));
 
-      // New members, added on the Members page the day they join.
-      for (const n of D.newMembers.filter((x) => x.join_date === mt.date)) await addNewMember(n);
-
       // The meeting (Meetings -> Add New Meeting): attendance, contributions and any bank profit.
-      const keys = Object.keys(memberId).filter((k) => joined[k] <= mt.date);
+      // Members who left MSO at an earlier meeting aren't listed.
+      const keys = Object.keys(memberId).filter((k) => joined[k] <= mt.date && !(leftOn[k] && leftOn[k] < mt.date));
       const corr = D.corrections.attendance;
       const rows = keys.map((k) => {
-        let status = mt.absent.includes(k) ? 'absent' : mt.leave.includes(k) ? 'leave' : 'present';
+        let status = mt.absent.includes(k) ? 'absent' : mt.leave.includes(k) ? 'leave' : (mt.out || []).includes(k) ? 'out' : 'present';
         let amount = 0;
-        if (status === 'absent') arrears[k] = (arrears[k] || 0) + 1;
+        // Absent, or out of station and sent nothing: the contribution comes at the next meeting.
+        if (status === 'absent' || (mt.outUnpaid || []).includes(k)) arrears[k] = (arrears[k] || 0) + 1;
         else { amount = D.monthly[k] * (1 + (arrears[k] || 0)); arrears[k] = 0; }
         if (corr.meeting === mt.date && corr.member === k) status = corr.recordedAs; // the slip, put right below
         return { memberId: memberId[k], status, amount };
@@ -452,6 +460,25 @@ async function seedInApp(D) {
         await act(`Reserve ${t.transaction_type} ${t.date}`, (L) => L.reserve.addTransaction({
           transaction_type: t.transaction_type, amount: t.amount, donor_name: t.donor_name, notes: t.notes, transaction_date: t.date, bank_charge: t.bank_charge,
         }));
+      }
+
+      // Members leaving MSO after the meeting (Members -> View -> Leaves MSO).
+      for (const lv of D.leavers.filter((x) => x.date === mt.date)) {
+        const facts = await loadSettlementFacts(memberId[lv.member], lv.date, 'leaving', S0.dateFormat);
+        const plan = planSettlement(facts, {
+          absenceFine: live.settings.absencePenaltyPerMeeting,
+          bankChargeThreshold: live.settings.bankChargeThreshold,
+          bankCharge: lv.bankCharge || 0,
+          shortfallChoice: lv.shortfall || null,
+          today: todayKey(),
+          day: (k) => k,
+          money,
+        });
+        if (plan.problems.length) throw new Error(`${lv.member} leaving: ${plan.problems.join(' ')}`);
+        if (!plan.bankChargeApplies && lv.bankCharge) throw new Error(`${lv.member} leaving: the cheque is not above the bank-charge limit`);
+        await recordSettlement(plan, lv.chequeNo || '', lv.notes || '');
+        leftOn[lv.member] = lv.date;
+        log(`${lv.date} ${facts.name} left MSO: cheque ${money(plan.chequeAmount)} after ${money(plan.absenceCharge)} absence charges and ${money(plan.loanOffset)} of loans${plan.loansLeft > 0 ? `, ${money(plan.loansLeft)} still owing` : ''}`);
       }
 
       // The AGM in July shares out the previous year's profit, when it came from the registers
@@ -511,6 +538,7 @@ async function seedInApp(D) {
       (SELECT COUNT(*) FROM public.loans WHERE status = 'paid')::int AS paid, (SELECT COUNT(*) FROM public.loans WHERE status = 'defaulted')::int AS defaulted,
       (SELECT COUNT(*) FROM public.loan_installments)::int AS repayments, (SELECT COUNT(*) FROM public.loan_penalties)::int AS penalties,
       (SELECT COUNT(*) FROM public.reserve_transactions)::int AS reserve, (SELECT COUNT(*) FROM public.audit_log)::int AS audit,
+      (SELECT COUNT(*) FROM public.members WHERE left_on IS NOT NULL)::int AS left_members,
       (SELECT COALESCE(SUM(total_budget), 0) FROM public.members) AS savings`);
     await live.loans.fetchLoans();
     await tick();
@@ -525,7 +553,7 @@ async function seedInApp(D) {
     });
     root.unmount();
     return [
-      ['Members', counts.members],
+      ['Members (of whom left MSO)', `${counts.members} (${counts.left_members})`],
       ['Meetings recorded / scheduled ahead', `${counts.meetings} / ${counts.upcoming}`],
       ['Contributions (after the cut-over)', counts.contributions],
       ['Loans (active / repaid / defaulted)', `${counts.loans} (${counts.active} / ${counts.paid} / ${counts.defaulted})`],
