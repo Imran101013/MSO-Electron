@@ -5,9 +5,10 @@ import * as z from "zod";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import { CheckCircle2, CircleDot, DatabaseBackup, Loader2, MessageCircle, RotateCcw, Save, Undo2, Upload } from "lucide-react";
-import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -24,6 +25,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import AmountsNote from "@/components/AmountsNote";
 import { DEFAULT_SETTINGS, useSettings, type Settings as AppSettings } from "@/contexts/SettingsContext";
 import { backupAge, backupDatabase, restoreDatabase, useBackupStatus } from "@/lib/backup";
 import { cn, timePattern } from "@/lib/utils";
@@ -233,214 +235,242 @@ export default function SettingsPage() {
     dirtyFields[key] ? <span className="text-xs text-muted-foreground">In force now: <span className={cn(figure && "figure")}>{text}</span></span> : null;
 
   return (
-    <form onSubmit={handleSubmit(onSave, onInvalid)} className="flex flex-col gap-4" noValidate>
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 ledger-head pb-3">
-        <div className="flex items-center gap-4">
+    <form onSubmit={handleSubmit(onSave, onInvalid)} className="flex flex-1 flex-col" noValidate>
+      <div className="flex w-full max-w-[1040px] flex-col gap-5 pb-6">
+        {/* Page head */}
+        <div className="ledger-head flex flex-wrap items-end justify-between gap-4 pb-3">
           <div>
-            <h2 className="text-2xl font-bold text-foreground mt-1">Settings</h2>
-            <p className="text-sm text-muted-foreground mt-0.5">Lending rules, display preferences and backups</p>
+            <h1 className="font-headline text-headline-lg text-foreground">Settings</h1>
+            <p className="text-body-md text-muted-foreground">Money rules, display preferences, the meeting circular and backups</p>
           </div>
+          <Button type="button" variant="outline" onClick={fillDefaults}>
+            <RotateCcw /> Reset to defaults
+          </Button>
         </div>
-        <Button type="button" variant="outline" onClick={fillDefaults} className="gap-2 rounded-sm">
-          <RotateCcw className="w-4 h-4" /> Reset to defaults
-        </Button>
-      </div>
 
-      {/* Money rules */}
-      <Card className="rounded-sm ledger-sheet shadow-sm [container-type:inline-size]">
-        <SectionHead
-          title="Money rules"
-          description="Apply to loans issued and profit distributed after you save. Existing loans and past distributions keep the terms they were made with."
-        />
-        <div className="grid [@container(min-width:54rem)]:grid-cols-2">
-          <div className="divide-y divide-border px-5 [@container(min-width:54rem)]:border-r">
-            <SettingRow
-              holdHint
-              label="Late penalty on Loans"
-              help="Added for each full month after a loan's due date."
-              htmlFor="latePenaltyPerMonth"
-              error={errors.latePenaltyPerMonth?.message}
-              hint={was("latePenaltyPerMonth", `${money(settings.latePenaltyPerMonth)} a month`)}
-            >
-              <UnitInput
-                id="latePenaltyPerMonth"
-                suffix="/ month"
-                inputMode="decimal"
-                invalid={!!errors.latePenaltyPerMonth}
-                {...register("latePenaltyPerMonth", { setValueAs: asNumber })}
-              />
-            </SettingRow>
-            <SettingRow
-              holdHint
-              label="Absence penalty"
-              help="Taken from a member's savings at the July AGM for each meeting of the year they were marked absent at. The charges are part of the year's profit."
-              htmlFor="absencePenaltyPerMeeting"
-              error={errors.absencePenaltyPerMeeting?.message}
-              hint={was("absencePenaltyPerMeeting", `${money(settings.absencePenaltyPerMeeting)} a meeting`)}
-            >
-              <UnitInput
-                id="absencePenaltyPerMeeting"
-                suffix="/ meeting"
-                inputMode="decimal"
-                invalid={!!errors.absencePenaltyPerMeeting}
-                {...register("absencePenaltyPerMeeting", { setValueAs: asNumber })}
-              />
-            </SettingRow>
-          </div>
-          <div className="divide-y divide-border px-5 border-t border-border [@container(min-width:54rem)]:border-t-0">
-            <SettingRow
-              holdHint
-              label="Reserve fund share of profit"
-              help={`Of each year's profit (bank profit, loan interest and penalties collected, and absence charges), shared at the July AGM. Members share the other ${money(100 - shareNow)}% by their savings on 31 December.`}
-              htmlFor="reservePercent"
-              error={errors.reservePercent?.message}
-              hint={was("reservePercent", `${settings.reservePercent}%`)}
-            >
-              <UnitInput
-                id="reservePercent"
-                suffix="%"
-                inputMode="decimal"
-                invalid={!!errors.reservePercent}
-                {...register("reservePercent", { setValueAs: asNumber })}
-              />
-            </SettingRow>
-            <SettingRow
-              holdHint
-              label="Bank charge on withdrawals above"
-              help="The bank takes a charge when a cheque withdrawal is above this amount. Loans and reserve expenses above it ask for the charge, typed in from the bank statement: on a loan the member repays it with the loan (no interest on it); on a reserve expense the reserve fund pays it."
-              htmlFor="bankChargeThreshold"
-              error={errors.bankChargeThreshold?.message}
-              hint={was("bankChargeThreshold", `${money(settings.bankChargeThreshold)}`)}
-            >
-              <UnitInput
-                id="bankChargeThreshold"
-                inputMode="decimal"
-                invalid={!!errors.bankChargeThreshold}
-                {...register("bankChargeThreshold", { setValueAs: asNumber })}
-              />
-            </SettingRow>
-          </div>
+        {/* Money rules */}
+        <Panel
+          binding
+          title="Money Rules"
+          description={
+            <>
+              Apply to loans issued and profit distributed after you save. Existing loans and past distributions keep the terms they were
+              made with. · <AmountsNote currency={cur} />
+            </>
+          }
+        >
+          <SettingRow
+            holdHint
+            label="Late penalty on loans"
+            help="Added for each full month after a loan's due date."
+            htmlFor="latePenaltyPerMonth"
+            error={errors.latePenaltyPerMonth?.message}
+            hint={was("latePenaltyPerMonth", `${money(settings.latePenaltyPerMonth)} a month`)}
+          >
+            <UnitInput
+              id="latePenaltyPerMonth"
+              suffix="/ month"
+              inputMode="decimal"
+              invalid={!!errors.latePenaltyPerMonth}
+              {...register("latePenaltyPerMonth", { setValueAs: asNumber })}
+            />
+          </SettingRow>
+          <SettingRow
+            holdHint
+            label="Absence penalty"
+            help="Taken from a member's savings at the July AGM for each meeting of the year they were marked absent at. The charges are part of the year's profit."
+            htmlFor="absencePenaltyPerMeeting"
+            error={errors.absencePenaltyPerMeeting?.message}
+            hint={was("absencePenaltyPerMeeting", `${money(settings.absencePenaltyPerMeeting)} a meeting`)}
+          >
+            <UnitInput
+              id="absencePenaltyPerMeeting"
+              suffix="/ meeting"
+              inputMode="decimal"
+              invalid={!!errors.absencePenaltyPerMeeting}
+              {...register("absencePenaltyPerMeeting", { setValueAs: asNumber })}
+            />
+          </SettingRow>
+          <SettingRow
+            holdHint
+            label="Reserve fund share of profit"
+            help={`Of each year's profit (bank profit, loan interest and penalties collected, and absence charges), shared at the July AGM. Members share the other ${money(100 - shareNow)}% by their savings on 31 December.`}
+            htmlFor="reservePercent"
+            error={errors.reservePercent?.message}
+            hint={was("reservePercent", `${settings.reservePercent}%`)}
+          >
+            <UnitInput
+              id="reservePercent"
+              suffix="%"
+              inputMode="decimal"
+              invalid={!!errors.reservePercent}
+              {...register("reservePercent", { setValueAs: asNumber })}
+            />
+          </SettingRow>
+          <SettingRow
+            holdHint
+            label="Bank charge on withdrawals above"
+            help="The bank takes a charge when a cheque withdrawal is above this amount. Loans and reserve expenses above it ask for the charge, typed in from the bank statement: on a loan the member repays it with the loan (no interest on it); on a reserve expense the reserve fund pays it."
+            htmlFor="bankChargeThreshold"
+            error={errors.bankChargeThreshold?.message}
+            hint={was("bankChargeThreshold", `${money(settings.bankChargeThreshold)}`)}
+          >
+            <UnitInput
+              id="bankChargeThreshold"
+              inputMode="decimal"
+              invalid={!!errors.bankChargeThreshold}
+              {...register("bankChargeThreshold", { setValueAs: asNumber })}
+            />
+          </SettingRow>
+        </Panel>
 
-        </div>
-      </Card>
+        {/* Display & lists */}
+        <Panel title="Display & Lists" description="How dates, times, amounts and lists appear in the app and in reports. No records change.">
+          <SettingRow label="Theme" help="Follow Windows, or always use light or dark.">
+            <Controller
+              control={control}
+              name="theme"
+              render={({ field }) => (
+                <Segmented
+                  label="Theme"
+                  value={field.value}
+                  onChange={field.onChange}
+                  options={[
+                    { value: "system", label: "System" },
+                    { value: "light", label: "Light" },
+                    { value: "dark", label: "Dark" },
+                  ]}
+                />
+              )}
+            />
+          </SettingRow>
+          <SettingRow label="Animations" help="Transitions when dialogs and menus open and close.">
+            <Controller
+              control={control}
+              name="enableAnimations"
+              render={({ field }) => <Switch checked={field.value} onCheckedChange={field.onChange} aria-label="Animations" />}
+            />
+          </SettingRow>
+          <SettingRow label="Date format" help={<>Today reads <span className="figure font-semibold text-foreground">{format(now, dateFmt)}</span></>}>
+            <Controller
+              control={control}
+              name="dateFormat"
+              render={({ field }) => (
+                <Select value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger className="w-full sm:w-64" aria-label="Date format">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {DATE_FORMATS.map((f) => (
+                      <SelectItem key={f} value={f}>
+                        {DATE_FORMAT_NAMES[f]} <span className="figure ml-1 text-muted-foreground">{format(now, f)}</span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            />
+          </SettingRow>
+          <SettingRow
+            label="Time format"
+            help={<>Meeting times read <span className="figure font-semibold text-foreground">{format(new Date(2026, 0, 1, 20, 0), timePattern(v.timeFormat))}</span></>}
+          >
+            <Controller
+              control={control}
+              name="timeFormat"
+              render={({ field }) => (
+                <Segmented
+                  label="Time format"
+                  value={field.value}
+                  onChange={field.onChange}
+                  options={[
+                    { value: "12", label: "12-hour" },
+                    { value: "24", label: "24-hour" },
+                  ]}
+                />
+              )}
+            />
+          </SettingRow>
+          <SettingRow
+            label="Currency"
+            help={`Named once in the header of each section with amounts ("Amounts in ${cur}"), not before every amount.`}
+            htmlFor="currency"
+            error={errors.currency?.message}
+          >
+            <Input
+              id="currency"
+              className={cn("figure w-full uppercase sm:w-28", errors.currency && "border-destructive")}
+              aria-invalid={!!errors.currency}
+              {...register("currency")}
+            />
+          </SettingRow>
+          <SettingRow label="Members per page" help="Rows on the Members list." htmlFor="membersPerPage" error={errors.membersPerPage?.message}>
+            <UnitInput
+              id="membersPerPage"
+              suffix="rows"
+              inputMode="numeric"
+              invalid={!!errors.membersPerPage}
+              className="sm:w-32"
+              {...register("membersPerPage", { setValueAs: asNumber })}
+            />
+          </SettingRow>
+          <SettingRow
+            label="Rows per page elsewhere"
+            help="Every other table or list longer than this is split into pages: loans, meetings (with the attendance and contributions lists when adding or editing one), the reserve fund, profit distribution, contributions, a member's savings history and loans, the opening-balance import checks and the Audit Log."
+            htmlFor="itemsPerPage"
+            error={errors.itemsPerPage?.message}
+          >
+            <UnitInput
+              id="itemsPerPage"
+              suffix="rows"
+              inputMode="numeric"
+              invalid={!!errors.itemsPerPage}
+              className="sm:w-32"
+              {...register("itemsPerPage", { setValueAs: asNumber })}
+            />
+          </SettingRow>
+        </Panel>
 
-      {/* Display & lists */}
-      <Card className="rounded-sm shadow-sm [container-type:inline-size]">
-        <SectionHead title="Display & lists" description="How dates, times, amounts and lists appear in the app and in reports. No records change." />
-        <div className="grid [@container(min-width:54rem)]:grid-cols-2">
-          <div className="divide-y divide-border px-5 [@container(min-width:54rem)]:border-r">
-            <SettingRow label="Theme" help="Follow Windows, or always use light or dark.">
-              <Controller
-                control={control}
-                name="theme"
-                render={({ field }) => (
-                  <Segmented
-                    label="Theme"
-                    value={field.value}
-                    onChange={field.onChange}
-                    options={[
-                      { value: "system", label: "System" },
-                      { value: "light", label: "Light" },
-                      { value: "dark", label: "Dark" },
-                    ]}
-                  />
-                )}
-              />
-            </SettingRow>
-            <SettingRow label="Animations" help="Transitions when dialogs and menus open and close.">
-              <Controller
-                control={control}
-                name="enableAnimations"
-                render={({ field }) => <Switch checked={field.value} onCheckedChange={field.onChange} aria-label="Animations" />}
-              />
-            </SettingRow>
-            <SettingRow label="Date format" help={<>Today reads <span className="figure">{format(now, dateFmt)}</span></>}>
-              <Controller
-                control={control}
-                name="dateFormat"
-                render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
-                    <SelectTrigger className="h-10 rounded-sm w-full sm:w-64" aria-label="Date format">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {DATE_FORMATS.map((f) => (
-                        <SelectItem key={f} value={f}>
-                          {DATE_FORMAT_NAMES[f]} <span className="figure text-muted-foreground ml-1">{format(now, f)}</span>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              />
-            </SettingRow>
-            <SettingRow label="Time format" help={<>Meeting times read <span className="figure">{format(new Date(2026, 0, 1, 20, 0), timePattern(v.timeFormat))}</span></>}>
-              <Controller
-                control={control}
-                name="timeFormat"
-                render={({ field }) => (
-                  <Segmented
-                    label="Time format"
-                    value={field.value}
-                    onChange={field.onChange}
-                    options={[
-                      { value: "12", label: "12-hour" },
-                      { value: "24", label: "24-hour" },
-                    ]}
-                  />
-                )}
-              />
-            </SettingRow>
-          </div>
-          <div className="divide-y divide-border px-5 border-t border-border [@container(min-width:54rem)]:border-t-0">
-            <SettingRow label="Currency" help={`Named once in the header of each section with amounts ("Amounts in ${cur}"), not before every amount.`} htmlFor="currency" error={errors.currency?.message}>
-              <input
-                id="currency"
-                className={cn(fieldClass, "w-full sm:w-28 figure uppercase", errors.currency && "border-destructive")}
-                aria-invalid={!!errors.currency}
-                {...register("currency")}
-              />
-            </SettingRow>
-            <SettingRow label="Members per page" help="Rows on the Members list." htmlFor="membersPerPage" error={errors.membersPerPage?.message}>
-              <UnitInput
-                id="membersPerPage"
-                suffix="rows"
-                inputMode="numeric"
-                invalid={!!errors.membersPerPage}
-                className="sm:w-32"
-                {...register("membersPerPage", { setValueAs: asNumber })}
-              />
-            </SettingRow>
-            <SettingRow label="Rows per page elsewhere" help="Every other table or list longer than this is split into pages: loans, meetings (with the attendance and contributions lists when adding or editing one), the reserve fund, profit distribution, contributions, a member's savings history and loans, the opening-balance import checks and the Audit Log." htmlFor="itemsPerPage" error={errors.itemsPerPage?.message}>
-              <UnitInput
-                id="itemsPerPage"
-                suffix="rows"
-                inputMode="numeric"
-                invalid={!!errors.itemsPerPage}
-                className="sm:w-32"
-                {...register("itemsPerPage", { setValueAs: asNumber })}
-              />
-            </SettingRow>
-          </div>
-        </div>
-      </Card>
-
-      {/* Meeting circular */}
-      <Card className="rounded-sm shadow-sm">
-        <SectionHead
-          title="Meeting circular"
+        {/* Meeting circular */}
+        <Panel
+          title="Meeting Circular"
           description="The notice sent to the WhatsApp group before each meeting. Fields in braces are filled in from the next scheduled meeting when you share it, and the circular can still be changed before it is sent."
-        />
-        <div className="grid gap-5 px-5 pb-4 pt-3 lg:grid-cols-[minmax(0,1fr)_18rem]">
-          <div>
-            <Label htmlFor="circularTemplate" className="text-sm font-medium">Format</Label>
+          action={
+            <Button type="button" variant="secondary" onClick={() => setCircularOpen(true)} disabled={!!errors.circularTemplate} className="shrink-0">
+              <MessageCircle /> Share circular
+            </Button>
+          }
+        >
+          <div className="flex flex-col gap-2 px-4 pb-2 pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <Label htmlFor="circularTemplate" className="block text-label-lg font-semibold text-foreground">
+                Format
+              </Label>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-body-sm text-muted-foreground">Click a field to put it where the cursor is in the format:</span>
+                {CIRCULAR_FIELDS.map((f) => (
+                  <button
+                    key={f.token}
+                    type="button"
+                    onClick={() => insertCircularField(f.token)}
+                    title={`Insert ${f.label.toLowerCase()}`}
+                    className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-border bg-field px-2 transition-colors duration-100 hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="urdu text-sm leading-none text-foreground">{f.token}</span>
+                    <span className="text-label-sm text-muted-foreground">{f.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
             <Textarea
               id="circularTemplate"
               dir="rtl"
               lang="ur"
               rows={8}
-              className={cn("urdu mt-1.5 min-h-40 max-h-[32rem] text-base leading-loose rounded-sm resize-y [field-sizing:content]", errors.circularTemplate && "border-destructive")}
+              className={cn(
+                "urdu min-h-40 max-h-[32rem] resize-y px-3 py-2 text-base leading-loose [field-sizing:content]",
+                errors.circularTemplate && "border-destructive",
+              )}
               {...circularField}
               ref={(el) => {
                 circularFieldRef(el);
@@ -448,148 +478,156 @@ export default function SettingsPage() {
               }}
             />
             <HintSlot>
-              {errors.circularTemplate ? <span className="text-destructive">{errors.circularTemplate.message}</span> : dirtyFields.circularTemplate ? <span className="text-xs text-muted-foreground">Not saved yet: Save changes keeps this format for every circular.</span> : null}
+              {errors.circularTemplate ? (
+                <span className="text-destructive">{errors.circularTemplate.message}</span>
+              ) : dirtyFields.circularTemplate ? (
+                <span className="text-xs text-muted-foreground">Not saved yet: Save changes keeps this format for every circular.</span>
+              ) : null}
             </HintSlot>
           </div>
-          <div className="space-y-4 lg:border-l lg:border-border lg:pl-5">
-            <div>
-              <p className="text-sm font-medium text-foreground">Filled in automatically</p>
-              <p className="text-xs text-muted-foreground mt-0.5">Click a field to put it where the cursor is in the format.</p>
-              <ul className="mt-3 space-y-2">
+          {/* What each field is filled with now, from the next scheduled meeting. */}
+          <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 border-t border-border bg-muted/50 px-4 py-2.5">
+            <p className="text-body-sm text-muted-foreground">
+              <span className="text-label-sm text-foreground">Filled in automatically</span>
+              {nextMeeting ? " from the next scheduled meeting:" : ". No meeting is scheduled; schedule one on the Meetings page to fill these in."}
+            </p>
+            {nextMeeting && (
+              <dl className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
                 {CIRCULAR_FIELDS.map((f) => (
-                  <li key={f.token} className="flex items-center justify-between gap-3 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => insertCircularField(f.token)}
-                      className="urdu rounded-sm border border-input bg-background px-2 py-0.5 text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      title={`Insert ${f.label.toLowerCase()}`}
-                    >
-                      {f.token}
-                    </button>
-                    <span className="text-muted-foreground">{f.label}</span>
-                    <span className={cn("ml-auto truncate text-right", circularNow?.[f.token] ? "text-foreground" : "text-muted-foreground")} dir="auto">
-                      {circularNow ? circularNow[f.token] || "not set" : "—"}
-                    </span>
-                  </li>
+                  <div key={f.token} className="flex items-baseline gap-1.5">
+                    <dt className="text-body-sm text-muted-foreground">{f.label}</dt>
+                    <dd className={cn("figure", circularNow?.[f.token] ? "font-semibold text-foreground" : "text-muted-foreground")} dir="auto">
+                      {circularNow?.[f.token] || "not set"}
+                    </dd>
+                  </div>
                 ))}
-              </ul>
-              <p className="text-xs text-muted-foreground mt-3">
-                {nextMeeting ? "From the next scheduled meeting." : "No meeting is scheduled; schedule one on the Meetings page to fill these in."}
-              </p>
-            </div>
-            <Button type="button" onClick={() => setCircularOpen(true)} disabled={!!errors.circularTemplate} className="w-full gap-2 rounded-sm">
-              <MessageCircle className="w-4 h-4" /> Share circular
-            </Button>
-          </div>
-        </div>
-      </Card>
-      <CircularShareDialog open={circularOpen} onOpenChange={setCircularOpen} template={v.circularTemplate ?? settings.circularTemplate} />
-
-      {/* Moving from paper registers: cut-over date and opening balances */}
-      <PaperRegistersCard />
-
-      {/* Data safety */}
-      <Card className="rounded-sm shadow-sm [container-type:inline-size]">
-        <SectionHead title="Data safety" description="Every record lives in the database on this computer. A backup copies it all into one file you can keep on a USB drive or another disk." />
-        <div className="grid gap-4 px-5 pb-4 pt-3 [@container(min-width:54rem)]:grid-cols-[minmax(0,1fr)_auto] [@container(min-width:54rem)]:items-center">
-          <div className="flex items-start gap-3">
-            {lastBackupAt && !backupDue ? (
-              <Badge variant="secondary" className="mt-0.5 shrink-0">Backed up</Badge>
-            ) : (
-              <Badge variant="outline" className="mt-0.5 shrink-0 border-accent/60 bg-accent/15 text-primary">{lastBackupAt ? "Backup due" : "No backup"}</Badge>
+              </dl>
             )}
-            <div>
-              <p className="text-sm font-medium text-foreground">
-                {lastBackupAt ? (
-                  <>
-                    Last backup <span className="figure">{format(lastBackupAt, `${settings.dateFormat} ${timePattern(settings.timeFormat)}`)}</span>, {backupAge(lastBackupAt)}
-                  </>
-                ) : (
-                  "No backup has been made on this computer yet"
-                )}
-              </p>
-              <p className="text-xs text-muted-foreground mt-0.5">{reminderInForce}</p>
-            </div>
           </div>
-          <div className="flex flex-col gap-1 [@container(min-width:54rem)]:items-end">
-            <div className="flex flex-wrap items-center gap-3">
-              <Label htmlFor="backupReminderDays" className="text-sm text-muted-foreground">Remind me</Label>
-              <Select value={reminderValue(v)} onValueChange={setReminder}>
-                <SelectTrigger id="backupReminderDays" className="h-10 w-[15.5rem] rounded-sm">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {reminderOptions.map((o) => (
-                    <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Button type="button" variant={backupDue ? "default" : "outline"} onClick={runBackup} disabled={backingUp} className="gap-2 rounded-sm">
-                {backingUp ? <Loader2 className="w-4 h-4 animate-spin" /> : <DatabaseBackup className="w-4 h-4" />}
-                {backingUp ? "Backing up…" : "Back up now"}
-              </Button>
-            </div>
-            <HintSlot>{was("backupReminderTrigger", reminderLabel(reminderValue(settings)), false) ?? was("backupReminderDays", reminderLabel(reminderValue(settings)), false)}</HintSlot>
-          </div>
-        </div>
-        <div className="flex flex-col gap-3 border-t border-border bg-destructive/[0.04] px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-sm font-medium text-foreground">Restore from a backup</p>
-            <p className="text-xs text-muted-foreground mt-0.5">Replaces every record in the app with the contents of a backup file. Back up first.</p>
-          </div>
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button type="button" variant="outline" disabled={restoring} className="gap-2 rounded-sm shrink-0 border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive">
-                {restoring ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-                {restoring ? "Restoring…" : "Restore from backup"}
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent className="rounded-sm">
-              <AlertDialogHeader>
-                <AlertDialogTitle>Replace all records with a backup?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  Every member, loan, contribution, meeting and other record will be overwritten by the backup file you choose. This cannot be undone, so back up today's data first if you may need it.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel className="rounded-sm">Cancel</AlertDialogCancel>
-                <AlertDialogAction onClick={runRestore} className="rounded-sm bg-destructive text-destructive-foreground hover:bg-destructive/90">
-                  Choose file and restore
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </div>
-        <ClearRecordsStrip />
-      </Card>
+        </Panel>
+        <CircularShareDialog open={circularOpen} onOpenChange={setCircularOpen} template={v.circularTemplate ?? settings.circularTemplate} />
 
-      {/* Save bar */}
+        {/* Moving from paper registers: cut-over date and opening balances */}
+        <PaperRegistersCard />
+
+        {/* Data safety */}
+        <Panel
+          title="Data Safety"
+          description="Every record lives in the database on this computer. A backup copies it all into one file you can keep on a USB drive or another disk."
+          className="[container-type:inline-size]"
+        >
+          <div className="grid gap-4 px-4 py-3 [@container(min-width:54rem)]:grid-cols-[minmax(0,1fr)_auto] [@container(min-width:54rem)]:items-center">
+            <div className="flex items-start gap-3">
+              {lastBackupAt && !backupDue ? (
+                <Badge variant="success" className="mt-px shrink-0">Backed up</Badge>
+              ) : (
+                <Badge variant="warning" className="mt-px shrink-0">{lastBackupAt ? "Backup due" : "No backup"}</Badge>
+              )}
+              <div>
+                <p className="text-label-lg text-foreground">
+                  {lastBackupAt ? (
+                    <>
+                      Last backup <span className="figure">{format(lastBackupAt, `${settings.dateFormat} ${timePattern(settings.timeFormat)}`)}</span>,{" "}
+                      <span className="font-normal text-muted-foreground">{backupAge(lastBackupAt)}</span>
+                    </>
+                  ) : (
+                    "No backup has been made on this computer yet"
+                  )}
+                </p>
+                <p className="mt-0.5 text-body-sm text-muted-foreground">{reminderInForce}</p>
+              </div>
+            </div>
+            <div className="flex flex-col gap-1 [@container(min-width:54rem)]:items-end">
+              <div className="flex flex-wrap items-center gap-2">
+                <Label htmlFor="backupReminderDays" className="text-body-md font-normal text-muted-foreground">
+                  Remind me
+                </Label>
+                <Select value={reminderValue(v)} onValueChange={setReminder}>
+                  <SelectTrigger id="backupReminderDays" className="w-[15.5rem]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {reminderOptions.map((o) => (
+                      <SelectItem key={o.value} value={o.value}>
+                        {o.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button type="button" variant={backupDue ? "default" : "outline"} onClick={runBackup} disabled={backingUp}>
+                  {backingUp ? <Loader2 className="animate-spin" /> : <DatabaseBackup />}
+                  {backingUp ? "Backing up…" : "Back up now"}
+                </Button>
+              </div>
+              <HintSlot>
+                {was("backupReminderTrigger", reminderLabel(reminderValue(settings)), false) ??
+                  was("backupReminderDays", reminderLabel(reminderValue(settings)), false)}
+              </HintSlot>
+            </div>
+          </div>
+          {/* The destructive actions, on a rose strip. */}
+          <div className="flex flex-col gap-3 border-t border-destructive/20 bg-destructive-soft/30 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-label-lg text-foreground">Restore from a backup</p>
+              <p className="mt-0.5 max-w-[80ch] text-body-sm text-muted-foreground">
+                Replaces every record in the app with the contents of a backup file. Back up first.
+              </p>
+            </div>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button type="button" variant="danger" disabled={restoring} className="shrink-0">
+                  {restoring ? <Loader2 className="animate-spin" /> : <Upload />}
+                  {restoring ? "Restoring…" : "Restore from backup"}
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Replace all records with a backup?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Every member, loan, contribution, meeting and other record will be overwritten by the backup file you choose. This cannot be
+                    undone, so back up today's data first if you may need it.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction onClick={runRestore} className={buttonVariants({ variant: "destructive" })}>
+                    Choose file and restore
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
+          <ClearRecordsStrip />
+        </Panel>
+      </div>
+
+      {/* Save bar: gold top rule while there are unsaved changes. */}
       <div
         className={cn(
-          "sticky bottom-0 z-10 -mx-6 -mb-6 flex flex-wrap items-center justify-between gap-3 border-t-2 bg-card px-6 py-3 transition-colors duration-200",
-          isDirty ? "border-accent" : "border-border",
+          "sticky bottom-0 z-10 -mx-6 -mb-6 mt-auto flex flex-wrap items-center justify-between gap-3 border-t-2 px-6 py-3 transition-colors duration-200",
+          isDirty ? "border-seal-gold bg-warning-soft" : "border-border bg-card",
         )}
       >
-        <p className="flex items-center gap-2 text-sm" aria-live="polite">
+        <p className="flex items-center gap-2 text-body-md" aria-live="polite">
           {isDirty ? (
             <>
-              <CircleDot className="w-4 h-4 text-primary" />
-              <span className="text-foreground font-medium">Unsaved changes</span>
-              <span className="text-muted-foreground">in {dirtySections.join(" and ")}</span>
+              <CircleDot className="h-4 w-4 shrink-0 text-warning" />
+              <span className="text-label-lg text-warning-soft-foreground">Unsaved changes</span>
+              <span className="text-warning-soft-foreground">in {dirtySections.join(" and ")}</span>
             </>
           ) : (
             <>
-              <CheckCircle2 className="w-4 h-4 text-secondary" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
               <span className="text-muted-foreground">All settings saved</span>
             </>
           )}
         </p>
         <div className="flex gap-2">
-          <Button type="button" variant="ghost" onClick={() => reset()} disabled={!isDirty} className="gap-2 rounded-sm">
-            <Undo2 className="w-4 h-4" /> Discard
+          <Button type="button" variant="outline" onClick={() => reset()} disabled={!isDirty}>
+            <Undo2 /> Discard
           </Button>
-          <Button type="submit" disabled={!isDirty || isSubmitting} className="gap-2 rounded-sm">
-            <Save className="w-4 h-4" /> Save changes
+          <Button type="submit" disabled={!isDirty || isSubmitting}>
+            <Save /> Save changes
           </Button>
         </div>
       </div>
@@ -599,18 +637,34 @@ export default function SettingsPage() {
 
 /* ── Building blocks ── */
 
-const fieldClass =
-  "flex h-10 rounded-sm border border-input bg-background px-3 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50";
-
-function SectionHead({ title, description, note }: { title: string; description: string; note?: ReactNode }) {
+/** A settings section: a white sheet with its title and description on a ruled head. */
+function Panel({
+  title,
+  description,
+  action,
+  binding,
+  className,
+  children,
+}: {
+  title: string;
+  description: ReactNode;
+  action?: ReactNode;
+  /** The 3px navy binding of the main ledger panel (Money rules). */
+  binding?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <div className="px-5 pt-4">
-      <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-base font-bold text-foreground">{title}</h3>
-        {note}
+    <Card className={cn("overflow-hidden", binding && "ledger-sheet", className)}>
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-border px-4 py-3">
+        <div className="min-w-0">
+          <CardTitle className="text-foreground">{title}</CardTitle>
+          <CardDescription className="mt-0.5 max-w-[90ch] text-body-sm">{description}</CardDescription>
+        </div>
+        {action}
       </div>
-      <p className="text-sm text-muted-foreground mt-0.5 max-w-[90ch]">{description}</p>
-    </div>
+      {children}
+    </Card>
   );
 }
 
@@ -634,10 +688,12 @@ function SettingRow({
   children: ReactNode;
 }) {
   return (
-    <div className="grid gap-x-6 gap-y-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+    <div className="grid gap-x-8 gap-y-2 border-b border-ledger-rule px-4 py-3 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
       <div className="min-w-0">
-        <Label htmlFor={htmlFor} className="text-sm font-medium text-foreground">{label}</Label>
-        {help && <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{help}</p>}
+        <Label htmlFor={htmlFor} className="block text-label-lg font-semibold text-foreground">
+          {label}
+        </Label>
+        {help && <p className="mt-0.5 max-w-[72ch] text-body-sm text-muted-foreground">{help}</p>}
       </div>
       <div className="flex flex-col gap-1 sm:items-end">
         {children}
@@ -664,30 +720,32 @@ interface UnitInputProps extends InputHTMLAttributes<HTMLInputElement> {
   invalid?: boolean;
 }
 
+/** A number field with its unit inside the box ("/ month", "%", "rows"), the figure right-aligned. */
 const UnitInput = forwardRef<HTMLInputElement, UnitInputProps>(({ prefix, suffix, invalid, className, disabled, ...props }, ref) => (
   <div
     className={cn(
-      "flex h-10 w-full items-center rounded-sm border border-input bg-background ring-offset-background focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-1 sm:w-40",
-      invalid && "border-destructive",
+      "flex h-8 w-full items-center rounded-sm border border-input bg-field transition-colors duration-100 focus-within:border-primary focus-within:ring-1 focus-within:ring-primary sm:w-40",
+      invalid && "border-destructive focus-within:border-destructive focus-within:ring-destructive",
       disabled && "opacity-50",
       className,
     )}
   >
-    {prefix && <span className="pl-3 text-xs font-medium text-muted-foreground figure">{prefix}</span>}
+    {prefix && <span className="figure pl-2.5 text-body-sm text-muted-foreground">{prefix}</span>}
     <input
       ref={ref}
       type="text"
       autoComplete="off"
       disabled={disabled}
       aria-invalid={invalid}
-      className="h-full w-full min-w-0 bg-transparent px-3 text-right text-sm figure outline-none disabled:cursor-not-allowed"
+      className="figure h-full w-full min-w-0 bg-transparent px-2.5 text-right text-body-md outline-none disabled:cursor-not-allowed"
       {...props}
     />
-    {suffix && <span className="pr-3 text-xs text-muted-foreground whitespace-nowrap">{suffix}</span>}
+    {suffix && <span className="whitespace-nowrap pr-2.5 text-body-sm text-muted-foreground">{suffix}</span>}
   </div>
 ));
 UnitInput.displayName = "UnitInput";
 
+/** Joined segments with a hairline between them; the chosen one is filled in seal navy. */
 function Segmented({
   label,
   value,
@@ -705,13 +763,13 @@ function Segmented({
       value={value}
       onValueChange={(next) => next && onChange(next)}
       aria-label={label}
-      className="w-fit gap-0 rounded-sm bg-background p-1 shadow-inner"
+      className="inline-flex w-fit gap-0 overflow-hidden rounded-sm border border-border bg-card"
     >
       {options.map((o) => (
         <ToggleGroupItem
           key={o.value}
           value={o.value}
-          className="h-8 rounded-[3px] px-3 text-sm text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-xs"
+          className="h-7 rounded-none border-l border-border px-3 text-body-sm font-medium first:border-l-0"
         >
           {o.label}
         </ToggleGroupItem>

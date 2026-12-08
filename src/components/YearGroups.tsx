@@ -42,28 +42,22 @@ function YearSection<T>({ group, settledYear, noun, summary, renderRows, colSpan
   const open = closed ? flipped : !flipped;
   const paged = usePaged(group.rows, `${resetKey ?? ""}|${group.year}`);
   const thisYear = new Date().getFullYear();
-  const state = closed ? "Distributed" : group.year < thisYear ? "Awaiting the AGM" : "This year";
+  const state = closed ? "Closed year" : group.year < thisYear ? "Open year · awaiting the AGM" : "Open year";
 
   const line = (
     <button
       type="button"
       onClick={() => setFlipped((f) => !f)}
       aria-expanded={open}
+      // The year bar (MSO Ledger): "2026 (Open year)" on the wash, its figures on the right.
       className={cn(
-        "flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2 text-left transition-colors hover:bg-primary/5",
+        "flex w-full flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2.5 text-left transition-colors duration-100 hover:bg-primary/5",
         "bg-ledger-wash",
       )}
     >
       {open ? <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
-      <span className="figure font-display text-base font-bold text-foreground">{group.year}</span>
-      <span
-        className={cn(
-          "rounded-sm border px-1.5 py-px text-[11px] font-medium",
-          closed ? "border-border bg-muted text-muted-foreground" : "border-primary/30 bg-primary/10 text-primary",
-        )}
-      >
-        {state}
-      </span>
+      <span className="figure text-[13px] font-semibold text-foreground">{group.year}</span>
+      <span className={cn("text-[13px] font-semibold", closed ? "text-muted-foreground" : "text-primary")}>({state})</span>
       <span className="figure ml-auto text-xs text-muted-foreground">
         {summary ? summary(group.rows, group.year) : `${group.rows.length} ${noun}`}
       </span>
@@ -75,7 +69,7 @@ function YearSection<T>({ group, settledYear, noun, summary, renderRows, colSpan
       <>
         <TableBody>
           <TableRow className="hover:bg-transparent">
-            <TableCell colSpan={colSpan} className="border-t border-ledger-margin/40 p-0">{line}</TableCell>
+            <TableCell colSpan={colSpan} className="border-y border-border p-0">{line}</TableCell>
           </TableRow>
         </TableBody>
         {open && (
@@ -95,7 +89,7 @@ function YearSection<T>({ group, settledYear, noun, summary, renderRows, colSpan
   }
 
   return (
-    <section className="border-t border-ledger-margin/40 first:border-t-0">
+    <section className="border-t border-border first:border-t-0">
       {line}
       {open && (
         <>

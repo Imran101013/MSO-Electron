@@ -2,11 +2,11 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-// The ledger table. The head sits on a pale wash with grey column heads and is closed by a double
-// rule; rows are ruled in grey with every other row tinted (index.css, .ledger-table); a money
-// column takes the `num` class on its head and cells (right-aligned tabular figures, a thin rule on
-// its left); a
-// totals footer has a rule above and a double rule below, as totals are ruled in an account book.
+// The ledger table (MSO Ledger). The head sits on a pale wash with small uppercase column heads
+// and is closed by a 2px hairline; rows are ruled with hairlines and every other row is tinted
+// (index.css, .ledger-table); a money column takes the `num` class on its head and cells
+// (right-aligned tabular figures, a hairline on its left); a totals footer has an ink rule above
+// and a 2px ink rule below, as totals are ruled in an account book.
 const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
   ({ className, ...props }, ref) => (
     <div className="relative w-full overflow-auto">
@@ -21,7 +21,7 @@ const TableHeader = React.forwardRef<HTMLTableSectionElement, React.HTMLAttribut
     <thead
       ref={ref}
       className={cn(
-        "bg-ledger-wash [&_tr]:border-b-[3px] [&_tr]:border-double [&_tr]:border-ledger-margin/90 [&_tr:hover]:bg-transparent",
+        "bg-ledger-wash [&_tr]:border-b-2 [&_tr]:border-border [&_tr:hover]:bg-transparent",
         className,
       )}
       {...props}
@@ -42,7 +42,7 @@ const TableFooter = React.forwardRef<HTMLTableSectionElement, React.HTMLAttribut
     <tfoot
       ref={ref}
       className={cn(
-        "bg-ledger-wash font-semibold [&>tr]:border-t [&>tr]:border-foreground/45 [&>tr:last-child]:border-b-[3px] [&>tr:last-child]:border-double [&>tr:last-child]:border-foreground/45",
+        "bg-ledger-wash font-semibold [&>tr]:border-t [&>tr]:border-foreground [&>tr:last-child]:border-b-2 [&>tr:last-child]:border-foreground",
         className,
       )}
       {...props}
@@ -67,7 +67,7 @@ const TableHead = React.forwardRef<HTMLTableCellElement, React.ThHTMLAttributes<
     <th
       ref={ref}
       className={cn(
-        "h-9 px-3 text-left align-middle text-[10.5px] font-semibold uppercase tracking-[0.07em] text-muted-foreground whitespace-nowrap [&:has([role=checkbox])]:pr-0",
+        "h-9 px-3 text-left align-middle text-[11px] font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap [&:has([role=checkbox])]:pr-0",
         className,
       )}
       {...props}
@@ -78,7 +78,7 @@ TableHead.displayName = "TableHead";
 
 const TableCell = React.forwardRef<HTMLTableCellElement, React.TdHTMLAttributes<HTMLTableCellElement>>(
   ({ className, ...props }, ref) => (
-    <td ref={ref} className={cn("px-3 py-1.5 align-middle [&:has([role=checkbox])]:pr-0", className)} {...props} />
+    <td ref={ref} className={cn("px-3 py-2 align-middle [&:has([role=checkbox])]:pr-0", className)} {...props} />
   ),
 );
 TableCell.displayName = "TableCell";

@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Card, CardTitle } from "@/components/ui/card";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,7 +16,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { History, Loader2, Undo2, ChevronLeft, ChevronRight, Trash2, Eye, Eraser, Search } from "lucide-react";
+import { History, Loader2, Undo2, ChevronLeft, ChevronRight, Eraser, Search } from "lucide-react";
 import { format } from "date-fns";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -26,7 +26,7 @@ import { parseLocalDate } from "@/hooks/useLoans";
 import { useToast } from "@/hooks/use-toast";
 import { prepareUndo, undoKind, type PreparedUndo, type UndoFormat } from "@/lib/auditUndo";
 import { ACTION_LABEL, AUDIT_AREAS, describeEntry } from "@/lib/auditDescribe";
-import { timePattern } from "@/lib/utils";
+import { cn, timePattern } from "@/lib/utils";
 
 const AUDITED_TABLES = [{ value: "all", label: "All changes" }, ...Object.entries(AUDIT_AREAS).map(([value, label]) => ({ value, label }))];
 
@@ -35,6 +35,9 @@ const ACTION_BADGE_VARIANT: Record<AuditLogEntry["action"], "secondary" | "defau
   update: "default",
   delete: "destructive",
 };
+
+// Undo is an outline in seal gold, as in the mockup: it changes records, but can be reversed.
+const UNDO_BUTTON = "border-seal-gold text-warning hover:bg-warning-soft hover:text-warning-soft-foreground";
 
 export default function AuditLog() {
   const { settings } = useSettings();
@@ -69,7 +72,11 @@ export default function AuditLog() {
     money: (n) => `${settings.currency} ${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`,
     dateFormat: settings.dateFormat,
   };
-  const when = (entry: AuditLogEntry) => format(new Date(entry.changed_at), `${settings.dateFormat} ${timePattern(settings.timeFormat)}`);
+  // "08/11/2026 · 4:15 PM"
+  const when = (entry: AuditLogEntry) => {
+    const at = new Date(entry.changed_at);
+    return `${format(at, settings.dateFormat)} · ${format(at, timePattern(settings.timeFormat))}`;
+  };
 
   const startUndo = async (entry: AuditLogEntry) => {
     setCheckingId(entry.id);
@@ -134,212 +141,205 @@ export default function AuditLog() {
   const columns = entryToView?.action === "update" ? ["Before", "After"] : entryToView?.action === "delete" ? ["Removed"] : ["Recorded"];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 ledger-head pb-4">
-        <div className="flex items-center gap-4">
-          <div>
-            <h2 className="text-2xl font-bold text-foreground mt-1">Audit Log</h2>
-            <p className="text-sm text-muted-foreground mt-0.5">Every financial record change, automatically tracked</p>
-          </div>
+    <div className="space-y-5">
+      <div className="ledger-head flex flex-wrap items-end justify-between gap-4 pb-3">
+        <div>
+          <h1 className="font-headline text-headline-lg text-foreground">Audit Log</h1>
+          <p className="text-body-md text-muted-foreground">Every financial record change, automatically tracked</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              type="search"
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              placeholder="Search a member"
-              aria-label="Search the log by member name"
-              className="h-9 w-[200px] rounded-sm pl-8"
-            />
-          </div>
-          <Select value={yearFilter === null ? "all" : String(yearFilter)} onValueChange={(v) => setYearFilter(v === "all" ? null : Number(v))}>
-            <SelectTrigger className="w-[130px] h-9 rounded-sm" aria-label="Year of the change"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All years</SelectItem>
-              {years.map((y) => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <Select value={tableFilter} onValueChange={setTableFilter}>
-            <SelectTrigger className="w-[200px] h-9 rounded-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {AUDITED_TABLES.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          {isAdmin && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-9 gap-1.5 rounded-sm text-destructive hover:text-destructive"
-              disabled={isLoading || (entries.length === 0 && page === 0 && !filtered)}
-              onClick={openClearAll}
-            >
-              <Eraser className="w-3.5 h-3.5" /> Clear all
-            </Button>
-          )}
-        </div>
+        {isAdmin && (
+          <Button
+            variant="danger"
+            disabled={isLoading || (entries.length === 0 && page === 0 && !filtered)}
+            onClick={openClearAll}
+          >
+            <Eraser /> Clear all
+          </Button>
+        )}
       </div>
 
-      <Card className="shadow-sm rounded-sm ledger-sheet">
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <div className="w-7 h-7 rounded-sm border-2 border-primary/40 bg-primary/10 flex items-center justify-center">
-              <History className="w-4 h-4 text-primary" />
-            </div>
-            Change History
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="p-0">
-          {isLoading ? (
-            <div className="flex items-center justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-primary" /></div>
-          ) : entries.length === 0 ? (
-            <div className="text-center py-12">
-              <div className="w-12 h-12 rounded-sm border-2 border-border bg-muted flex items-center justify-center mx-auto mb-3">
-                <History className="w-6 h-6 text-muted-foreground" />
-              </div>
-              <p className="text-sm text-muted-foreground">{filtered ? "No changes match the search and filters" : "No changes recorded yet"}</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="whitespace-nowrap">When</TableHead>
-                    <TableHead>What happened</TableHead>
-                    <TableHead>Changed By</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {entries.map((entry) => {
-                    const undo = undoKind(entry);
-                    const d = describeEntry(entry, undoFormat);
-                    return (
-                    <TableRow key={entry.id}>
-                      <TableCell className="figure text-sm text-muted-foreground whitespace-nowrap align-top">
-                        {when(entry)}
-                      </TableCell>
-                      <TableCell className="align-top min-w-[280px]">
-                        <div className="flex items-center gap-2">
-                          <Badge variant={ACTION_BADGE_VARIANT[entry.action]} className="shrink-0">{ACTION_LABEL[entry.action]}</Badge>
-                          <span className="text-sm font-medium">{d.title}</span>
-                        </div>
-                        {d.detail && <p className="mt-1 text-xs text-muted-foreground">{d.detail}</p>}
-                      </TableCell>
-                      <TableCell className="text-sm align-top">{entry.changed_by || "—"}</TableCell>
-                      <TableCell className="text-right align-top">
-                        <div className="flex justify-end gap-1">
-                          <Button variant="ghost" size="sm" className="gap-1.5 rounded-sm" onClick={() => setEntryToView(entry)}>
-                            <Eye className="w-3.5 h-3.5" /> View
+      {/* Filters: a member's name, the year of the change, the area it was in */}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative w-72 max-w-full">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder="Filter by member name…"
+            aria-label="Search the log by member name"
+            className="pl-9"
+          />
+        </div>
+        <Select value={yearFilter === null ? "all" : String(yearFilter)} onValueChange={(v) => setYearFilter(v === "all" ? null : Number(v))}>
+          <SelectTrigger className="w-[130px]" aria-label="Year of the change"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All years</SelectItem>
+            {years.map((y) => <SelectItem key={y} value={String(y)}><span className="figure">{y}</span></SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={tableFilter} onValueChange={setTableFilter}>
+          <SelectTrigger className="w-[200px]" aria-label="Area of the change"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {AUDITED_TABLES.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <Card className="ledger-sheet overflow-hidden">
+        <div className="border-b border-border px-4 py-3">
+          <CardTitle>Change History</CardTitle>
+        </div>
+        {isLoading ? (
+          <div className="flex items-center justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>
+        ) : entries.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-12 text-center">
+            <History className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
+            <p className="text-body-md text-muted-foreground">{filtered ? "No changes match the search and filters" : "No changes recorded yet"}</p>
+          </div>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="px-4">When</TableHead>
+                <TableHead>What happened</TableHead>
+                <TableHead>Changed By</TableHead>
+                <TableHead className="px-4 text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {entries.map((entry) => {
+                const undo = undoKind(entry);
+                const d = describeEntry(entry, undoFormat);
+                return (
+                  <TableRow key={entry.id}>
+                    <TableCell className="figure whitespace-nowrap px-4 align-top text-body-sm text-muted-foreground">
+                      {when(entry)}
+                    </TableCell>
+                    <TableCell className="min-w-[220px] align-top">
+                      <div className="flex items-center gap-2">
+                        <Badge variant={ACTION_BADGE_VARIANT[entry.action]} className="shrink-0">{ACTION_LABEL[entry.action]}</Badge>
+                        <span className="text-body-md font-medium text-foreground">{d.title}</span>
+                      </div>
+                      {d.detail && <p className="mt-0.5 text-body-sm text-muted-foreground">{d.detail}</p>}
+                    </TableCell>
+                    <TableCell className="align-top text-body-sm">{entry.changed_by || "—"}</TableCell>
+                    <TableCell className="px-4 text-right align-top">
+                      <div className="flex justify-end gap-1">
+                        <Button variant="outline" size="sm" className="px-2" onClick={() => setEntryToView(entry)}>
+                          View
+                        </Button>
+                        {/* Only changes the app can reverse get an Undo; View says why the others can't.
+                            An empty slot keeps the buttons lined up down the table. */}
+                        {isAdmin && (undo.kind ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className={cn("px-2", UNDO_BUTTON)}
+                            disabled={checkingId !== null || isUndoing}
+                            onClick={() => startUndo(entry)}
+                          >
+                            {checkingId === entry.id && <Loader2 className="animate-spin" />} Undo
                           </Button>
-                          {/* Only changes the app can reverse get an Undo; View says why the others can't.
-                              An empty slot keeps the buttons lined up down the table. */}
-                          {isAdmin && (undo.kind ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="gap-1.5 rounded-sm"
-                              disabled={checkingId !== null || isUndoing}
-                              onClick={() => startUndo(entry)}
-                            >
-                              {checkingId === entry.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Undo2 className="w-3.5 h-3.5" />} Undo
-                            </Button>
-                          ) : (
-                            <Button variant="ghost" size="sm" className="invisible gap-1.5 rounded-sm" tabIndex={-1} aria-hidden>
-                              <Undo2 className="w-3.5 h-3.5" /> Undo
-                            </Button>
-                          ))}
-                          {isAdmin && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="gap-1.5 rounded-sm text-destructive hover:text-destructive"
-                              onClick={() => setEntryToDelete(entry)}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" /> Delete
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
+                        ) : (
+                          <Button variant="outline" size="sm" className="invisible px-2" tabIndex={-1} aria-hidden>
+                            Undo
+                          </Button>
+                        ))}
+                        {isAdmin && (
+                          <Button variant="danger" size="sm" className="px-2" onClick={() => setEntryToDelete(entry)}>
+                            Delete
+                          </Button>
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
       </Card>
 
-      <div className="flex items-center justify-end gap-2">
-        <Button variant="outline" size="sm" className="rounded-sm gap-1.5" disabled={page === 0} onClick={() => setPage(page - 1)}>
-          <ChevronLeft className="w-3.5 h-3.5" /> Previous
-        </Button>
-        <Button variant="outline" size="sm" className="rounded-sm gap-1.5" disabled={!hasMore} onClick={() => setPage(page + 1)}>
-          Next <ChevronRight className="w-3.5 h-3.5" />
-        </Button>
-      </div>
+      {(page > 0 || hasMore) && (
+        <nav aria-label="Pages of the audit log" className="flex items-center justify-between border-t border-border pt-2">
+          <Button variant="outline" size="sm" className="gap-1 px-2" disabled={page === 0} onClick={() => setPage(page - 1)}>
+            <ChevronLeft className="!size-3" /> Previous
+          </Button>
+          <span className="figure text-body-sm text-muted-foreground" aria-live="polite">Page {page + 1}</span>
+          <Button variant="outline" size="sm" className="gap-1 px-2" disabled={!hasMore} onClick={() => setPage(page + 1)}>
+            Next <ChevronRight className="!size-3" />
+          </Button>
+        </nav>
+      )}
 
       {/* View: the entry in words, with its values */}
       <Dialog open={!!entryToView} onOpenChange={(o) => { if (!o) setEntryToView(null); }}>
-        <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl gap-0 overflow-hidden p-0">
           {entryToView && viewed && viewedUndo && (
             <>
-              <DialogHeader>
+              <div className="border-b border-border px-5 py-3.5 pr-14">
                 <div className="flex items-center gap-2">
-                  <Badge variant={ACTION_BADGE_VARIANT[entryToView.action]}>{ACTION_LABEL[entryToView.action]}</Badge>
+                  <Badge variant={ACTION_BADGE_VARIANT[entryToView.action]} className="shrink-0">{ACTION_LABEL[entryToView.action]}</Badge>
                   <DialogTitle>{viewed.title}</DialogTitle>
                 </div>
-                <DialogDescription>{viewed.detail}</DialogDescription>
-              </DialogHeader>
-              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-                <dt className="text-muted-foreground">When</dt>
-                <dd className="figure">{when(entryToView)}</dd>
-                <dt className="text-muted-foreground">Changed by</dt>
-                <dd>{entryToView.changed_by || "—"}</dd>
-                <dt className="text-muted-foreground">Area</dt>
-                <dd>{AUDIT_AREAS[entryToView.table_name] ?? "All records"}</dd>
-              </dl>
-              {viewed.fields.length > 0 && (
-                <div className="rounded-sm border border-border/60 overflow-hidden">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead className="h-8">Detail</TableHead>
-                        {columns.map((c) => <TableHead key={c} className="text-xs font-semibold uppercase tracking-wider h-8">{c}</TableHead>)}
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {viewed.fields.map((f) => (
-                        <TableRow key={f.label} className="hover:bg-transparent">
-                          <TableCell className="py-1.5 text-sm text-muted-foreground">{f.label}</TableCell>
-                          {entryToView.action === "update" ? (
-                            <>
-                              <TableCell className="py-1.5 text-sm">{f.before}</TableCell>
-                              <TableCell className="py-1.5 text-sm font-medium">{f.after}</TableCell>
-                            </>
-                          ) : (
-                            <TableCell className="py-1.5 text-sm">{entryToView.action === "delete" ? f.before : f.after}</TableCell>
-                          )}
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              )}
-              <div className="rounded-sm border border-border/60 bg-muted/30 px-3 py-2 text-sm">
-                <span className="font-medium">Undo: </span>
-                {viewedUndo.kind ? "This change can be undone with the Undo button." : <span className="text-muted-foreground">{viewedUndo.reason}</span>}
+                <DialogDescription className="mt-1">{viewed.detail}</DialogDescription>
               </div>
-              <DialogFooter>
+              <div className="flex max-h-[70vh] flex-col gap-5 overflow-y-auto p-5">
+                <dl className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-muted/60 p-3 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <dt className="text-label-sm text-muted-foreground">When</dt>
+                    <dd className="figure text-body-md text-foreground">{when(entryToView)}</dd>
+                  </div>
+                  <div className="space-y-1">
+                    <dt className="text-label-sm text-muted-foreground">Changed by</dt>
+                    <dd className="text-body-md text-foreground">{entryToView.changed_by || "—"}</dd>
+                  </div>
+                  <div className="space-y-1">
+                    <dt className="text-label-sm text-muted-foreground">Area</dt>
+                    <dd className="text-body-md text-foreground">{AUDIT_AREAS[entryToView.table_name] ?? "All records"}</dd>
+                  </div>
+                </dl>
+                {viewed.fields.length > 0 && (
+                  <div className="overflow-hidden rounded-lg border border-border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="px-4">Detail</TableHead>
+                          {columns.map((c) => <TableHead key={c}>{c}</TableHead>)}
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {viewed.fields.map((f) => (
+                          <TableRow key={f.label}>
+                            <TableCell className="px-4 py-1.5 text-body-sm text-muted-foreground">{f.label}</TableCell>
+                            {entryToView.action === "update" ? (
+                              <>
+                                <TableCell className="py-1.5 text-body-md">{f.before}</TableCell>
+                                <TableCell className="py-1.5 text-body-md font-semibold">{f.after}</TableCell>
+                              </>
+                            ) : (
+                              <TableCell className="py-1.5 text-body-md">{entryToView.action === "delete" ? f.before : f.after}</TableCell>
+                            )}
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+                <p className="text-body-sm">
+                  <span className="font-semibold text-foreground">Undo: </span>
+                  {viewedUndo.kind ? "This change can be undone with the Undo button." : <span className="text-muted-foreground">{viewedUndo.reason}</span>}
+                </p>
+              </div>
+              <div className="flex items-center justify-end gap-2 border-t border-border bg-muted/50 px-5 py-3">
                 {isAdmin && viewedUndo.kind && (
-                  <Button variant="outline" className="gap-1.5" disabled={checkingId !== null || isUndoing} onClick={() => startUndo(entryToView)}>
-                    {checkingId === entryToView.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Undo2 className="w-3.5 h-3.5" />} Undo
+                  <Button variant="outline" className={UNDO_BUTTON} disabled={checkingId !== null || isUndoing} onClick={() => startUndo(entryToView)}>
+                    {checkingId === entryToView.id ? <Loader2 className="animate-spin" /> : <Undo2 />} Undo
                   </Button>
                 )}
                 <Button onClick={() => setEntryToView(null)}>Close</Button>
-              </DialogFooter>
+              </div>
             </>
           )}
         </DialogContent>
@@ -380,7 +380,7 @@ export default function AuditLog() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeleteConfirm} disabled={isDeleting} className="bg-destructive hover:bg-destructive/90">
+            <AlertDialogAction onClick={handleDeleteConfirm} disabled={isDeleting} className={buttonVariants({ variant: "destructive" })}>
               {isDeleting ? "Deleting…" : "Delete"}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -393,7 +393,7 @@ export default function AuditLog() {
           <AlertDialogHeader>
             <AlertDialogTitle>Clear the whole audit log?</AlertDialogTitle>
             <AlertDialogDescription>
-              Permanently deletes all {clearCount} entr{clearCount === 1 ? "y" : "ies"}, whatever the filter shows. Your records
+              Permanently deletes all <span className="figure">{clearCount}</span> entr{clearCount === 1 ? "y" : "ies"}, whatever the filter shows. Your records
               (members, savings, loans, reserve fund and meetings) are not changed, but none of these past changes can be undone
               afterwards. This can't be reversed, except by restoring a backup.
             </AlertDialogDescription>
@@ -406,7 +406,7 @@ export default function AuditLog() {
                 handleClearConfirm();
               }}
               disabled={isClearing}
-              className="bg-destructive hover:bg-destructive/90"
+              className={buttonVariants({ variant: "destructive" })}
             >
               {isClearing ? "Clearing…" : "Clear all"}
             </AlertDialogAction>

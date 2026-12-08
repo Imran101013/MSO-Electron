@@ -1,6 +1,6 @@
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { DollarSign, Building2, HandCoins } from "lucide-react";
+import { Landmark, PiggyBank, HandCoins } from "lucide-react";
 import { TablePager, usePaged } from "@/components/TablePager";
 import { useMemo, useEffect, useState } from "react";
 import StatCard from "@/components/StatCard";
@@ -9,7 +9,7 @@ import ViewReportButton from "@/components/ViewReportButton";
 import { thisYearToDate } from "@/utils/accounting";
 import { format } from "date-fns";
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, type TooltipProps,
 } from "recharts";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useMembers } from "@/hooks/useMembers";
@@ -26,7 +26,9 @@ import { useSettledYear } from "@/lib/openYears";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
-const axisTick = { fontSize: 11, fontFamily: "Public Sans", fill: "hsl(var(--muted-foreground))" };
+const axisTick = { fontSize: 11, fontFamily: "Encode Sans", fill: "hsl(var(--muted-foreground))" };
+// Month names under the bars are small labels (label-sm), as in the ledger's column heads.
+const monthTick = { ...axisTick, fontWeight: 600 };
 
 export default function Budget() {
   const { members, isLoading: membersLoading } = useMembers();
@@ -116,21 +118,20 @@ export default function Budget() {
     });
     return Object.entries(map)
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([month, total]) => ({ month: format(new Date(month + "-01"), "MMM yy"), total }));
+      .map(([key, total]) => ({ key, month: format(new Date(key + "-01"), "MMM yy"), total }));
   }, [contributions, showAll, settledYear]);
 
+  const latestDate = latestMeeting ? format(new Date(latestMeeting.meeting_date), settings.dateFormat) : null;
+
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between ledger-head pb-4">
+    <div className="flex flex-col gap-5">
+      {/* Page head */}
+      <div className="ledger-head flex flex-wrap items-end justify-between gap-4 pb-3">
         <div>
-          <h2 className="text-2xl font-bold text-foreground mt-1">
-            Monthly Budget
-          </h2>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            Total budget's running total and the latest meeting's collection
+          <h1 className="font-headline text-headline-lg text-foreground">Monthly Budget</h1>
+          <p className="text-body-md text-muted-foreground">
+            Total budget's running total and the latest meeting's collection · <AmountsNote />
           </p>
-          <AmountsNote />
         </div>
         <ViewReportButton
           request={{ kind: "contribution-register", period: thisYearToDate() }}
@@ -139,18 +140,18 @@ export default function Budget() {
         />
       </div>
 
-      {/* Stat cards */}
-      <div className="grid gap-4 md:grid-cols-3">
+      {/* Summary slips */}
+      <section className="grid gap-4 md:grid-cols-3" aria-label="Balances">
         <StatCard
           title="Total Budget"
+          tone="binding"
           value={
             isLoading || budgetLoading
               ? "—"
               : totalBudget.toLocaleString()
           }
           note="(In the bank account)"
-          icon={Building2}
-          iconColor="border-primary/40 bg-primary/10 text-primary"
+          icon={Landmark}
         />
         <StatCard
           title={
@@ -163,13 +164,10 @@ export default function Budget() {
               ? "—"
               : latestMeetingTotal.toLocaleString()
           }
-          icon={DollarSign}
-          iconColor="border-accent/60 bg-accent/15 text-accent-foreground dark:text-accent"
-          note={
-            latestMeeting
-              ? `Savings collected on ${format(new Date(latestMeeting.meeting_date), settings.dateFormat)}`
-              : "No meeting yet"
-          }
+          icon={PiggyBank}
+          iconColor="text-success"
+          valueTone="success"
+          note={latestDate ? `Savings collected on ${latestDate}` : "No meeting yet"}
         />
         <StatCard
           title="Loans Collected"
@@ -179,36 +177,30 @@ export default function Budget() {
               : latestMeetingLoanCollected.toLocaleString()
           }
           icon={HandCoins}
-          iconColor="border-secondary/40 bg-secondary/10 text-secondary"
-          note={
-            latestMeeting
-              ? `Loans collected on ${format(new Date(latestMeeting.meeting_date), settings.dateFormat)}`
-              : "No meeting yet"
-          }
+          iconColor="text-success"
+          valueTone="success"
+          note={latestDate ? `Loans collected on ${latestDate}` : "No meeting yet"}
         />
-      </div>
+      </section>
 
-      {/* The latest meeting's contributions beside the monthly trend: a member / amount list
-          doesn't need the full width. Both cards take the row's height; the chart fills its card. */}
-      <div className="grid gap-4 lg:grid-cols-5">
-        <Card className="shadow-sm rounded-sm flex flex-col lg:col-span-2">
-          <CardHeader className="pb-3 border-b border-border">
-            <CardTitle className="flex items-center justify-between gap-2 text-base">
-              <div className="flex items-center gap-2">
-                Members Contributions
-              </div>
+      {/* The latest meeting's contributions beside the monthly trend. Both panels take the row's
+          height; the chart fills its panel. */}
+      <section className="grid grid-cols-12 gap-4">
+        <Card className="col-span-12 flex flex-col overflow-hidden lg:col-span-6">
+          <div className="border-b border-border px-4 py-3">
+            <CardTitle>
+              Members Contributions
+              {latestDate && <span className="figure"> ({latestDate})</span>}
             </CardTitle>
-            <CardDescription className="text-xs">
-              Each member's contribution at the latest meeting
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="p-0 flex-1">
+            <p className="text-body-sm text-muted-foreground">Each member's contribution at the latest meeting</p>
+          </div>
+          <div className="flex-1">
             {!latestMeeting ? (
-              <p className="text-center text-muted-foreground py-6 text-xs">
+              <p className="px-4 py-6 text-center text-body-sm text-muted-foreground">
                 No meeting recorded yet
               </p>
             ) : latestMeetingContributions.length === 0 ? (
-              <p className="text-center text-muted-foreground py-6 text-xs">
+              <p className="px-4 py-6 text-center text-body-sm text-muted-foreground">
                 No contributions recorded for this meeting
               </p>
             ) : (
@@ -216,8 +208,8 @@ export default function Budget() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="px-5">Member</TableHead>
-                      <TableHead className="num px-5">Amount</TableHead>
+                      <TableHead className="px-4">Member</TableHead>
+                      <TableHead className="num px-4">Amount</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -225,11 +217,11 @@ export default function Budget() {
                       const member = members.find((m) => m.id === c.member_id);
                       return (
                         <TableRow key={c.id}>
-                          <TableCell className="max-w-0 truncate px-5 py-1.5 font-medium text-foreground">
+                          <TableCell className="max-w-0 truncate px-4 py-1.5 text-label-lg text-foreground">
                             {member?.name || "Unknown"}
                             {latestMarks.has(c.member_id) && <AwayTag mark={latestMarks.get(c.member_id)!} />}
                           </TableCell>
-                          <TableCell className="num figure w-32 px-5 py-1.5 font-semibold text-foreground">
+                          <TableCell className="num figure w-32 px-4 py-1.5 font-semibold text-success">
                             {c.amount.toLocaleString()}
                           </TableCell>
                         </TableRow>
@@ -238,98 +230,100 @@ export default function Budget() {
                   </TableBody>
                   <TableFooter>
                     <TableRow>
-                      <TableCell className="px-5 py-1.5">Total</TableCell>
-                      <TableCell className="num figure px-5 py-1.5 text-foreground">{latestMeetingTotal.toLocaleString()}</TableCell>
+                      <TableCell className="px-4 text-label-lg">Total savings collected</TableCell>
+                      <TableCell className="num figure px-4 text-label-lg text-success">{latestMeetingTotal.toLocaleString()}</TableCell>
                     </TableRow>
                   </TableFooter>
                 </Table>
                 <TablePager paged={contributionsPaged} noun="contributions" />
               </div>
             )}
-          </CardContent>
+          </div>
         </Card>
 
-        {/* Monthly Trend */}
-        <Card className="shadow-sm rounded-sm flex flex-col lg:col-span-3">
-          <CardHeader className="pb-3 border-b border-border">
-            <CardTitle className="flex items-center justify-between gap-2 text-base">
-              <div className="flex items-center gap-2">
-                Monthly Contributions
-              </div>
-              {hasClosedMonths && (
-                <ToggleGroup
-                  type="single"
-                  size="sm"
-                  variant="outline"
-                  value={allYears ? "all" : "open"}
-                  onValueChange={(v) => v && setAllYears(v === "all")}
-                  aria-label="Years shown"
-                >
-                  <ToggleGroupItem value="open" className="h-7 rounded-sm px-2 font-sans text-xs font-normal">Open years</ToggleGroupItem>
-                  <ToggleGroupItem value="all" className="h-7 rounded-sm px-2 font-sans text-xs font-normal">All years</ToggleGroupItem>
-                </ToggleGroup>
-              )}
-            </CardTitle>
-            <CardDescription className="text-xs">
-              {showAll || settledYear === null
-                ? "Contributions collected each month"
-                : `Contributions collected each month since 1 January ${settledYear + 1}, the years not yet shared out at an AGM`}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-1 flex-col px-3 pt-3 pb-3">
-            {monthlyTrend.length > 0 ? (
-              // Absolutely placed so the chart takes the height the row gives it without adding to it.
-              <div className="relative min-h-[240px] flex-1">
-                <div className="absolute inset-0">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={monthlyTrend}
-                      margin={{ top: 6, right: 8, bottom: 0, left: 0 }}
-                    >
-                      <CartesianGrid
-                        vertical={false}
-                        stroke="hsl(var(--border))"
-                      />
-                      <XAxis
-                        dataKey="month"
-                        tick={axisTick}
-                        tickLine={false}
-                        axisLine={{ stroke: "hsl(var(--border))" }}
-                        interval="preserveStartEnd"
-                        minTickGap={18}
-                      />
-                      <YAxis
-                        tickFormatter={(v: number) => compact.format(v)}
-                        tick={axisTick}
-                        tickLine={false}
-                        axisLine={false}
-                        width={44}
-                      />
-                      <Tooltip
-                        cursor={{ fill: "hsl(var(--muted))", fillOpacity: 0.6 }}
-                        formatter={(value) =>
-                          Number(value).toLocaleString()
-                        }
-                      />
-                      <Bar
-                        dataKey="total"
-                        fill="hsl(var(--primary))"
-                        name="Collected"
-                        radius={[2, 2, 0, 0]}
-                        maxBarSize={28}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            ) : (
-              <p className="text-center text-muted-foreground py-8 text-sm">
-                No contributions recorded yet
+        {/* Monthly trend */}
+        <Card className="col-span-12 flex flex-col gap-3 p-4 lg:col-span-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <h2 className="font-headline text-headline-md text-foreground">Monthly Contributions</h2>
+              <p className="text-body-sm text-muted-foreground">
+                {showAll || settledYear === null
+                  ? "Contributions collected each month"
+                  : `Contributions collected each month since 1 January ${settledYear + 1}`}
               </p>
+            </div>
+            {hasClosedMonths && (
+              <ToggleGroup
+                type="single"
+                size="sm"
+                value={allYears ? "all" : "open"}
+                onValueChange={(v) => v && setAllYears(v === "all")}
+                aria-label="Years shown"
+                className="shrink-0 gap-0 overflow-hidden rounded-sm border border-border bg-card"
+              >
+                <ToggleGroupItem value="open" className="rounded-none px-2.5 text-label-sm">Open years</ToggleGroupItem>
+                <ToggleGroupItem value="all" className="rounded-none border-l border-border px-2.5 text-label-sm">All years</ToggleGroupItem>
+              </ToggleGroup>
             )}
-          </CardContent>
+          </div>
+          {monthlyTrend.length > 0 ? (
+            // Absolutely placed so the chart takes the height the row gives it without adding to it.
+            <div className="relative min-h-[240px] flex-1">
+              <div className="absolute inset-0">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={monthlyTrend} margin={{ top: 6, right: 4, bottom: 0, left: 0 }}>
+                    <CartesianGrid vertical={false} stroke="hsl(var(--ledger-rule))" />
+                    <XAxis
+                      dataKey="month"
+                      tick={monthTick}
+                      tickLine={false}
+                      axisLine={{ stroke: "hsl(var(--border))" }}
+                      interval="preserveStartEnd"
+                      minTickGap={18}
+                    />
+                    <YAxis
+                      tickFormatter={(v: number) => compact.format(v)}
+                      tick={axisTick}
+                      tickLine={false}
+                      axisLine={false}
+                      width={44}
+                    />
+                    <Tooltip cursor={{ fill: "hsl(var(--muted))", fillOpacity: 0.6 }} content={<TrendTooltip />} />
+                    <Bar dataKey="total" fill="hsl(var(--chart-issued))" name="Collected" radius={[3, 3, 0, 0]} maxBarSize={28}>
+                      {/* The latest month in full navy; the months before it a shade lighter. */}
+                      {monthlyTrend.map((d, i) => (
+                        <Cell key={d.key} fillOpacity={i === monthlyTrend.length - 1 ? 1 : 0.85} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          ) : (
+            <p className="py-8 text-center text-body-md text-muted-foreground">
+              No contributions recorded yet
+            </p>
+          )}
         </Card>
-      </div>
+      </section>
+    </div>
+  );
+}
+
+/** Chart hover card in the statement style: the month, then what was collected in it. */
+function TrendTooltip({ active, payload, label }: TooltipProps<number, string>) {
+  if (!active || !payload?.length) return null;
+  const key = payload[0]?.payload?.key as string | undefined;
+  return (
+    <div className="rounded-md border border-border bg-popover px-3 py-2 text-body-sm shadow-md">
+      <p className="font-semibold text-foreground">{key ? format(new Date(key + "-01"), "MMMM yyyy") : label}</p>
+      {payload.map((p) => (
+        <p key={String(p.dataKey)} className="mt-1 flex items-center gap-2 text-muted-foreground">
+          <span className="h-2 w-2 rounded-[1px]" style={{ background: p.color }} aria-hidden />
+          {p.name}
+          <span className="figure ml-auto pl-4 font-semibold text-foreground">{Number(p.value).toLocaleString()}</span>
+        </p>
+      ))}
     </div>
   );
 }

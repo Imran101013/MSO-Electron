@@ -1,9 +1,11 @@
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Plus, Calendar, Eye, Clock, Loader2, Trash2, CalendarDays, Share2, MapPin, Pencil } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Card } from "@/components/ui/card";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Plus, Clock, Loader2, Trash2, CalendarDays, MessageCircle, MapPin, Pencil } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -11,20 +13,21 @@ import * as z from "zod";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { toast } from "sonner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { format, subDays } from "date-fns";
+import { differenceInCalendarDays, format, subDays } from "date-fns";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useAuth } from "@/contexts/AuthContext";
 import ViewReportButton from "@/components/ViewReportButton";
 import AmountsNote from "@/components/AmountsNote";
 import { thisYearToDate } from "@/utils/accounting";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import AwayTag from "@/components/AwayTag";
 import { awayMarks, type AwayMark } from "@/lib/awayMarks";
+import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DatePicker } from "@/components/ui/date-picker";
 import { useMeetings, DbMeeting, DbUpcomingMeeting } from "@/hooks/useMeetings";
 import { dbQuery } from "@/lib/db";
 import { useMembers } from "@/hooks/useMembers";
+import { parseLocalDate } from "@/hooks/useLoans";
 import { ATTENDANCE_LABEL, attendanceLockedYear, attendanceStatus, saveMeetingAttendance, useAttendance, type AttendanceStatus } from "@/hooks/useAttendance";
 import { useContributions } from "@/hooks/useContributions";
 import { buildMeetingShareMessage, getMeetingRecord, formatAmount, formatDay, formatTime, reserveLabel, type AmountRow, type MeetingRecord } from "@/utils/meetingShare";
@@ -53,18 +56,39 @@ const NO_RESERVE: MeetingRecord["reserve"] = [];
 const NO_BANK_PROFITS: MeetingRecord["bankProfits"] = [];
 type ShareResult = { opened?: "app" | "web"; copied?: boolean; error?: string };
 type WhatsAppBridge = { shareWhatsApp?: (text: string) => Promise<ShareResult> };
+type MarkCounts = Record<AttendanceStatus, number>;
+
+/** A field's label: 11px semibold, above its control (the error colour still applies). */
+const FIELD_LABEL = "text-label-sm font-semibold leading-[15px]";
+/** Days from today to a scheduled meeting, for its "In 5 days" chip. */
+const daysUntil = (key: string) => differenceInCalendarDays(parseLocalDate(key.slice(0, 10)), new Date());
+const inDays = (n: number) => (n <= 0 ? "Today" : n === 1 ? "Tomorrow" : `In ${n} days`);
+/** "21 present · 2 absent · 2 leave · 1 out" for a meeting's row (marks with none are left out). */
+const marksLine = (t: MarkCounts) =>
+  [`${t.present} present`, t.absent && `${t.absent} absent`, t.leave && `${t.leave} leave`, t.out && `${t.out} out`]
+    .filter(Boolean)
+    // Each count kept whole when a narrow window wraps the line.
+    .map((part, i) => (
+      <Fragment key={i}>
+        {i > 0 && " · "}
+        <span className="whitespace-nowrap">{part}</span>
+      </Fragment>
+    ));
 
 export default function Meetings() {
   const { meetings, upcomingMeetings, isLoading, addMeeting, deleteMeeting, addUpcomingMeeting, deleteUpcomingMeeting } = useMeetings();
   const { members, isLoading: membersLoading } = useMembers();
-  const { bulkRecordAttendance } = useAttendance();
+  const { attendance, bulkRecordAttendance, fetchAttendance } = useAttendance();
   const { contributions, bulkAddContributions, fetchContributions } = useContributions();
-  // The year lines total each year's collections; a change to a meeting's attendance can change them.
-  useEffect(() => onMeetingSaved(() => { fetchContributions(); }), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The year lines and the meeting rows total each meeting's collections and count its marks; a
+  // change to a meeting's attendance can change them.
+  useEffect(() => onMeetingSaved(() => { fetchContributions(); fetchAttendance(); }), []); // eslint-disable-line react-hooks/exhaustive-deps
   const { settledYear } = useSettledYear();
   const { settings } = useSettings();
   const { config: books } = useBooksConfig();
   const { isAdmin } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isScheduleOpen, setIsScheduleOpen] = useState(false);
   const [viewMeetingId, setViewMeetingId] = useState<string | null>(null);
@@ -94,6 +118,23 @@ export default function Meetings() {
   const paidAtViewed = new Set((viewRecord?.savings ?? []).filter((s) => Number(s.amount) > 0).map((s) => s.memberId));
   const absentAtViewed = new Set((viewRecord?.attendance ?? []).filter((a) => !a.present && !a.onLeave && !a.outOfStation).map((a) => a.memberId));
   const paidSoNotAbsent = (memberId: string) => paidAtViewed.has(memberId) && !absentAtViewed.has(memberId);
+
+  // Each meeting's marks and savings collected, for the All Meetings rows and year lines (from the
+  // attendance and contributions the hooks above load).
+  const marksAt = useMemo(() => {
+    const byMeeting = new Map<string, MarkCounts>();
+    for (const a of attendance) {
+      const t = byMeeting.get(a.meeting_id) ?? { present: 0, absent: 0, leave: 0, out: 0 };
+      t[attendanceStatus(a)] += 1;
+      byMeeting.set(a.meeting_id, t);
+    }
+    return byMeeting;
+  }, [attendance]);
+  const collectedAt = useMemo(() => {
+    const byMeeting = new Map<string, number>();
+    for (const c of contributions) if (c.meeting_id) byMeeting.set(c.meeting_id, (byMeeting.get(c.meeting_id) ?? 0) + Number(c.amount));
+    return byMeeting;
+  }, [contributions]);
 
   const form = useForm<MeetingFormValues>({ resolver: zodResolver(meetingSchema), defaultValues: { date: undefined, venue: "", agenda: "", decisions: "" } });
   const scheduleForm = useForm<UpcomingMeetingFormValues>({ resolver: zodResolver(upcomingMeetingSchema), defaultValues: { date: undefined, time: "", venue: "" } });
@@ -140,6 +181,18 @@ export default function Meetings() {
       })
       .catch(() => setSchedules([]));
   };
+
+  // The Dashboard's "Add New Meeting" comes here with { open: "add-meeting" }: open the dialog once
+  // the members and meetings have loaded (it is filled from them), then drop the request so a
+  // reload or Back doesn't open it again.
+  const openRequest = useRef<string | null>(null);
+  useEffect(() => {
+    if (isLoading || membersLoading) return;
+    if ((location.state as { open?: string } | null)?.open !== "add-meeting" || openRequest.current === location.key) return;
+    openRequest.current = location.key;
+    if (isAdmin) handleOpenAddDialog();
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location, isLoading, membersLoading, isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickMeetingDate = (date: Date | undefined, onChange: (d: Date | undefined) => void) => {
     onChange(date);
@@ -215,7 +268,7 @@ export default function Meetings() {
     if (!attendanceEdit) return;
     const paidButAbsent = attendanceEdit.filter((r) => r.status === "absent" && paidSoNotAbsent(r.memberId)).map((r) => r.name);
     if (paidButAbsent.length) {
-      toast.error("Attendance not saved", { description: `${paidButAbsent.join(", ")} paid savings at this meeting, so can't be marked absent. Mark them On leave if they asked the committee beforehand, or Out if they were out of station.` });
+      toast.error("Attendance not saved", { description: `${paidButAbsent.join(", ")} paid savings at this meeting, so can't be marked absent. Mark them On leave if they asked the committee beforehand, or Out of station if they were out of station.` });
       return;
     }
     setIsSavingAttendance(true);
@@ -265,77 +318,306 @@ export default function Meetings() {
 
   if (isLoading || membersLoading) return <div className="flex items-center justify-center h-64"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>;
 
-  return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 ledger-head pb-4">
-        <div className="flex shrink-0 items-center gap-4">
+  // The savings the Add New Meeting table will record (an absent member's amount is never taken).
+  const addTotal = memberContributions.reduce((s, mc) => s + (mc.status === "absent" ? 0 : mc.amount), 0);
+  const absenceCharge = Math.max(0, Number(settings.absencePenaltyPerMeeting) || 0);
+
+  // The body of a meeting's Meeting Details dialog: the record its WhatsApp message is built from.
+  const renderDetails = (meeting: DbMeeting) => {
+    const record = viewRecord;
+    if (!viewedMeeting) return null;
+    if (!record || record.meeting.id !== meeting.id) {
+      return (
+        <div className="flex items-center justify-center py-16">
+          <Loader2 className="h-6 w-6 animate-spin text-primary" />
+        </div>
+      );
+    }
+    return (
+      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5">
+        {/* Agenda and decisions */}
+        <div className={cn("grid gap-4 rounded-lg border border-border bg-muted/60 p-3", viewedMeeting.decisions && "sm:grid-cols-2")}>
           <div>
-            <h2 className="text-2xl font-bold text-foreground mt-1">
-              Meeting Records
-            </h2>
-            <p className="text-sm text-muted-foreground mt-0.5">
-              Schedule and document meetings
-            </p>
-            <AmountsNote />
+            <p className="text-label-sm text-muted-foreground">Agenda</p>
+            <p className="mt-0.5 whitespace-pre-line text-body-md text-foreground">{viewedMeeting.agenda}</p>
           </div>
+          {viewedMeeting.decisions && (
+            <div className="border-t border-border pt-3 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
+              <p className="text-label-sm text-muted-foreground">Decisions</p>
+              <p className="mt-0.5 whitespace-pre-line text-body-md text-foreground">{viewedMeeting.decisions}</p>
+            </div>
+          )}
+        </div>
+
+        {/* Attendance */}
+        <section className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-3">
+            <SectionTitle className="mb-0">
+              Attendance
+              {record.attendance.length ? <span className="figure">: {record.presentCount} of {record.attendance.length} present</span> : ""}
+            </SectionTitle>
+            {isAdmin && !attendanceEdit && (
+              <Button variant="outline" size="sm" onClick={() => startAttendanceEdit(record)}>
+                <Pencil className="h-3.5 w-3.5" /> {record.attendance.length ? "Edit" : "Record"}
+              </Button>
+            )}
+          </div>
+          {attendanceEdit ? (
+            <>
+              <AttendanceTally
+                statuses={attendanceEdit.map((r) => r.status)}
+                onMarkAll={(s) =>
+                  setAttendanceEdit(
+                    (prev) =>
+                      prev &&
+                      prev.map((r) => ({
+                        ...r,
+                        status: r.leftOn || (s === "absent" && paidSoNotAbsent(r.memberId)) ? r.status : s,
+                      })),
+                  )
+                }
+              />
+              <div className="overflow-hidden rounded-lg border border-border">
+                <Table className="table-fixed">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="px-4">Member</TableHead>
+                      <TableHead className="w-[22rem] px-4">Attendance Mark</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {editPaged.rows.map((r) => (
+                      <TableRow key={r.memberId} className={cn(r.status === "absent" && !r.leftOn && "bg-destructive-soft/20")}>
+                        <TableCell className="truncate px-4 py-1.5 text-label-lg text-foreground" title={r.name}>
+                          {r.name}
+                        </TableCell>
+                        <TableCell className="px-4 py-1.5">
+                          {r.leftOn ? (
+                            <span className="text-xs text-muted-foreground" title="Settled with this mark when they left MSO">
+                              {r.status ? ATTENDANCE_LABEL[r.status] : "Not marked"} · left MSO <span className="figure">{formatDay(r.leftOn, settings)}</span>
+                            </span>
+                          ) : (
+                            <AttendanceToggle
+                              value={r.status}
+                              memberName={r.name}
+                              paid={paidSoNotAbsent(r.memberId)}
+                              onChange={(s) => setAttendanceEdit((prev) => prev && prev.map((x) => (x.memberId === r.memberId ? { ...x, status: s } : x)))}
+                            />
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+                <TablePager paged={editPaged} noun="members" />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="max-w-2xl text-xs text-muted-foreground">
+                  The <span className="figure">{record.meeting.meeting_date.slice(0, 4)}</span> absence charges follow these marks; On leave and Out of
+                  station are never absences.
+                  {attendanceEdit.some((r) => paidSoNotAbsent(r.memberId)) && " Members who paid savings at this meeting can't be marked Absent."}
+                  {attendanceEdit.some((r) => !r.status) && " Members left unmarked stay unrecorded for this meeting."}
+                </p>
+                <div className="flex gap-2">
+                  <Button variant="outline" disabled={isSavingAttendance} onClick={() => setAttendanceEdit(null)}>
+                    Cancel
+                  </Button>
+                  <Button disabled={isSavingAttendance} onClick={() => saveAttendanceEdit(meeting)}>
+                    {isSavingAttendance ? (
+                      <>
+                        <Loader2 className="animate-spin" /> Saving…
+                      </>
+                    ) : (
+                      "Save attendance"
+                    )}
+                  </Button>
+                </div>
+              </div>
+            </>
+          ) : record.attendance.length === 0 ? (
+            <p className="text-body-md text-muted-foreground">Attendance was not recorded for this meeting.</p>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <MarkSlip label="Present" value={record.presentCount} tone="text-success" />
+                <MarkSlip label="Absent" value={record.absent.length} tone="text-destructive" />
+                <MarkSlip label="On leave" value={record.onLeave.length} tone="text-warning" />
+                <MarkSlip label="Out of station" value={record.outOfStation.length} tone="text-primary" />
+              </div>
+              <div>
+                <p className="mb-1.5 text-label-sm text-muted-foreground">
+                  Absent members (<span className="figure">{record.absent.length}</span>)
+                </p>
+                {record.absent.length === 0 ? (
+                  <p className="text-body-md text-muted-foreground">
+                    {record.onLeave.length || record.outOfStation.length ? "None." : "None - all members were present."}
+                  </p>
+                ) : (
+                  <NameList names={record.absent} resetKey={record.meeting.id} noun="absent members" />
+                )}
+              </div>
+              {/* Members on leave or out of station have no list of their
+                  own: they are tagged in the Savings table below. */}
+            </>
+          )}
+        </section>
+
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          {/* Savings */}
+          <section>
+            <SectionTitle>Savings</SectionTitle>
+            {/* Absent members who paid nothing are left out (they are
+                listed above). Members on leave or out of station stay in,
+                tagged, whether or not they sent their savings; an absent
+                member with an amount would be tagged Absent. */}
+            <AmountTable
+              rows={record.savings.filter((r) => {
+                const mark = record.attendance.find((a) => a.memberId === r.memberId);
+                return !(Number(r.amount) === 0 && mark?.present === false && !mark.onLeave && !mark.outOfStation);
+              })}
+              marks={awayMarks(record.attendance)}
+              totalLabel="Total savings"
+              empty="No savings were collected."
+            />
+          </section>
+
+          {/* Loans collected */}
+          <section>
+            <SectionTitle>Loans collected</SectionTitle>
+            <AmountTable rows={record.collected} totalLabel="Total collected" empty="No loan repayments were received." />
+          </section>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 rounded-lg border border-border bg-muted/60 px-4 py-3">
+          <span className="text-label-lg text-foreground">Total collected (savings + loans)</span>
+          <span className="figure font-headline text-headline-md text-success">{formatAmount(record.totals.totalCollected)}</span>
+        </div>
+
+        {(record.newLoans.length > 0 || record.reserve.length > 0 || record.bankProfits.length > 0) && (
+          <div className="grid items-start gap-6 lg:grid-cols-2">
+            {record.newLoans.length > 0 && (
+              <section>
+                <SectionTitle>New loans issued</SectionTitle>
+                <AmountTable rows={record.newLoans} totalLabel="Total loans issued" empty="" />
+              </section>
+            )}
+
+            {record.reserve.length > 0 && (
+              <section>
+                <SectionTitle>Reserve fund</SectionTitle>
+                <div className="overflow-hidden rounded-lg border border-border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="px-4">Entry</TableHead>
+                        <TableHead className="num w-36 px-4">Amount</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {reservePaged.rows.map((t, i) => (
+                        <TableRow key={reservePaged.offset + i}>
+                          <TableCell className="px-4 text-body-md">{reserveLabel(t)}</TableCell>
+                          <TableCell className={cn("num figure px-4 font-semibold", t.transaction_type === "expense" ? "text-destructive" : "text-success")}>
+                            {t.transaction_type === "expense" ? "-" : "+"} {formatAmount(t.amount)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  <TablePager paged={reservePaged} noun="reserve entries" />
+                </div>
+              </section>
+            )}
+
+            {record.bankProfits.length > 0 && (
+              <section>
+                <SectionTitle>Bank profit</SectionTitle>
+                <div className="overflow-hidden rounded-lg border border-border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="px-4">Entry</TableHead>
+                        <TableHead className="num w-36 px-4">Amount</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {bankProfitsPaged.rows.map((b, i) => (
+                        <TableRow key={bankProfitsPaged.offset + i}>
+                          <TableCell className="px-4 text-body-md">
+                            Bank profit for <span className="figure">{b.profit_year}</span>, credited{" "}
+                            <span className="figure">{formatDay(b.credited_on, settings)}</span>
+                          </TableCell>
+                          <TableCell className="num figure px-4 font-semibold text-success">+ {formatAmount(b.amount)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  <TablePager paged={bankProfitsPaged} noun="bank profits" />
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+
+        {record.next && (
+          <section>
+            <SectionTitle>Next meeting</SectionTitle>
+            <div className="flex items-center gap-3 rounded-lg border border-border bg-field px-4 py-3">
+              <CalendarDays className="h-4 w-4 shrink-0 text-primary" />
+              <span className="figure text-body-md text-foreground">
+                {[formatDay(record.next.meeting_date, settings), formatTime(record.next.meeting_time, settings), record.next.venue].filter(Boolean).join(" · ")}
+              </span>
+            </div>
+          </section>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Page head */}
+      <div className="ledger-head flex flex-wrap items-end justify-between gap-4 pb-3">
+        <div>
+          <h1 className="font-headline text-headline-lg text-foreground">Meeting Records</h1>
+          <p className="text-body-md text-muted-foreground">
+            Schedule and document meetings: attendance and savings contributions · <AmountsNote />
+          </p>
         </div>
         {isAdmin && (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <ViewReportButton
               request={{ kind: "meetings-register", period: thisYearToDate() }}
-              label="Meetings & Attendance Register"
+              label="Register (PDF)"
+              title="Meetings & Attendance Register (PDF)"
               size="default"
             />
-            <Button
-              variant="outline"
-              className="gap-2"
-              onClick={shareLatestMeeting}
-              disabled={isSharing}
-            >
-              {isSharing ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Share2 className="w-4 h-4" />
-              )}{" "}
+            <Button variant="outline" className="text-success" onClick={shareLatestMeeting} disabled={isSharing}>
+              {isSharing ? <Loader2 className="animate-spin" /> : <MessageCircle />}
               Share Latest Meeting
             </Button>
-            {/* Schedule Dialog */}
+
+            {/* Schedule Upcoming Meeting */}
             <Dialog open={isScheduleOpen} onOpenChange={setIsScheduleOpen}>
               <DialogTrigger asChild>
-                <Button variant="outline" className="gap-2">
-                  <Clock className="w-4 h-4" /> Schedule Meeting
+                <Button variant="outline">
+                  <Clock /> Schedule Meeting
                 </Button>
               </DialogTrigger>
-              <DialogContent className="sm:max-w-[440px] flex flex-col max-h-[90vh] p-0 gap-0 overflow-hidden">
-                {/* Header */}
-                <div className="flex items-center gap-4 px-6 py-5 border-b bg-muted/30 flex-shrink-0">
-                  <div className="w-10 h-10 rounded-sm border-2 border-primary/40 bg-primary/10 flex items-center justify-center flex-shrink-0">
-                    <Clock className="w-5 h-5 text-primary" />
-                  </div>
-                  <div>
-                    <DialogTitle className="text-base font-bold text-foreground">
-                      Schedule Upcoming Meeting
-                    </DialogTitle>
-                    <p className="text-xs text-muted-foreground">
-                      Set date, time and venue
-                    </p>
-                  </div>
+              <DialogContent className="flex max-h-[92vh] max-w-[480px] flex-col gap-0 overflow-hidden p-0">
+                <div className="shrink-0 border-b border-border px-5 py-3.5 pr-14">
+                  <DialogTitle>Schedule Upcoming Meeting</DialogTitle>
+                  <DialogDescription>Set the date, time and venue of the next meeting.</DialogDescription>
                 </div>
                 <Form {...scheduleForm}>
-                  <form
-                    onSubmit={scheduleForm.handleSubmit(onScheduleSubmit)}
-                    className="flex flex-col min-h-0 flex-1"
-                  >
-                    <div className="overflow-y-auto flex-1 px-6 py-5 space-y-4">
+                  <form onSubmit={scheduleForm.handleSubmit(onScheduleSubmit)} className="flex min-h-0 flex-1 flex-col">
+                    <div className="grid min-h-0 flex-1 grid-cols-12 content-start gap-3 overflow-y-auto p-5">
                       <FormField
                         control={scheduleForm.control}
                         name="date"
                         render={({ field }) => (
-                          <FormItem>
-                            <FormLabel className="text-xs font-medium">
-                              Meeting Date
-                            </FormLabel>
+                          <FormItem className="col-span-7 space-y-1">
+                            <FormLabel className={FIELD_LABEL}>Meeting Date</FormLabel>
                             <FormControl>
                               <DatePicker
                                 date={field.value}
@@ -352,12 +634,10 @@ export default function Meetings() {
                         control={scheduleForm.control}
                         name="time"
                         render={({ field }) => (
-                          <FormItem>
-                            <FormLabel className="text-xs font-medium">
-                              Meeting Time
-                            </FormLabel>
+                          <FormItem className="col-span-5 space-y-1">
+                            <FormLabel className={FIELD_LABEL}>Meeting Time</FormLabel>
                             <FormControl>
-                              <Input type="time" {...field} className="h-9" />
+                              <Input type="time" {...field} className="figure" />
                             </FormControl>
                             <FormMessage className="text-xs" />
                           </FormItem>
@@ -367,49 +647,39 @@ export default function Meetings() {
                         control={scheduleForm.control}
                         name="venue"
                         render={({ field }) => (
-                          <FormItem>
-                            <FormLabel className="text-xs font-medium">
-                              Venue
-                            </FormLabel>
+                          <FormItem className="col-span-12 space-y-1">
+                            <FormLabel className={FIELD_LABEL}>Venue</FormLabel>
                             <FormControl>
-                              <Textarea
-                                {...field}
-                                placeholder="Meeting venue…"
-                                className="resize-none"
-                                rows={3}
-                              />
+                              <Textarea {...field} placeholder="Meeting venue…" className="resize-none" rows={3} />
                             </FormControl>
                             <FormMessage className="text-xs" />
                           </FormItem>
                         )}
                       />
                     </div>
-                    <div className="flex-shrink-0 flex justify-end gap-3 px-6 py-4 border-t bg-muted/20">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setIsScheduleOpen(false)}
-                      >
-                        Cancel
-                      </Button>
-                      <Button type="submit" size="sm" disabled={isSubmitting}>
-                        {isSubmitting ? (
-                          <>
-                            <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-                            Scheduling…
-                          </>
-                        ) : (
-                          "Schedule Meeting"
-                        )}
-                      </Button>
+                    <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-muted/50 px-5 py-3">
+                      <span className="text-xs text-muted-foreground">Today or a later date</span>
+                      <div className="flex gap-2">
+                        <Button type="button" variant="outline" onClick={() => setIsScheduleOpen(false)}>
+                          Cancel
+                        </Button>
+                        <Button type="submit" disabled={isSubmitting}>
+                          {isSubmitting ? (
+                            <>
+                              <Loader2 className="animate-spin" /> Scheduling…
+                            </>
+                          ) : (
+                            "Schedule Meeting"
+                          )}
+                        </Button>
+                      </div>
                     </div>
                   </form>
                 </Form>
               </DialogContent>
             </Dialog>
 
-            {/* Add Meeting Dialog */}
+            {/* Add New Meeting */}
             <Dialog
               open={isAddOpen}
               onOpenChange={(o) => {
@@ -418,45 +688,26 @@ export default function Meetings() {
               }}
             >
               <DialogTrigger asChild>
-                <Button className="gap-2">
-                  <Plus className="w-4 h-4" /> Add New Meeting
+                <Button>
+                  <Plus /> Add New Meeting
                 </Button>
               </DialogTrigger>
-              <DialogContent className="max-w-3xl flex flex-col max-h-[90vh] p-0 gap-0 overflow-hidden">
-                {/* Header */}
-                <div className="flex items-center gap-4 px-6 py-5 border-b bg-muted/30 flex-shrink-0">
-                  <div className="w-10 h-10 rounded-sm border-2 border-primary/40 bg-primary/10 flex items-center justify-center flex-shrink-0">
-                    <Plus className="w-5 h-5 text-primary" />
-                  </div>
-                  <div>
-                    <DialogTitle className="text-base font-bold text-foreground">
-                      Add New Meeting
-                    </DialogTitle>
-                    <p className="text-xs text-muted-foreground">
-                      Record meeting details and member contributions
-                    </p>
-                    <AmountsNote />
-                  </div>
+              <DialogContent className="flex max-h-[92vh] w-[calc(100vw-3rem)] max-w-5xl flex-col gap-0 overflow-hidden p-0">
+                <div className="shrink-0 border-b border-border px-5 py-3.5 pr-14">
+                  <DialogTitle>Add New Meeting</DialogTitle>
+                  <DialogDescription>Record the meeting, each member's attendance mark and savings contribution, and any bank profit.</DialogDescription>
                 </div>
                 <Form {...form}>
-                  <form
-                    onSubmit={form.handleSubmit(onSubmit)}
-                    className="flex flex-col min-h-0 flex-1"
-                  >
-                    <div className="overflow-y-auto flex-1 px-6 py-5 space-y-5">
-                      {/* Meeting Info */}
-                      <div className="space-y-3">
-                        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                          Meeting Information
-                        </p>
+                  <form onSubmit={form.handleSubmit(onSubmit)} className="flex min-h-0 flex-1 flex-col">
+                    <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-5">
+                      {/* Meeting information */}
+                      <div className="grid grid-cols-12 items-start gap-3">
                         <FormField
                           control={form.control}
                           name="date"
                           render={({ field }) => (
-                            <FormItem>
-                              <FormLabel className="text-xs font-medium">
-                                Meeting Date
-                              </FormLabel>
+                            <FormItem className="col-span-12 space-y-1 sm:col-span-3">
+                              <FormLabel className={FIELD_LABEL}>Meeting Date</FormLabel>
                               <FormControl>
                                 <DatePicker
                                   date={field.value}
@@ -473,19 +724,13 @@ export default function Meetings() {
                           control={form.control}
                           name="venue"
                           render={({ field }) => (
-                            <FormItem>
-                              <FormLabel className="text-xs font-medium">
-                                Venue
-                              </FormLabel>
+                            <FormItem className="col-span-12 space-y-1 sm:col-span-4">
+                              <FormLabel className={FIELD_LABEL}>Venue</FormLabel>
                               <FormControl>
-                                <Input
-                                  {...field}
-                                  placeholder="Where the meeting was held"
-                                  className="h-9 text-sm"
-                                />
+                                <Input {...field} placeholder="Where the meeting was held" />
                               </FormControl>
                               {venueFrom && field.value && !form.formState.dirtyFields.venue && (
-                                <p className="text-xs text-muted-foreground">{venueFrom}</p>
+                                <p className="text-body-sm text-muted-foreground">{venueFrom}</p>
                               )}
                               <FormMessage className="text-xs" />
                             </FormItem>
@@ -495,16 +740,14 @@ export default function Meetings() {
                           control={form.control}
                           name="agenda"
                           render={({ field }) => (
-                            <FormItem>
-                              <FormLabel className="text-xs font-medium">
-                                Agenda
-                              </FormLabel>
+                            <FormItem className="col-span-12 space-y-1 sm:col-span-5">
+                              <FormLabel className={FIELD_LABEL}>Agenda</FormLabel>
                               <FormControl>
                                 <Textarea
                                   {...field}
                                   placeholder="Meeting agenda…"
-                                  className="resize-none"
-                                  rows={2}
+                                  className="max-h-40 min-h-8 resize-y [field-sizing:content]"
+                                  rows={1}
                                 />
                               </FormControl>
                               <FormMessage className="text-xs" />
@@ -515,16 +758,14 @@ export default function Meetings() {
                           control={form.control}
                           name="decisions"
                           render={({ field }) => (
-                            <FormItem>
-                              <FormLabel className="text-xs font-medium">
-                                Decisions Made
-                              </FormLabel>
+                            <FormItem className="col-span-12 space-y-1">
+                              <FormLabel className={FIELD_LABEL}>Decisions Made</FormLabel>
                               <FormControl>
                                 <Textarea
                                   {...field}
                                   placeholder="Decisions made during the meeting…"
-                                  className="resize-none"
-                                  rows={2}
+                                  className="max-h-40 min-h-8 resize-y [field-sizing:content]"
+                                  rows={1}
                                 />
                               </FormControl>
                               <FormMessage className="text-xs" />
@@ -532,34 +773,31 @@ export default function Meetings() {
                           )}
                         />
                       </div>
+
                       {/* Bank profit reported at this meeting (optional) */}
-                      <div className="space-y-3">
-                        <div>
-                          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                            Bank Profit
-                          </p>
-                          <p className="text-xs text-muted-foreground mt-0.5">
-                            Only if the bank has credited its profit on the
-                            account since the last meeting. Leave blank
-                            otherwise.
+                      <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/60 p-3">
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+                          <p className="text-label-lg text-foreground">Bank Profit (optional)</p>
+                          <p className="text-body-sm text-muted-foreground">
+                            Only if the bank has credited its profit on the account since the last meeting. Leave blank otherwise.
                           </p>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                          <div className="space-y-1.5">
-                            <p className="text-xs font-medium">Amount</p>
+                        <div className="grid grid-cols-12 gap-3">
+                          <div className="col-span-12 flex flex-col gap-1 sm:col-span-4">
+                            <Label htmlFor="bankProfitAmount" className={cn(FIELD_LABEL, "text-muted-foreground")}>
+                              Amount
+                            </Label>
                             <Input
                               inputMode="decimal"
                               placeholder="0"
                               value={bankAmount}
                               onChange={(e) => setBankAmount(e.target.value)}
-                              className="h-9 text-sm"
+                              className="figure bg-card text-right"
                               id="bankProfitAmount"
                             />
                           </div>
-                          <div className="space-y-1.5">
-                            <p className="text-xs font-medium">
-                              Credited by the bank on
-                            </p>
+                          <div className="col-span-12 flex flex-col gap-1 sm:col-span-4">
+                            <p className={cn(FIELD_LABEL, "text-muted-foreground")}>Credited by the bank on</p>
                             <DatePicker
                               date={bankCreditedOn ?? form.watch("date")}
                               onDateChange={(d) => {
@@ -568,32 +806,27 @@ export default function Meetings() {
                               }}
                               placeholder="The meeting date"
                               disabledThrough={books.cutoverDate}
+                              className="bg-card hover:bg-card"
                             />
                           </div>
-                          <div className="space-y-1.5">
-                            <p className="text-xs font-medium">
-                              Profit for the year
-                            </p>
+                          <div className="col-span-12 flex flex-col gap-1 sm:col-span-4">
+                            <p className={cn(FIELD_LABEL, "text-muted-foreground")}>Profit for the year</p>
                             {(() => {
-                              const credited =
-                                bankCreditedOn ?? form.watch("date");
-                              const y = credited
-                                ? credited.getFullYear()
-                                : new Date().getFullYear();
+                              const credited = bankCreditedOn ?? form.watch("date");
+                              const y = credited ? credited.getFullYear() : new Date().getFullYear();
+                              // Open: not yet shared out at an AGM (a closed year's profit is refused).
+                              const yearLabel = (n: number) => `${n} (${settledYear !== null && n <= settledYear ? "closed" : "open"})`;
                               return (
-                                <Select
-                                  value={String(bankYear ?? y)}
-                                  onValueChange={(v) => setBankYear(Number(v))}
-                                >
-                                  <SelectTrigger className="h-9 text-sm">
+                                <Select value={String(bankYear ?? y)} onValueChange={(v) => setBankYear(Number(v))}>
+                                  <SelectTrigger className="figure bg-card">
                                     <SelectValue />
                                   </SelectTrigger>
                                   <SelectContent>
-                                    <SelectItem value={String(y)}>
-                                      {y}
+                                    <SelectItem value={String(y)} className="figure">
+                                      {yearLabel(y)}
                                     </SelectItem>
-                                    <SelectItem value={String(y - 1)}>
-                                      {y - 1}
+                                    <SelectItem value={String(y - 1)} className="figure">
+                                      {yearLabel(y - 1)}
                                     </SelectItem>
                                   </SelectContent>
                                 </Select>
@@ -602,114 +835,84 @@ export default function Meetings() {
                           </div>
                         </div>
                       </div>
-                      {/* Attendance */}
-                      <div className="space-y-3">
-                        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                          Member Attendance & Contributions
-                        </p>
-                        {/* {memberContributions.length > 0 && (
-                          <AttendanceTally
-                            statuses={memberContributions.map(
-                              (mc) => mc.status,
-                            )}
-                            onMarkAll={(s) =>
-                              setMemberContributions((prev) =>
-                                prev.map((mc) => ({ ...mc, status: s, amount: s === "absent" ? 0 : mc.amount })),
-                              )
-                            }
-                          />
-                        )} */}
-                        {/* <p className="text-xs text-muted-foreground">
-                          On leave: asked the committee beforehand. Out: out of
-                          station. Either way their contribution is accepted if
-                          they sent it (otherwise 0), and there is no absence
-                          charge. No contribution is accepted from a member
-                          marked No (absent).
-                        </p> */}
-                        <div className="overflow-hidden rounded-sm border border-border">
+
+                      {/* Attendance and contributions */}
+                      <section className="flex flex-col gap-2">
+                        {/* The counts and Mark all buttons are left out here (hidden on 2026-12-07); they stay in
+                            Meeting Details when attendance is edited. */}
+                        <h3 className="font-headline text-title-md text-foreground">
+                          Attendance &amp; Contributions (<span className="figure">{memberContributions.length}</span> members)
+                        </h3>
+                        <div className="overflow-hidden rounded-lg border border-border">
                           <Table className="table-fixed">
                             <TableHeader>
                               <TableRow>
-                                <TableHead className="px-2.5">Member</TableHead>
-                                <TableHead className="w-[16.5rem] px-2.5">Present</TableHead>
-                                <TableHead className="num w-40 px-2.5">Amount</TableHead>
+                                <TableHead className="px-4">Member</TableHead>
+                                <TableHead className="w-[22rem] px-4">Attendance Mark</TableHead>
+                                <TableHead className="num w-44 px-4">Contribution</TableHead>
                               </TableRow>
                             </TableHeader>
                             <TableBody>
-                              {addPaged.rows.map((mc) => (
-                                <TableRow key={mc.memberId}>
-                                  <TableCell className="px-2.5 py-1.5">
-                                    <div className="flex min-w-0 items-center gap-2">
-                                      <Avatar className="h-7 w-7 rounded-sm">
-                                        <AvatarFallback className="rounded-sm border border-primary/20 bg-ledger-wash text-[10.5px] font-semibold text-primary">
-                                          {mc.memberName
-                                            .split(" ")
-                                            .map((n) => n[0])
-                                            .join("")}
-                                        </AvatarFallback>
-                                      </Avatar>
-                                      <span className="truncate text-sm font-medium">
-                                        {mc.memberName}
-                                      </span>
-                                    </div>
-                                  </TableCell>
-                                  <TableCell className="px-2.5 py-1.5">
-                                    <AttendanceToggle
-                                      value={mc.status}
-                                      memberName={mc.memberName}
-                                      onChange={(s) =>
-                                        updateContribution(mc.memberId, "status", s)
-                                      }
-                                    />
-                                  </TableCell>
-                                  <TableCell className="num px-2.5 py-1.5">
-                                    <Input
-                                      type="number"
-                                      placeholder={mc.status === "absent" ? "Not accepted" : "0"}
-                                      disabled={mc.status === "absent"}
-                                      title={mc.status === "absent" ? "Absent without asking the committee: no contribution is accepted." : undefined}
-                                      value={mc.amount || ""}
-                                      className="figure h-8 bg-card text-right text-sm"
-                                      onChange={(e) =>
-                                        updateContribution(
-                                          mc.memberId,
-                                          "amount",
-                                          Number(e.target.value) || 0,
-                                        )
-                                      }
-                                    />
-                                  </TableCell>
-                                </TableRow>
-                              ))}
+                              {addPaged.rows.map((mc) => {
+                                const absent = mc.status === "absent";
+                                return (
+                                  <TableRow key={mc.memberId} className={cn(absent && "bg-destructive-soft/20")}>
+                                    <TableCell className="px-4 py-1.5">
+                                      <span className="text-label-lg text-foreground">{mc.memberName}</span>
+                                      {absent && absenceCharge > 0 && (
+                                        <span className="figure ml-2 whitespace-nowrap text-body-sm text-destructive">
+                                          {settings.currency} {absenceCharge.toLocaleString()} absence charge
+                                        </span>
+                                      )}
+                                    </TableCell>
+                                    <TableCell className="px-4 py-1.5">
+                                      <AttendanceToggle value={mc.status} memberName={mc.memberName} onChange={(s) => updateContribution(mc.memberId, "status", s)} />
+                                    </TableCell>
+                                    <TableCell className="num px-4 py-1.5">
+                                      <Input
+                                        type="number"
+                                        placeholder={absent ? "Not accepted" : "0"}
+                                        disabled={absent}
+                                        title={absent ? "Absent without asking the committee: no contribution is accepted." : undefined}
+                                        aria-label={`Contribution of ${mc.memberName}`}
+                                        value={mc.amount || ""}
+                                        className={cn("figure ml-auto h-7 w-32 text-right", mc.amount > 0 && "font-semibold")}
+                                        onChange={(e) => updateContribution(mc.memberId, "amount", Number(e.target.value) || 0)}
+                                      />
+                                    </TableCell>
+                                  </TableRow>
+                                );
+                              })}
                             </TableBody>
+                            <TableFooter>
+                              <TableRow>
+                                <TableCell colSpan={2} className="px-4 text-label-lg">
+                                  Total Savings Collected This Meeting
+                                </TableCell>
+                                <TableCell className="num figure px-4 text-label-lg text-success">{formatAmount(addTotal)}</TableCell>
+                              </TableRow>
+                            </TableFooter>
                           </Table>
+                          <TablePager paged={addPaged} noun="members" />
                         </div>
-                        <TablePager
-                          paged={addPaged}
-                          noun="members"
-                          className="px-0 border-t-0"
-                        />
-                      </div>
+                      </section>
                     </div>
-                    <div className="flex-shrink-0 flex justify-end gap-3 px-6 py-4 border-t bg-muted/20">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setIsAddOpen(false)}
-                      >
-                        Cancel
-                      </Button>
-                      <Button type="submit" size="sm" disabled={isSubmitting}>
-                        {isSubmitting ? (
-                          <>
-                            <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-                            Saving…
-                          </>
-                        ) : (
-                          "Save Meeting"
-                        )}
-                      </Button>
+                    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/50 px-5 py-3">
+                      <span className="text-xs text-muted-foreground">Amounts in {settings.currency} · Absent members cannot contribute on meeting day</span>
+                      <div className="flex gap-2">
+                        <Button type="button" variant="outline" onClick={() => setIsAddOpen(false)}>
+                          Cancel
+                        </Button>
+                        <Button type="submit" disabled={isSubmitting}>
+                          {isSubmitting ? (
+                            <>
+                              <Loader2 className="animate-spin" /> Saving…
+                            </>
+                          ) : (
+                            "Save Meeting Record"
+                          )}
+                        </Button>
+                      </div>
                     </div>
                   </form>
                 </Form>
@@ -720,563 +923,200 @@ export default function Meetings() {
       </div>
 
       {/* Upcoming Meetings */}
-      {upcomingMeetings.length > 0 && (
-        <Card className="shadow-sm rounded-sm ledger-sheet">
-          <CardHeader className="pb-3 border-b border-border">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <div className="w-7 h-7 rounded-sm border-2 border-primary/40 bg-primary/10 flex items-center justify-center">
-                <Clock className="w-4 h-4 text-primary" />
-              </div>
-              Upcoming Meetings
-              <span className="figure ml-auto text-xs text-muted-foreground bg-muted px-2.5 py-1 rounded-sm font-normal">
-                {upcomingMeetings.length} scheduled
-              </span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="divide-y divide-border/60">
-              {upcomingPaged.rows.map((meeting) => (
-                <div
-                  key={meeting.id}
-                  className="flex items-center justify-between px-5 py-2 hover:bg-muted/30 transition-colors"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-sm border-2 border-primary/30 bg-primary/5 flex items-center justify-center flex-shrink-0">
-                      <Calendar className="w-4 h-4 text-primary" />
-                    </div>
-                    <div>
-                      <p className="figure text-sm font-bold text-primary">
-                        {format(
-                          new Date(meeting.meeting_date),
-                          settings.dateFormat,
-                        )}
-                        {meeting.meeting_time && (
-                          <span className="text-muted-foreground font-normal">
-                            {" "}
-                            at {formatTime(meeting.meeting_time, settings)}
-                          </span>
-                        )}
-                      </p>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        {meeting.venue}
-                      </p>
-                    </div>
-                  </div>
-                  {isAdmin && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 rounded-sm text-destructive hover:text-destructive"
-                      onClick={() => setUpcomingToDelete(meeting)}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
-                  )}
-                </div>
-              ))}
-            </div>
-            <TablePager paged={upcomingPaged} noun="scheduled meetings" />
-          </CardContent>
-        </Card>
-      )}
-
-      {/* All Meetings */}
-      <Card className="shadow-sm rounded-sm">
-        <CardHeader className="pb-3 border-b border-border">
-          <CardTitle className="flex items-center justify-between text-base">
-            <div className="flex items-center gap-2">
-              All Meetings
-            </div>
-            {meetings.length > 0 && (
-              <span className="figure text-xs text-muted-foreground bg-muted px-2.5 py-1 rounded-sm font-normal">
-                {meetings.length} record{meetings.length === 1 ? "" : "s"}
-              </span>
+      <Card className="ledger-sheet overflow-hidden">
+        <div className="flex items-baseline justify-between gap-3 px-4 pt-3">
+          <h2 className="font-headline text-headline-md text-foreground">Upcoming Meetings</h2>
+          {upcomingMeetings.length > 0 && <span className="figure text-xs text-muted-foreground">{upcomingMeetings.length} scheduled</span>}
+        </div>
+        {upcomingMeetings.length === 0 ? (
+          <p className="px-4 pb-4 pt-1.5 text-body-md text-muted-foreground">
+            No meeting is scheduled.
+            {isAdmin && (
+              <>
+                {" "}
+                <Button variant="link" className="text-body-md font-semibold" onClick={() => setIsScheduleOpen(true)}>
+                  Schedule Meeting
+                </Button>
+              </>
             )}
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="p-0">
-          {meetings.length === 0 ? (
-            <div className="text-center py-12">
-              <div className="w-12 h-12 rounded-sm border-2 border-border bg-muted flex items-center justify-center mx-auto mb-3">
-                <CalendarDays className="w-6 h-6 text-muted-foreground" />
-              </div>
-              <p className="text-sm text-muted-foreground">
-                No meetings recorded yet
-              </p>
-            </div>
-          ) : (
-            <YearGroups
-              rows={meetings}
-              yearOf={(m) => yearOfDay(m.meeting_date)}
-              settledYear={settledYear}
-              noun="meetings"
-              summary={(rows) => {
-                const ids = new Set(rows.map((m) => m.id));
-                const collected = contributions.reduce((s, c) => (c.meeting_id && ids.has(c.meeting_id) ? s + c.amount : s), 0);
-                return `${rows.length} meeting${rows.length === 1 ? "" : "s"} · ${collected.toLocaleString()} collected`;
-              }}
-              renderRows={(rows) => (
-            <div className="divide-y divide-border/60 border-t border-border/60">
-              {rows.map((meeting) => (
-                <div
-                  key={meeting.id}
-                  className="flex items-center justify-between px-5 py-2 hover:bg-muted/30 transition-colors"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-sm border-2 border-primary/30 bg-primary/5 flex items-center justify-center flex-shrink-0">
-                      <Calendar className="w-4 h-4 text-primary" />
-                    </div>
-                    <div>
-                      <p className="figure text-sm font-semibold text-foreground">
-                        {format(
-                          new Date(meeting.meeting_date),
-                          settings.dateFormat,
+          </p>
+        ) : (
+          <>
+            <div className="grid gap-3 p-4 pt-3 md:grid-cols-2">
+              {upcomingPaged.rows.map((meeting, i) => {
+                const when = [formatDay(meeting.meeting_date, settings), formatTime(meeting.meeting_time, settings)].filter(Boolean).join(" · ");
+                return (
+                  <div key={meeting.id} className="flex items-center justify-between gap-3 rounded-sm border border-border bg-field p-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="figure text-label-lg text-foreground">{when}</span>
+                        {/* The next one (the list is soonest first). */}
+                        {upcomingPaged.offset + i === 0 && (
+                          <Badge variant="warning" className="figure">
+                            {inDays(daysUntil(meeting.meeting_date))}
+                          </Badge>
                         )}
-                      </p>
-                      <p className="text-xs text-muted-foreground truncate max-w-xs">
-                        {meeting.agenda}
-                      </p>
+                      </div>
+                      {meeting.venue && (
+                        <p className="mt-0.5 truncate text-body-sm text-muted-foreground" title={meeting.venue}>
+                          {meeting.venue}
+                        </p>
+                      )}
                     </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Dialog
-                      open={viewMeetingId === meeting.id}
-                      onOpenChange={(o) => {
-                        if (o) handleViewMeeting(meeting);
-                        else {
-                          setViewMeetingId(null);
-                          setAttendanceEdit(null);
-                        }
-                      }}
-                    >
-                      <DialogTrigger asChild>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="gap-1.5 h-8"
-                        >
-                          <Eye className="w-3.5 h-3.5" /> View
-                        </Button>
-                      </DialogTrigger>
-                      <DialogContent className="max-w-2xl flex flex-col max-h-[90vh] p-0 gap-0 overflow-hidden">
-                        {/* Header */}
-                        <div className="flex items-center gap-4 px-6 py-5 border-b bg-muted/30 flex-shrink-0">
-                          <div className="w-10 h-10 rounded-sm border-2 border-primary/40 bg-primary/10 flex items-center justify-center flex-shrink-0">
-                            <Eye className="w-5 h-5 text-primary" />
-                          </div>
-                          <div>
-                            <DialogTitle className="text-base font-bold text-foreground">
-                              Meeting Details
-                            </DialogTitle>
-                            <p className="figure text-xs text-muted-foreground">
-                              {formatDay(meeting.meeting_date, settings)}
-                              {viewRecord?.meeting.id === meeting.id &&
-                                viewRecord.venue && (
-                                  <span className="inline-flex items-center gap-1 ml-2 font-sans">
-                                    <MapPin className="w-3 h-3" />
-                                    {viewRecord.venue}
-                                  </span>
-                                )}
-                            </p>
-                            <AmountsNote />
-                          </div>
-                        </div>
-                        {viewedMeeting &&
-                          viewRecord?.meeting.id !== meeting.id && (
-                            <div className="flex items-center justify-center py-16">
-                              <Loader2 className="w-6 h-6 animate-spin text-primary" />
-                            </div>
-                          )}
-                        {viewedMeeting &&
-                          viewRecord?.meeting.id === meeting.id && (
-                            <div className="overflow-y-auto flex-1 px-6 py-5 space-y-5">
-                              <div className="p-4 rounded-sm bg-muted/40 border border-border/60 space-y-3">
-                                <div>
-                                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">
-                                    Agenda
-                                  </p>
-                                  <p className="text-sm text-foreground">
-                                    {viewedMeeting.agenda}
-                                  </p>
-                                </div>
-                                {viewedMeeting.decisions && (
-                                  <div className="pt-3 border-t border-border/60">
-                                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">
-                                      Decisions
-                                    </p>
-                                    <p className="text-sm text-foreground">
-                                      {viewedMeeting.decisions}
-                                    </p>
-                                  </div>
-                                )}
-                              </div>
-                              {/* Attendance */}
-                              <div>
-                                <div className="flex items-start justify-between gap-3">
-                                  <SectionLabel>
-                                    Attendance
-                                    {viewRecord.attendance.length
-                                      ? `: ${viewRecord.presentCount} of ${viewRecord.attendance.length} present`
-                                      : ""}
-                                  </SectionLabel>
-                                  {isAdmin && !attendanceEdit && (
-                                    <Button
-                                      variant="outline"
-                                      size="sm"
-                                      className="-mt-1.5 h-7 gap-1.5 px-2.5 text-xs"
-                                      onClick={() =>
-                                        startAttendanceEdit(viewRecord)
-                                      }
-                                    >
-                                      <Pencil className="w-3 h-3" />{" "}
-                                      {viewRecord.attendance.length
-                                        ? "Edit"
-                                        : "Record"}
-                                    </Button>
-                                  )}
-                                </div>
-                                {attendanceEdit ? (
-                                  <div className="space-y-3">
-                                    <AttendanceTally
-                                      statuses={attendanceEdit.map(
-                                        (r) => r.status,
-                                      )}
-                                      onMarkAll={(s) =>
-                                        setAttendanceEdit(
-                                          (prev) =>
-                                            prev &&
-                                            prev.map((r) => ({
-                                              ...r,
-                                              status:
-                                                r.leftOn || (s === "absent" && paidSoNotAbsent(r.memberId))
-                                                  ? r.status
-                                                  : s,
-                                            })),
-                                        )
-                                      }
-                                    />
-                                    <div className="rounded-sm border border-border divide-y divide-ledger-rule">
-                                      {editPaged.rows.map((r) => (
-                                        <div
-                                          key={r.memberId}
-                                          className="flex items-center justify-between gap-3 px-4 py-1.5 even:bg-ledger-zebra"
-                                        >
-                                          <span className="text-sm font-medium truncate">
-                                            {r.name}
-                                          </span>
-                                          {r.leftOn ? (
-                                            <span className="text-xs text-muted-foreground" title="Settled with this mark when they left MSO">
-                                              {r.status ? ATTENDANCE_LABEL[r.status] : "Not marked"} · left MSO {formatDay(r.leftOn, settings)}
-                                            </span>
-                                          ) : (
-                                          <AttendanceToggle
-                                            value={r.status}
-                                            memberName={r.name}
-                                            paid={paidSoNotAbsent(r.memberId)}
-                                            onChange={(s) =>
-                                              setAttendanceEdit(
-                                                (prev) =>
-                                                  prev &&
-                                                  prev.map((x) =>
-                                                    x.memberId === r.memberId
-                                                      ? { ...x, status: s }
-                                                      : x,
-                                                  ),
-                                              )
-                                            }
-                                          />
-                                          )}
-                                        </div>
-                                      ))}
-                                      <TablePager
-                                        paged={editPaged}
-                                        noun="members"
-                                      />
-                                    </div>
-                                    <p className="text-xs text-muted-foreground">
-                                      The{" "}
-                                      {viewRecord.meeting.meeting_date.slice(
-                                        0,
-                                        4,
-                                      )}{" "}
-                                      absence charges follow these marks; On
-                                      leave and Out are never absences.
-                                      {attendanceEdit.some((r) => paidSoNotAbsent(r.memberId)) &&
-                                        " Members who paid savings at this meeting can't be marked No."}
-                                      {attendanceEdit.some((r) => !r.status) &&
-                                        " Members left unmarked stay unrecorded for this meeting."}
-                                    </p>
-                                    <div className="flex justify-end gap-2">
-                                      <Button
-                                        variant="outline"
-                                        size="sm"
-                                        disabled={isSavingAttendance}
-                                        onClick={() => setAttendanceEdit(null)}
-                                      >
-                                        Cancel
-                                      </Button>
-                                      <Button
-                                        size="sm"
-                                        disabled={isSavingAttendance}
-                                        onClick={() =>
-                                          saveAttendanceEdit(meeting)
-                                        }
-                                      >
-                                        {isSavingAttendance ? (
-                                          <>
-                                            <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-                                            Saving…
-                                          </>
-                                        ) : (
-                                          "Save attendance"
-                                        )}
-                                      </Button>
-                                    </div>
-                                  </div>
-                                ) : viewRecord.attendance.length === 0 ? (
-                                  <p className="text-sm text-muted-foreground">
-                                    Attendance was not recorded for this
-                                    meeting.
-                                  </p>
-                                ) : (
-                                  <div className="space-y-3">
-                                    <div className="grid grid-cols-4 gap-6">
-                                      <div className="p-1 rounded-sm border border-border text-center">
-                                        <p className="text-[10.5px] font-medium text-muted-foreground">
-                                          Present
-                                        </p>
-                                        <p className="figure text-lg font-semibold text-foreground">
-                                          {viewRecord.presentCount}
-                                        </p>
-                                      </div>
-                                      <div className="p-1 rounded-sm border border-border text-center">
-                                        <p className="text-[10.5px] font-medium text-muted-foreground">
-                                          Absent
-                                        </p>
-                                        <p className="figure text-lg font-semibold text-foreground">
-                                          {viewRecord.absent.length}
-                                        </p>
-                                      </div>
-                                      <div className="p-1 rounded-sm border border-border text-center">
-                                        <p className="text-[10.5px] font-medium text-muted-foreground">
-                                          On leave
-                                        </p>
-                                        <p className="figure text-lg font-semibold text-foreground">
-                                          {viewRecord.onLeave.length}
-                                        </p>
-                                      </div>
-                                      <div className="p-1 rounded-sm border border-border text-center">
-                                        <p className="text-[10.5px] font-medium text-muted-foreground">
-                                          Out of station
-                                        </p>
-                                        <p className="figure text-lg font-semibold text-foreground">
-                                          {viewRecord.outOfStation.length}
-                                        </p>
-                                      </div>
-                                    </div>
-                                    <div>
-                                      <p className="text-xs font-semibold text-muted-foreground mb-2">
-                                        Absent members (
-                                        {viewRecord.absent.length})
-                                      </p>
-                                      {viewRecord.absent.length === 0 ? (
-                                        <p className="text-sm text-muted-foreground">
-                                          {viewRecord.onLeave.length || viewRecord.outOfStation.length
-                                            ? "None."
-                                            : "None - all members were present."}
-                                        </p>
-                                      ) : (
-                                        <NameList
-                                          names={viewRecord.absent}
-                                          resetKey={viewRecord.meeting.id}
-                                          noun="absent members"
-                                        />
-                                      )}
-                                    </div>
-                                    {/* Members on leave or out of station have no list of their
-                                        own: they are tagged in the Savings table below. */}
-                                  </div>
-                                )}
-                              </div>
-
-                              {/* Savings */}
-                              <div>
-                                <SectionLabel>Savings</SectionLabel>
-                                {/* Absent members who paid nothing are left out (they are
-                                    listed above). Members on leave or out of station stay in,
-                                    tagged, whether or not they sent their savings; an absent
-                                    member with an amount would be tagged Absent. */}
-                                <AmountTable
-                                  rows={viewRecord.savings.filter((r) => {
-                                    const mark = viewRecord.attendance.find(
-                                      (a) => a.memberId === r.memberId,
-                                    );
-                                    return !(
-                                      Number(r.amount) === 0 &&
-                                      mark?.present === false &&
-                                      !mark.onLeave &&
-                                      !mark.outOfStation
-                                    );
-                                  })}
-                                  marks={awayMarks(viewRecord.attendance)}
-                                  totalLabel="Total savings"
-                                  empty="No savings were collected."
-                                />
-                              </div>
-
-                              {/* Loans collected */}
-                              <div>
-                                <SectionLabel>Loans collected</SectionLabel>
-                                <AmountTable
-                                  rows={viewRecord.collected}
-                                  totalLabel="Total collected"
-                                  empty="No loan repayments were received."
-                                />
-                              </div>
-
-                              <div className="flex items-center justify-between px-4 py-3 rounded-sm border-2 border-primary/40 bg-primary/10">
-                                <span className="text-sm font-semibold text-foreground">
-                                  Total collected (savings + loans)
-                                </span>
-                                <span className="figure text-base font-bold text-primary">
-                                  {formatAmount(
-                                    viewRecord.totals.totalCollected,
-                                  )}
-                                </span>
-                              </div>
-
-                              {viewRecord.newLoans.length > 0 && (
-                                <div>
-                                  <SectionLabel>New loans issued</SectionLabel>
-                                  <AmountTable
-                                    rows={viewRecord.newLoans}
-                                    totalLabel="Total loans issued"
-                                    empty=""
-                                  />
-                                </div>
-                              )}
-
-                              {viewRecord.reserve.length > 0 && (
-                                <div>
-                                  <SectionLabel>Reserve fund</SectionLabel>
-                                  <div className="divide-y divide-border/60 rounded-sm border border-border/60 overflow-hidden">
-                                    {reservePaged.rows.map((t, i) => (
-                                      <div
-                                        key={reservePaged.offset + i}
-                                        className="flex items-center justify-between gap-4 px-4 py-2.5"
-                                      >
-                                        <span className="text-sm">
-                                          {reserveLabel(t)}
-                                        </span>
-                                        <span
-                                          className={cn(
-                                            "figure text-sm font-bold whitespace-nowrap",
-                                            t.transaction_type === "expense"
-                                              ? "text-destructive"
-                                              : "text-secondary",
-                                          )}
-                                        >
-                                          {t.transaction_type === "expense"
-                                            ? "-"
-                                            : "+"}{" "}
-                                          {formatAmount(t.amount)}
-                                        </span>
-                                      </div>
-                                    ))}
-                                    <TablePager
-                                      paged={reservePaged}
-                                      noun="reserve entries"
-                                    />
-                                  </div>
-                                </div>
-                              )}
-
-                              {viewRecord.bankProfits.length > 0 && (
-                                <div>
-                                  <SectionLabel>Bank profit</SectionLabel>
-                                  <div className="divide-y divide-border/60 rounded-sm border border-border/60 overflow-hidden">
-                                    {bankProfitsPaged.rows.map((b, i) => (
-                                      <div
-                                        key={bankProfitsPaged.offset + i}
-                                        className="flex items-center justify-between gap-4 px-4 py-2.5"
-                                      >
-                                        <span className="text-sm">
-                                          Bank profit for {b.profit_year},
-                                          credited{" "}
-                                          <span className="figure">
-                                            {formatDay(b.credited_on, settings)}
-                                          </span>
-                                        </span>
-                                        <span className="figure text-sm font-bold whitespace-nowrap text-secondary">
-                                          + {formatAmount(b.amount)}
-                                        </span>
-                                      </div>
-                                    ))}
-                                    <TablePager
-                                      paged={bankProfitsPaged}
-                                      noun="bank profits"
-                                    />
-                                  </div>
-                                </div>
-                              )}
-
-                              {viewRecord.next && (
-                                <div>
-                                  <SectionLabel>Next meeting</SectionLabel>
-                                  <div className="flex items-center gap-3 px-4 py-3 rounded-sm border border-border/60 bg-muted/40">
-                                    <CalendarDays className="w-4 h-4 text-primary flex-shrink-0" />
-                                    <span className="figure text-sm text-foreground">
-                                      {[
-                                        formatDay(
-                                          viewRecord.next.meeting_date,
-                                          settings,
-                                        ),
-                                        formatTime(
-                                          viewRecord.next.meeting_time,
-                                          settings,
-                                        ),
-                                        viewRecord.next.venue,
-                                      ]
-                                        .filter(Boolean)
-                                        .join(" · ")}
-                                    </span>
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                      </DialogContent>
-                    </Dialog>
                     {isAdmin && (
                       <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-destructive hover:text-destructive"
-                        onClick={() => {
-                          setMeetingToDelete(meeting);
-                          setDeleteDialogOpen(true);
-                        }}
+                        variant="danger"
+                        size="sm"
+                        className="shrink-0 text-label-sm"
+                        aria-label={`Cancel the meeting scheduled for ${when}`}
+                        onClick={() => setUpcomingToDelete(meeting)}
                       >
-                        <Trash2 className="w-4 h-4" />
+                        Cancel
                       </Button>
                     )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
-              )}
-            />
+            <TablePager paged={upcomingPaged} noun="scheduled meetings" />
+          </>
+        )}
+      </Card>
+
+      {/* All Meetings, by year */}
+      <Card className="overflow-hidden">
+        <div className="flex items-baseline justify-between gap-3 border-b border-border px-4 py-3">
+          <h2 className="font-headline text-headline-md text-foreground">All Meetings</h2>
+          {meetings.length > 0 && (
+            <span className="figure text-xs text-muted-foreground">
+              {meetings.length} record{meetings.length === 1 ? "" : "s"}
+            </span>
           )}
-        </CardContent>
+        </div>
+        {meetings.length === 0 ? (
+          <p className="px-4 py-10 text-center text-body-md text-muted-foreground">
+            No meetings recorded yet.
+            {isAdmin && (
+              <>
+                {" "}
+                <Button variant="link" className="text-body-md font-semibold" onClick={handleOpenAddDialog}>
+                  Add New Meeting
+                </Button>
+              </>
+            )}
+          </p>
+        ) : (
+          <YearGroups
+            rows={meetings}
+            yearOf={(m) => yearOfDay(m.meeting_date)}
+            settledYear={settledYear}
+            noun="meetings"
+            summary={(rows) => {
+              const collected = rows.reduce((s, m) => s + (collectedAt.get(m.id) ?? 0), 0);
+              return `${rows.length} meeting${rows.length === 1 ? "" : "s"} · ${collected.toLocaleString()} collected`;
+            }}
+            renderRows={(rows) => (
+              <Table className="table-fixed">
+                <TableHeader className="border-t border-border bg-field">
+                  <TableRow>
+                    <TableHead className="w-28 px-4">Date</TableHead>
+                    <TableHead>Agenda</TableHead>
+                    <TableHead className="w-[25%]">Attendance</TableHead>
+                    <TableHead className="num w-28" title="Savings collected at the meeting">
+                      Collected
+                    </TableHead>
+                    <TableHead className="w-[7.5rem] px-4 text-right">Action</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((meeting) => {
+                    const marks = marksAt.get(meeting.id);
+                    const collected = collectedAt.get(meeting.id) ?? 0;
+                    return (
+                      <TableRow key={meeting.id}>
+                        <TableCell className="figure px-4 text-label-lg text-foreground">{formatDay(meeting.meeting_date, settings)}</TableCell>
+                        <TableCell className="truncate text-body-md text-foreground" title={meeting.agenda}>
+                          {meeting.agenda}
+                        </TableCell>
+                        <TableCell className="figure text-body-sm text-muted-foreground">{marks ? marksLine(marks) : "Not recorded"}</TableCell>
+                        <TableCell className={cn("num figure font-semibold", collected > 0 ? "text-success" : "text-muted-foreground")}>
+                          {formatAmount(collected)}
+                        </TableCell>
+                        <TableCell className="px-4">
+                          <div className="flex items-center justify-end gap-1">
+                            <Dialog
+                              open={viewMeetingId === meeting.id}
+                              onOpenChange={(o) => {
+                                if (o) handleViewMeeting(meeting);
+                                else {
+                                  setViewMeetingId(null);
+                                  setAttendanceEdit(null);
+                                }
+                              }}
+                            >
+                              <DialogTrigger asChild>
+                                <Button variant="outline" size="sm" className="text-label-sm">
+                                  View
+                                </Button>
+                              </DialogTrigger>
+                              <DialogContent className="flex max-h-[92vh] w-[calc(100vw-3rem)] max-w-5xl flex-col gap-0 overflow-hidden p-0">
+                                <div className="shrink-0 border-b border-border px-5 py-3.5 pr-14">
+                                  <DialogTitle>Meeting Details</DialogTitle>
+                                  <DialogDescription className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                    <span className="figure">{formatDay(meeting.meeting_date, settings)}</span>
+                                    {viewRecord?.meeting.id === meeting.id && viewRecord.venue && (
+                                      <span className="inline-flex items-center gap-1">
+                                        <MapPin className="h-3 w-3" />
+                                        {viewRecord.venue}
+                                      </span>
+                                    )}
+                                    <span aria-hidden>·</span>
+                                    <AmountsNote />
+                                  </DialogDescription>
+                                </div>
+                                {renderDetails(meeting)}
+                              </DialogContent>
+                            </Dialog>
+                            {isAdmin && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 text-destructive hover:bg-destructive-soft hover:text-destructive"
+                                aria-label={`Delete the meeting of ${formatDay(meeting.meeting_date, settings)}`}
+                                onClick={() => {
+                                  setMeetingToDelete(meeting);
+                                  setDeleteDialogOpen(true);
+                                }}
+                              >
+                                <Trash2 />
+                              </Button>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            )}
+          />
+        )}
       </Card>
 
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <AlertDialogContent>
+        <AlertDialogContent className="max-w-md">
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Meeting</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete this meeting? This action cannot
-              be undone.
+              Are you sure you want to delete{" "}
+              {meetingToDelete ? (
+                <>
+                  the meeting of <span className="figure font-semibold text-foreground">{formatDay(meetingToDelete.meeting_date, settings)}</span>
+                </>
+              ) : (
+                "this meeting"
+              )}
+              ? This action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1289,7 +1129,7 @@ export default function Meetings() {
                 }
                 setDeleteDialogOpen(false);
               }}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className={buttonVariants({ variant: "destructive" })}
             >
               Delete
             </AlertDialogAction>
@@ -1303,16 +1143,26 @@ export default function Meetings() {
           if (!o) setUpcomingToDelete(null);
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="max-w-md">
           <AlertDialogHeader>
             <AlertDialogTitle>Cancel Scheduled Meeting</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to remove this scheduled meeting? This
-              action cannot be undone.
+              Are you sure you want to remove{" "}
+              {upcomingToDelete ? (
+                <>
+                  the meeting scheduled for{" "}
+                  <span className="figure font-semibold text-foreground">
+                    {[formatDay(upcomingToDelete.meeting_date, settings), formatTime(upcomingToDelete.meeting_time, settings)].filter(Boolean).join(" · ")}
+                  </span>
+                </>
+              ) : (
+                "this scheduled meeting"
+              )}
+              ? This action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
             <AlertDialogAction
               onClick={async () => {
                 if (upcomingToDelete) {
@@ -1320,9 +1170,9 @@ export default function Meetings() {
                   setUpcomingToDelete(null);
                 }
               }}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className={buttonVariants({ variant: "destructive" })}
             >
-              Delete
+              Cancel meeting
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1331,51 +1181,68 @@ export default function Meetings() {
   );
 }
 
-/** How many are marked each way, with buttons to mark everyone present or absent at once. */
-function AttendanceTally({ statuses, onMarkAll }: { statuses: (AttendanceStatus | null)[]; onMarkAll: (s: AttendanceStatus) => void }) {
+/**
+ * How many are marked each way (in their colours), with buttons to mark everyone present or absent
+ * at once; `title` sits above the counts.
+ */
+function AttendanceTally({ title, statuses, onMarkAll }: { title?: ReactNode; statuses: (AttendanceStatus | null)[]; onMarkAll: (s: AttendanceStatus) => void }) {
   const count = (s: AttendanceStatus | null) => statuses.filter((x) => x === s).length;
   const unmarked = count(null);
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <p className="figure text-xs text-muted-foreground">
-        {count("present")} present · {count("absent")} absent · {count("leave")} on leave · {count("out")} out of station{unmarked ? ` · ${unmarked} not marked` : ""}
-      </p>
-      <div className="flex items-center gap-1.5">
-        <span className="text-xs text-muted-foreground">Mark all</span>
-        <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-xs" onClick={() => onMarkAll("present")}>Present</Button>
-        <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-xs" onClick={() => onMarkAll("absent")}>Absent</Button>
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        {title}
+        <p className="figure text-body-sm text-muted-foreground">
+          <span className="font-semibold text-success">{count("present")} present</span> ·{" "}
+          <span className="font-semibold text-destructive">{count("absent")} absent</span> ·{" "}
+          <span className="font-semibold text-warning">{count("leave")} on leave</span> ·{" "}
+          <span className="font-semibold text-foreground">{count("out")} out of station</span>
+          {unmarked ? ` · ${unmarked} not marked` : ""}
+        </p>
+      </div>
+      <div className="flex items-center gap-2">
+        <Button type="button" variant="outline" size="sm" className="text-label-sm text-success" onClick={() => onMarkAll("present")}>
+          Mark all Present
+        </Button>
+        <Button type="button" variant="outline" size="sm" className="text-label-sm text-destructive" onClick={() => onMarkAll("absent")}>
+          Mark all Absent
+        </Button>
       </div>
     </div>
   );
 }
 
+const MARKS: Array<{ value: AttendanceStatus; label: string; on: string; hint?: string }> = [
+  { value: "present", label: "Present", on: "data-[state=on]:bg-success data-[state=on]:text-success-foreground data-[state=on]:hover:bg-success" },
+  { value: "absent", label: "Absent", on: "data-[state=on]:bg-destructive data-[state=on]:text-destructive-foreground data-[state=on]:hover:bg-destructive" },
+  { value: "leave", label: "On leave", on: "data-[state=on]:bg-warning data-[state=on]:text-warning-foreground data-[state=on]:hover:bg-warning", hint: "Asked the committee beforehand: excused, never an absence" },
+  { value: "out", label: "Out of station", on: "data-[state=on]:bg-seal data-[state=on]:text-white data-[state=on]:hover:bg-seal", hint: "Out of station: never counted as absent" },
+];
+
 /**
- * Yes / No / On leave / Out (of station) for one member; null shows none selected (not marked).
- * `paid`: they paid savings at this meeting, so No is unavailable (no contribution is accepted
- * from an absent member).
+ * Present / Absent / On leave / Out of station for one member, as a segmented control; null shows
+ * none selected (not marked). `paid`: they paid savings at this meeting, so Absent is unavailable
+ * (no contribution is accepted from an absent member).
  */
 function AttendanceToggle({ value, onChange, memberName, paid = false }: { value: AttendanceStatus | null; onChange: (v: AttendanceStatus) => void; memberName: string; paid?: boolean }) {
-  const options: Array<{ value: AttendanceStatus; label: string; on: string; hint?: string }> = [
-    { value: "present", label: "Yes", on: "data-[state=on]:bg-secondary data-[state=on]:text-secondary-foreground" },
-    { value: "absent", label: "No", on: "data-[state=on]:bg-destructive data-[state=on]:text-destructive-foreground" },
-    { value: "leave", label: "On leave", on: "data-[state=on]:bg-accent data-[state=on]:text-accent-foreground" },
-    { value: "out", label: "Out", on: "data-[state=on]:bg-primary data-[state=on]:text-primary-foreground", hint: "Out of station: never counted as absent" },
-  ];
   return (
     <ToggleGroup
       type="single"
       value={value ?? ""}
       onValueChange={(next) => next && onChange(next as AttendanceStatus)}
       aria-label={`Attendance of ${memberName}`}
-      className="w-fit gap-0 rounded-sm bg-background p-1 shadow-inner"
+      className="inline-flex w-fit justify-start gap-0 overflow-hidden rounded-sm border border-border bg-card"
     >
-      {options.map((o) => (
+      {MARKS.map((o) => (
         <ToggleGroupItem
           key={o.value}
           value={o.value}
           disabled={paid && o.value === "absent"}
           title={paid && o.value === "absent" ? "Paid savings at this meeting, so can't be marked absent" : o.hint}
-          className={cn("h-7 rounded-[3px] px-2.5 text-xs text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:font-semibold data-[state=on]:shadow-xs", o.on)}
+          className={cn(
+            "h-7 rounded-none border-l border-border px-2.5 text-body-sm font-normal text-muted-foreground first:border-l-0 hover:bg-muted hover:text-foreground focus-visible:ring-inset focus-visible:ring-offset-0 disabled:pointer-events-auto disabled:cursor-not-allowed data-[state=on]:font-semibold",
+            o.on,
+          )}
         >
           {o.label}
         </ToggleGroupItem>
@@ -1384,15 +1251,26 @@ function AttendanceToggle({ value, onChange, memberName, paid = false }: { value
   );
 }
 
+/** One mark's count at a meeting (Meeting Details), its figure in the mark's colour. */
+function MarkSlip({ label, value, tone }: { label: string; value: number; tone: string }) {
+  return (
+    <div className="rounded-lg border border-border bg-card px-3 py-2">
+      <p className="text-label-sm text-muted-foreground">{label}</p>
+      <p className={cn("figure font-headline text-headline-md", value > 0 ? tone : "text-muted-foreground")}>{value}</p>
+    </div>
+  );
+}
+
 /** Numbered list of members (e.g. the absent) at a meeting, paged like the other tables. */
 function NameList({ names, resetKey, noun }: { names: string[]; resetKey: string; noun: string }) {
   const paged = usePaged(names, resetKey);
   return (
-    <div className="rounded-sm border border-border/60 overflow-hidden">
-      <ol className="divide-y divide-border/60">
+    <div className="overflow-hidden rounded-lg border border-border">
+      <ol className="divide-y divide-ledger-rule">
         {paged.rows.map((name, i) => (
-          <li key={`${name}-${paged.offset + i}`} className="flex items-center gap-3 px-4 py-2 text-sm">
-            <span className="figure w-6 text-muted-foreground">{paged.offset + i + 1}.</span>{name}
+          <li key={`${name}-${paged.offset + i}`} className="flex items-center gap-3 px-4 py-1.5 text-body-md even:bg-ledger-zebra">
+            <span className="figure w-6 text-muted-foreground">{paged.offset + i + 1}.</span>
+            {name}
           </li>
         ))}
       </ol>
@@ -1401,8 +1279,8 @@ function NameList({ names, resetKey, noun }: { names: string[]; resetKey: string
   );
 }
 
-function SectionLabel({ children }: { children: ReactNode }) {
-  return <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">{children}</p>;
+function SectionTitle({ children, className }: { children: ReactNode; className?: string }) {
+  return <h3 className={cn("mb-2 font-headline text-title-md text-foreground", className)}>{children}</h3>;
 }
 
 /** Member / amount list with a total row, matching the lists in the WhatsApp message. */
@@ -1414,26 +1292,26 @@ function AmountTable({ rows, totalLabel, empty, marks }: {
   marks?: Map<string, AwayMark>;
 }) {
   const paged = usePaged(rows);
-  if (rows.length === 0) return <p className="text-sm text-muted-foreground">{empty}</p>;
+  if (rows.length === 0) return <p className="text-body-md text-muted-foreground">{empty}</p>;
   // The total is for every row, not just the page shown.
   const total = rows.reduce((s, r) => s + Number(r.amount), 0);
   return (
-    <div className="overflow-hidden rounded-sm border border-border">
+    <div className="overflow-hidden rounded-lg border border-border">
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Member</TableHead>
-            <TableHead className="num w-40">Amount</TableHead>
+            <TableHead className="px-4">Member</TableHead>
+            <TableHead className="num w-36 px-4">Amount</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {paged.rows.map((r, i) => (
             <TableRow key={`${r.memberId}-${i}`}>
-              <TableCell className="font-medium">
+              <TableCell className="px-4 text-label-lg text-foreground">
                 {r.name}
                 {marks?.has(r.memberId) && <AwayTag mark={marks.get(r.memberId)!} />}
               </TableCell>
-              <TableCell className={cn("num figure", Number(r.amount) > 0 ? "font-semibold text-foreground" : "text-muted-foreground")}>
+              <TableCell className={cn("num figure px-4", Number(r.amount) > 0 ? "font-semibold text-foreground" : "text-muted-foreground")}>
                 {formatAmount(r.amount)}
               </TableCell>
             </TableRow>
@@ -1441,8 +1319,8 @@ function AmountTable({ rows, totalLabel, empty, marks }: {
         </TableBody>
         <TableFooter>
           <TableRow>
-            <TableCell>{totalLabel}</TableCell>
-            <TableCell className="num figure font-bold text-foreground">{formatAmount(total)}</TableCell>
+            <TableCell className="px-4 text-label-lg">{totalLabel}</TableCell>
+            <TableCell className="num figure px-4 font-bold text-foreground">{formatAmount(total)}</TableCell>
           </TableRow>
         </TableFooter>
       </Table>

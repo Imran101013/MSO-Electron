@@ -29,8 +29,8 @@ export function DatePicker({ date, onDateChange, placeholder = "Pick a date", cl
         <Button
           variant="outline"
           className={cn(
-            // A field, so pressed in like the other fields rather than raised like a button.
-            "w-full justify-start border-transparent bg-background text-left font-normal shadow-inner hover:text-foreground active:shadow-inner",
+            // A field, drawn like the other fields rather than like a button.
+            "w-full justify-start border-input bg-field px-2.5 text-left font-normal hover:bg-field hover:text-foreground",
             !date && "text-muted-foreground",
             className,
           )}

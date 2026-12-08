@@ -1,167 +1,183 @@
-/* Public Sans and Zilla Slab are bundled from @fontsource (imported in main.tsx), so they show offline. */
+/* Hanken Grotesk, Encode Sans and Source Code Pro are bundled from @fontsource (imported in
+   main.tsx), so they show offline. */
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
-  /* The colours of the MSO seal (src/assets/mso-logo.png, 2026-11-30): its navy ring (#244272)
-     is the one action and brand colour (buttons, links, focus, icons, the open nav row, the login
-     panel and the bound top edge of a sheet); its sun gold (#E79B28) marks things that need
-     attention; the steel blue-greys of the book (#A9B5C7, #D6DBE4, #E5E8EC) are the desk, the
-     sheets and the rules, and the ink is a navy-black. Green and rose keep their money meanings
-     (the seal has neither). This replaced the reference dashboard's vivid blue and orange.
-
-     Soft UI (neumorphism, 2026-11-30): the sheets, the sidebar and popovers are made of the same
-     steel grey as the desk and stand out only by light and shade. Lit from the top left, a raised
-     surface throws a white highlight up-left and a blue-grey shadow down-right; fields and tracks
-     are pressed in with the same pair inverted. The ground is a step darker than white so the
-     highlight shows, and green, rose and the muted ink are a step deeper so small text keeps
-     4.5:1 on it. */
+  /* MSO Ledger (the redesign of 2026-12-08, from the "mso_redesign" mockups): a modern
+     bahi-khata. Flat, crisp sheets with 1px hairline rules on a cool slate ground, in the MSO
+     seal's colours: its navy ring (#244272) for actions, the open nav row and the 3px binding
+     along the top of a ledger panel; its sun gold (#E79B28) only for things that need attention.
+     Green, amber and rose carry money meaning only (in / paid / present; pending / on leave;
+     overdue / loss / destructive). No neumorphism, no glass, no blur. */
   :root {
     color-scheme: light;
 
-    --background: 217 26% 94%;
-    --foreground: 217 40% 12%;
+    --background: 220 37.5% 96.9%;
+    --foreground: 212 62.7% 11.6%;
 
-    --card: 217 26% 94%;
-    --card-foreground: 217 40% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 212 62.7% 11.6%;
 
-    --popover: 217 26% 94%;
-    --popover-foreground: 217 40% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 212 62.7% 11.6%;
 
     /* Seal navy: buttons, links, focus, icons */
-    --primary: 217 52% 29%;
+    --primary: 217 52% 29.4%;
     --primary-foreground: 0 0% 100%;
 
-    /* Money coming in, paid, present */
-    --secondary: 152 66% 28%;
+    /* Money coming in, paid, present (the old name for success; kept so both read the same) */
+    --secondary: 142 71.8% 29.2%;
     --secondary-foreground: 0 0% 100%;
 
-    --muted: 217 24% 90.5%;
-    --muted-foreground: 217 14% 40%;
+    /* Tonal wash: table heads, year bars, dialog footers, tinted strips */
+    --muted: 221 100% 96.9%;
+    --muted-foreground: 220 8.2% 28.6%;
 
-    /* Seal gold: attention washes and fills (ink text on it, never small text in it) */
-    --accent: 36 80% 53%;
-    --accent-foreground: 217 40% 12%;
+    /* Seal gold: attention borders, washes and fills (ink text on it, never small text in it) */
+    --accent: 36 79.9% 53.1%;
+    --accent-foreground: 212 62.7% 11.6%;
 
     /* Rose: overdue, loss, destructive actions */
-    --destructive: 352 72% 46%;
+    --destructive: 345 82.7% 40.8%;
     --destructive-foreground: 0 0% 100%;
+    --destructive-soft: 356 100% 94.7%;
+    --destructive-soft-foreground: 342 75.5% 30.4%;
 
-    --border: 217 20% 84%;
-    --input: 217 18% 78%;
-    --ring: 217 52% 29%;
+    --success: 142 71.8% 29.2%;
+    --success-foreground: 0 0% 100%;
+    --success-soft: 141 84.2% 92.5%;
+    --success-soft-foreground: 144 61.2% 20.2%;
 
-    --radius: 0.375rem;
+    /* Amber: pending, on leave, "in 5 days", previews not yet saved */
+    --warning: 26 90.5% 37.1%;
+    --warning-foreground: 0 0% 100%;
+    --warning-soft: 48 96.5% 88.8%;
+    --warning-soft-foreground: 22 77.8% 26.5%;
 
-    /* The ledger: the navy binding, the grey row ruling, the steel rules, the header wash and the
+    /* Hairlines (outline-variant), field strokes, and the inside of a field */
+    --border: 230 11.3% 79.2%;
+    --input: 230 11.3% 79.2%;
+    --field: 231 100% 98.6%;
+    --ring: 217 52% 29.4%;
+
+    --radius: 6px;
+
+    /* The ledger: the navy binding, the row rules, the money-column rule, the head wash and the
        alternate-row tint. */
-    --binding: 217 52% 29%;
+    --binding: 217 52% 29.4%;
     --binding-foreground: 0 0% 100%;
-    --ledger-rule: 217 20% 87%;
-    --ledger-margin: 216 21% 72%;
-    --ledger-wash: 217 26% 91.5%;
-    --ledger-zebra: 217 26% 92.6%;
+    --ledger-rule: 231 11% 87.6%;
+    --ledger-margin: 230 11.3% 79.2%;
+    --ledger-wash: 221 100% 96.9%;
+    --ledger-zebra: 218 100% 98.4%;
 
-    /* Dashboard loans chart: navy against green, apart in hue and lightness so the two series
-       stay distinct under colour-blind vision. */
-    --chart-issued: 217 52% 36%;
-    --chart-recovered: 150 47% 45%;
+    /* Dashboard loans chart: navy against green. */
+    --chart-issued: 217 52% 29.4%;
+    --chart-recovered: 142 71.8% 29.2%;
 
-    /* Soft UI light and shade. --neu-light is the highlight a raised surface throws up-left,
-       --neu-dark the shadow it throws down-right, --neu-edge the thin lit rim round a sheet. */
-    --neu-light: 0 0% 100%;
-    --neu-dark: 217 26% 68%;
-    --neu-edge: hsl(0 0% 100% / 0.65);
-    /* Behind a dialog: the desk, frosted. These two are whole colours (tailwind `edge`, `scrim`). */
-    --scrim: hsl(217 26% 94% / 0.62);
+    /* Flat: no light and shade on sheets, buttons or fields. Only things that float over the
+       page (menus, popovers, the member search results, dialogs, toasts) cast one crisp shadow.
+       The old soft-UI token names stay so existing classes keep working. */
+    --shadow-xs: 0 0 #0000;
+    --shadow-sm: 0 0 #0000;
+    --shadow-md: 0 8px 24px -4px rgb(11 28 48 / 0.14);
+    --shadow-lg: 0 8px 24px -4px rgb(11 28 48 / 0.14);
+    --shadow-inner: 0 0 #0000;
+    --shadow-press: 0 0 #0000;
+    --shadow-press-fill: 0 0 #0000;
+    --shadow-bar: 0 0 #0000;
+    /* Whole colours (tailwind `edge`, `scrim`): a sheet's edge is the hairline; behind a dialog
+       the page is dimmed with the ink, not blurred. */
+    --neu-edge: hsl(230 11.3% 79.2%);
+    --scrim: rgb(11 28 48 / 0.55);
 
-    /* Raised: xs for buttons and selected segments, sm for every sheet and slip at rest, md when
-       a slip is hovered or a menu opens, lg for the login sheet, dropdown sheets and dialogs. */
-    --shadow-xs: -2px -2px 5px hsl(var(--neu-light) / 0.9), 2px 2px 5px hsl(var(--neu-dark) / 0.55);
-    --shadow-sm: -6px -6px 14px hsl(var(--neu-light) / 0.9), 6px 6px 14px hsl(var(--neu-dark) / 0.5);
-    --shadow-md: -8px -8px 18px hsl(var(--neu-light) / 0.9), 8px 8px 18px hsl(var(--neu-dark) / 0.55);
-    --shadow-lg: -12px -12px 28px hsl(var(--neu-light) / 0.9), 14px 14px 32px hsl(var(--neu-dark) / 0.6);
-    /* Pressed in: fields, tab and toggle tracks, the switch track, the open nav row. */
-    --shadow-inner: inset 2px 2px 5px hsl(var(--neu-dark) / 0.6), inset -2px -2px 5px hsl(var(--neu-light) / 0.9);
-    /* A button while it is held down: on the grey, and on a coloured fill. */
-    --shadow-press: inset 3px 3px 6px hsl(var(--neu-dark) / 0.6), inset -3px -3px 6px hsl(var(--neu-light) / 0.85);
-    --shadow-press-fill: inset 2px 2px 5px hsl(217 60% 8% / 0.4), inset -2px -2px 5px hsl(0 0% 100% / 0.2);
-    /* The header bar: a soft shadow below only. */
-    --shadow-bar: 0 8px 18px -10px hsl(var(--neu-dark) / 0.75);
-
-    /* The sidebar: the desk grey, with steel rules; the open page is a pale navy pill pressed in,
-       with navy text. */
-    --sidebar-background: 217 26% 94%;
-    --sidebar-foreground: 217 30% 22%;
-    --sidebar-primary: 217 52% 29%;
+    /* The sidebar: a white sheet with a hairline edge; the open page is a solid seal-navy row
+       with white text; the entry pages sit in a tinted box. */
+    --sidebar-background: 0 0% 100%;
+    --sidebar-foreground: 212 62.7% 11.6%;
+    --sidebar-primary: 217 52% 29.4%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 218 40% 89%;
-    --sidebar-accent-foreground: 217 40% 12%;
-    --sidebar-border: 217 20% 84%;
-    --sidebar-ring: 217 52% 29%;
-    --sidebar-thread: 216 21% 72%;
+    --sidebar-accent: 219 100% 94.9%;
+    --sidebar-accent-foreground: 212 62.7% 11.6%;
+    --sidebar-border: 230 11.3% 79.2%;
+    --sidebar-ring: 217 52% 29.4%;
+    --sidebar-thread: 230 11.3% 79.2%;
   }
 
-  /* Dark: a navy-black desk; the navy becomes a light seal blue so it reads on it, with dark text
-     on its fills; the gold stays gold. */
+  /* Dark: deep navy-slate sheets on a near-black navy ground; the navy becomes a light seal
+     blue for text and fills, with dark text on it. */
   .dark {
     color-scheme: dark;
 
-    --background: 217 28% 12.5%;
-    --foreground: 216 25% 92%;
+    --background: 212 85.7% 8.2%;
+    --foreground: 216 95.6% 91.2%;
 
-    --card: 217 28% 12.5%;
-    --card-foreground: 216 25% 92%;
+    --card: 212 62.7% 11.6%;
+    --card-foreground: 216 95.6% 91.2%;
 
-    --popover: 217 28% 12.5%;
-    --popover-foreground: 216 25% 92%;
+    --popover: 213 52.9% 13.3%;
+    --popover-foreground: 216 95.6% 91.2%;
 
-    --primary: 217 60% 72%;
-    --primary-foreground: 217 50% 10%;
+    --primary: 220 100% 83.5%;
+    --primary-foreground: 214 75.9% 21.2%;
 
-    --secondary: 150 50% 52%;
-    --secondary-foreground: 217 50% 8%;
+    --secondary: 142 55% 55%;
+    --secondary-foreground: 212 62.7% 8%;
 
-    --muted: 217 24% 16.5%;
-    --muted-foreground: 217 14% 66%;
+    --muted: 213 52.9% 13.3%;
+    --muted-foreground: 230 11.3% 79.2%;
 
     --accent: 36 82% 58%;
-    --accent-foreground: 217 50% 9%;
+    --accent-foreground: 212 62.7% 8%;
 
-    --destructive: 352 85% 68%;
-    --destructive-foreground: 217 50% 8%;
+    --destructive: 6 100% 83.5%;
+    --destructive-foreground: 212 62.7% 8%;
+    --destructive-soft: 350 50% 17%;
+    --destructive-soft-foreground: 350 100% 87%;
 
-    --border: 217 20% 21%;
-    --input: 217 18% 27%;
-    --ring: 217 60% 72%;
+    --success: 142 55% 55%;
+    --success-foreground: 212 62.7% 8%;
+    --success-soft: 145 45% 15%;
+    --success-soft-foreground: 141 70% 80%;
 
-    --binding: 217 52% 24%;
+    --warning: 34 100% 67.8%;
+    --warning-foreground: 212 62.7% 8%;
+    --warning-soft: 33 60% 15%;
+    --warning-soft-foreground: 40 95% 78%;
+
+    --border: 215 26.8% 24.1%;
+    --input: 215 26.8% 28%;
+    --field: 212 85.7% 8.2%;
+    --ring: 220 100% 83.5%;
+
+    /* The seal navy itself barely shows on the dark sheets, so the binding is a lighter navy. */
+    --binding: 218 37% 46%;
     --binding-foreground: 0 0% 100%;
-    --ledger-rule: 217 18% 18%;
-    --ledger-margin: 217 14% 34%;
-    --ledger-wash: 217 28% 10%;
-    --ledger-zebra: 217 26% 11.2%;
+    --ledger-rule: 213 36% 19%;
+    --ledger-margin: 215 26.8% 24.1%;
+    --ledger-wash: 213 52.9% 13.3%;
+    --ledger-zebra: 212 59% 12.4%;
 
-    --chart-issued: 217 60% 66%;
-    --chart-recovered: 150 45% 52%;
+    --chart-issued: 220 100% 78%;
+    --chart-recovered: 142 55% 55%;
 
-    /* In the dark the highlight is a lighter slate, not white, and the shadow near black. */
-    --neu-light: 217 20% 23%;
-    --neu-dark: 217 50% 3%;
-    --neu-edge: hsl(217 20% 22% / 0.8);
-    --scrim: hsl(217 30% 9% / 0.7);
+    --shadow-md: 0 8px 24px -4px rgb(0 0 0 / 0.5);
+    --shadow-lg: 0 8px 24px -4px rgb(0 0 0 / 0.5);
+    --neu-edge: hsl(215 26.8% 24.1%);
+    --scrim: rgb(0 6 16 / 0.7);
 
-    --sidebar-background: 217 28% 12.5%;
-    --sidebar-foreground: 216 22% 85%;
-    --sidebar-primary: 217 60% 72%;
-    --sidebar-primary-foreground: 217 50% 10%;
-    --sidebar-accent: 217 40% 19%;
-    --sidebar-accent-foreground: 216 40% 96%;
-    --sidebar-border: 217 20% 18%;
-    --sidebar-ring: 217 60% 72%;
-    --sidebar-thread: 217 16% 40%;
+    --sidebar-background: 212 62.7% 11.6%;
+    --sidebar-foreground: 216 95.6% 91.2%;
+    --sidebar-primary: 217 52% 29.4%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 213 40% 17.6%;
+    --sidebar-accent-foreground: 216 95.6% 91.2%;
+    --sidebar-border: 215 26.8% 24.1%;
+    --sidebar-ring: 220 100% 83.5%;
+    --sidebar-thread: 215 26.8% 24.1%;
   }
 }
 
@@ -171,7 +187,7 @@
   }
 
   html {
-    font-family: 'Public Sans', system-ui, -apple-system, sans-serif;
+    font-family: 'Encode Sans', system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -196,80 +212,29 @@
   ::-webkit-scrollbar-thumb {
     background-color: hsl(var(--border));
     border: 2px solid transparent;
-    border-radius: calc(var(--radius) * 0.5);
+    border-radius: 4px;
     background-clip: content-box;
   }
   ::-webkit-scrollbar-thumb:hover {
     background-color: hsl(var(--muted-foreground) / 0.55);
   }
-
-  /* The sidebar (components/Layout.tsx), with one thread line down its inner edge. On the panel
-     itself, so it stays put while the links scroll. */
-  [data-sidebar="sidebar"] {
-    position: relative;
-  }
-  [data-sidebar="sidebar"]::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    right: 7px;
-    border-right: 1px solid hsl(var(--sidebar-thread) / 0.35);
-    pointer-events: none;
-  }
   [data-sidebar="content"]::-webkit-scrollbar-thumb {
     background-color: hsl(var(--sidebar-border));
-  }
-  [data-sidebar="content"]::-webkit-scrollbar-thumb:hover {
-    background-color: hsl(var(--sidebar-foreground) / 0.3);
   }
 
   body {
     @apply bg-background text-foreground;
-    /* A step under the browser's 16px, like the type scale (tailwind.config.ts). Size only: the
-       unitless line height from the preflight keeps scaling with each element's own size. */
-    font-size: 0.9375rem;
+    /* Body text is 13px (body-md); headings and figures set their own sizes. */
+    font-size: 0.8125rem;
+    line-height: 1.4615;
     font-feature-settings: "rlig" 1, "calt" 1;
   }
 
-  /* Flat, without the soft UI: the Login screen (user, 2026-11-30). Inside it the sheet is white
-     on the old light grey desk again, shadows are plain drop shadows, and nothing is pressed in. */
-  .flat-ui {
-    --background: 217 30% 97%;
-    --card: 0 0% 100%;
-    --popover: 0 0% 100%;
-    --muted: 217 24% 95%;
-    --border: 217 20% 90%;
-    --input: 217 18% 84%;
-    --neu-edge: hsl(217 20% 90%);
-    --shadow-xs: 0 1px 2px hsl(217 35% 20% / 0.07);
-    --shadow-sm: 0 1px 2px hsl(217 35% 20% / 0.07);
-    --shadow-md: 0 6px 18px hsl(217 35% 20% / 0.10), 0 2px 6px hsl(217 35% 16% / 0.06);
-    --shadow-lg: 0 16px 36px hsl(217 35% 20% / 0.14), 0 4px 10px hsl(217 35% 16% / 0.08);
-    /* A transparent shadow, not `none`: these sit in a comma list with the focus ring. */
-    --shadow-inner: 0 0 #0000;
-    --shadow-press: 0 0 #0000;
-    --shadow-press-fill: 0 0 #0000;
-  }
-  .dark .flat-ui {
-    --background: 217 32% 7%;
-    --card: 217 28% 11%;
-    --popover: 217 28% 11%;
-    --muted: 217 24% 15%;
-    --border: 217 20% 20%;
-    --input: 217 18% 25%;
-    --neu-edge: hsl(217 20% 20%);
-    --shadow-xs: 0 1px 3px hsl(217 60% 3% / 0.45);
-    --shadow-sm: 0 1px 3px hsl(217 60% 3% / 0.45);
-    --shadow-md: 0 8px 20px hsl(217 60% 3% / 0.5);
-    --shadow-lg: 0 16px 40px hsl(217 60% 3% / 0.6);
-  }
-
-  /* Headings are set in the slab, like the printed headings of an account book. */
+  /* Headings are Hanken Grotesk, a crisp neo-grotesque; text stays Encode Sans. */
   h1, h2, h3 {
-    font-family: 'Zilla Slab', Georgia, serif;
+    font-family: 'Hanken Grotesk', system-ui, sans-serif;
     font-weight: 700;
-    letter-spacing: -0.005em;
+    letter-spacing: -0.01em;
   }
   h4, h5, h6 {
     font-weight: 600;
@@ -298,20 +263,19 @@
   .ledger-table :where(tbody > tr:hover) {
     background-color: hsl(var(--primary) / 0.05);
   }
-  /* A totals row inside a table body: on the wash, with a rule above and a double rule below. */
+  /* A totals row: on the wash, in semibold, with a hairline in ink above and a 2px ink rule below. */
   .ledger-table tbody tr.ledger-total,
   .ledger-table tfoot tr.ledger-total {
     background-color: hsl(var(--ledger-wash));
     font-weight: 600;
-    border-top: 1px solid hsl(var(--foreground) / 0.45);
-    border-bottom: 3px double hsl(var(--foreground) / 0.45);
+    border-top: 1px solid hsl(var(--foreground));
+    border-bottom: 2px solid hsl(var(--foreground));
   }
-  /* Money columns: right-aligned tabular figures, each with a thin rule on its left, as the
-     amount columns of an account book are ruled. */
+  /* Money columns: right-aligned tabular figures, each with a hairline on its left. */
   .ledger-table :where(th.num, td.num) {
     font-variant-numeric: tabular-nums lining-nums;
     white-space: nowrap;
-    border-left: 1px solid hsl(var(--ledger-margin) / 0.28);
+    border-left: 1px solid hsl(var(--ledger-margin));
   }
   /* Stronger than the head's own text-left, so a money head sits over its figures. */
   .ledger-table th.num,
@@ -330,107 +294,35 @@
   .urdu {
     font-family: 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', 'Urdu Typesetting', 'Segoe UI', Tahoma, system-ui, sans-serif;
   }
-  /* Small capital labels: column heads, field labels, section tabs. */
+  /* Small capital labels: column heads, slip captions, form group labels. */
   .tracked-label {
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
     font-weight: 600;
   }
-  .glass {
-    @apply bg-white/10 backdrop-blur-xl border border-white/15;
-  }
-  /* The ledger heading rule: the double line that closes a page title, drawn across from the
-     left when the page opens (turning the page). */
+  /* The page head: title, description and actions, closed by a 2px hairline rule. */
   .ledger-head {
-    position: relative;
+    border-bottom: 2px solid hsl(var(--border));
   }
-  .ledger-head::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 4px;
-    border-top: 1px solid hsl(var(--ledger-margin) / 0.85);
-    border-bottom: 1px solid hsl(var(--ledger-margin) / 0.85);
-    transform-origin: left center;
-    animation: ledger-rule-draw 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-  /* A page sheet bound at its top edge, as a bahi-khata's pages hang from the binding. */
+  /* A ledger panel bound at its top edge by the 3px seal-navy line. */
   .ledger-sheet {
     border-top: 3px solid hsl(var(--binding));
   }
-  /* Turning the page: each page's content settles in when it opens. */
+  /* A page settles in when it opens: a short, plain fade (surface-enter, 180ms). */
   .page-turn {
-    animation: page-turn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: page-enter 180ms cubic-bezier(0.2, 0, 0, 1) both;
   }
   @media (prefers-reduced-motion: reduce) {
-    .ledger-head::after,
     .page-turn {
       animation: none;
     }
   }
-  /* A slip lifts a little further off the desk under the pointer. */
+  /* Kept for older markup: slips no longer lift; a hairline darkens instead. */
   .card-hover {
-    @apply transition-shadow duration-200 hover:shadow-md;
-  }
-  /* Reports: one report per row, laid out by its section card's width (a container query), so it
-     holds whatever the window size. Narrow: stacked. Medium: name and description on the left,
-     picker and View on the right. Wide: name, description and actions read across in columns. */
-  .report-row {
-    display: grid;
-    grid-template-columns: 2rem minmax(0, 1fr);
-    column-gap: 0.75rem;
-    row-gap: 0.5rem;
-    align-items: start;
-  }
-  .report-row > .report-desc,
-  .report-row > .report-actions {
-    grid-column: 2;
-  }
-  @container (min-width: 36rem) {
-    .report-row {
-      grid-template-columns: 2rem minmax(0, 1fr) auto;
-      row-gap: 0.25rem;
-    }
-    .report-row > .report-icon {
-      grid-row: 1 / span 2;
-    }
-    .report-row > .report-desc {
-      grid-column: 2;
-      grid-row: 2;
-    }
-    .report-row > .report-actions {
-      grid-column: 3;
-      grid-row: 1 / span 2;
-      align-self: center;
-      justify-content: flex-end;
-    }
-  }
-  @container (min-width: 54rem) {
-    .report-row {
-      grid-template-columns: 2rem 15rem minmax(0, 1fr) auto;
-      column-gap: 1.25rem;
-      align-items: center;
-    }
-    .report-row > .report-icon {
-      grid-row: auto;
-    }
-    .report-row > .report-desc {
-      grid-column: 3;
-      grid-row: 1;
-    }
-    .report-row > .report-actions {
-      grid-column: 4;
-      grid-row: 1;
-    }
+    @apply transition-colors duration-100;
   }
 }
 
-@keyframes ledger-rule-draw {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
-}
-@keyframes page-turn {
-  from { opacity: 0.4; transform: translateY(6px); }
+@keyframes page-enter {
+  from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
 }

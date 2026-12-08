@@ -1,17 +1,17 @@
-import { useEffect, useState, type ElementType, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { Cake, CalendarDays, IdCard, Loader2, LogOut, MapPin, MessageCircle, Phone, Upload, User, Wallet } from "lucide-react";
+import { AlertTriangle, Clock, Loader2, LogOut, MessageCircle, Upload, Wallet } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
+import { Badge, badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/contexts/AuthContext";
 import { useSettings } from "@/contexts/SettingsContext";
 import { dbQuery } from "@/lib/db";
 import { cn } from "@/lib/utils";
-import { Table, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { parseLocalDate } from "@/hooks/useLoans";
 import { ATTENDANCE_LABEL, type AttendanceStatus } from "@/hooks/useAttendance";
 import ViewReportButton from "@/components/ViewReportButton";
@@ -20,7 +20,7 @@ import { TablePager, usePaged } from "@/components/TablePager";
 import YearGroups from "@/components/YearGroups";
 import { yearOfDay } from "@/lib/openYears";
 import { PHOTO_ACCEPT, photoFromFile } from "@/lib/memberPhoto";
-import { ageFrom, durationSince, formatMemberSummary, getMemberRecord, type LoanState, type MemberRecord, type SavingsEntry } from "@/utils/memberRecord";
+import { ageFrom, durationSince, formatMemberSummary, getMemberRecord, type LoanState, type MemberLoan, type MemberRecord, type SavingsEntry } from "@/utils/memberRecord";
 import SettleMemberDialog from "@/components/SettleMemberDialog";
 
 type ShareResult = { opened?: "app" | "web"; copied?: boolean; error?: string };
@@ -65,6 +65,8 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
   }, [open, memberId]);
 
   const amount = (v: number) => Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  // An entry in the savings account with its sign: "+5,000" in, "−250" out.
+  const signed = (v: number) => (v > 0 ? `+${amount(v)}` : v < 0 ? `−${amount(-v)}` : amount(0));
   const day = (key: string | null) => (key ? format(parseLocalDate(key.slice(0, 10)), settings.dateFormat || "dd/MM/yyyy") : "—");
   const ready = record && record.member.id === memberId;
 
@@ -110,66 +112,74 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
     }
   };
 
+  const overdueLoans = record ? record.loans.filter((l) => l.state === "Overdue").length : 0;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[900px] flex flex-col max-h-[90vh] p-0 gap-0 overflow-hidden rounded-sm ledger-sheet">
+      <DialogContent className="flex max-h-[92vh] w-[calc(100vw-3rem)] max-w-5xl flex-col gap-0 overflow-hidden p-0">
         {!ready ? (
           <>
             <DialogTitle className="sr-only">Member Details</DialogTitle>
             <DialogDescription className="sr-only">Loading member details</DialogDescription>
-            <div className="flex items-center justify-center py-20 text-sm text-muted-foreground">
+            <div className="flex items-center justify-center py-20 text-body-md text-muted-foreground">
               {loadError ? <span className="text-destructive">{loadError}</span> : <Loader2 className="w-6 h-6 animate-spin text-primary" />}
             </div>
           </>
         ) : (
           <>
-            {/* Header */}
-            <div className="flex-shrink-0 px-6 pt-5 pb-4 pr-12 border-b bg-muted/30">
-              <div className="flex items-start gap-4">
-                <Avatar className="h-16 w-16 rounded-sm border-2 border-primary/50 flex-shrink-0">
+            {/* Header: photo, name and state, the one-line particulars, and the actions (the close
+                button sits at the right end of the actions' row). */}
+            <div className="flex shrink-0 flex-wrap items-start justify-between gap-x-4 gap-y-3 border-b border-border px-5 py-3.5 pr-14">
+              <div className="flex min-w-[18rem] flex-1 items-center gap-3.5">
+                <Avatar className="h-12 w-12 shrink-0 rounded-sm border border-border">
                   <AvatarImage src={record.member.profile_picture || undefined} className="object-cover" />
-                  <AvatarFallback className="rounded-sm bg-primary/10 text-primary text-xl font-bold">
+                  <AvatarFallback className={cn("rounded-sm font-headline text-title-md", record.leftOn ? "bg-muted text-muted-foreground" : "bg-seal text-white")}>
                     {record.member.name.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase()}
                   </AvatarFallback>
                 </Avatar>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <DialogTitle className="text-xl font-bold text-foreground leading-tight truncate">{record.member.name}</DialogTitle>
-                    {record.leftOn && <Badge variant="outline" className="flex-shrink-0 text-[10px]">Left MSO</Badge>}
+                <div className="min-w-0">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                    <DialogTitle className="truncate">{record.member.name}</DialogTitle>
+                    {record.leftOn ? <Badge variant="muted">Left MSO</Badge> : <Badge variant="success">Active member</Badge>}
                   </div>
-                  <DialogDescription className="text-sm text-muted-foreground mt-0.5">
-                    {record.member.father_name ? `Father: ${record.member.father_name} · ` : ""}
-                    {record.leftOn ? `Member from ${day(record.member.join_date)} to ${day(record.leftOn)}` : `Member since ${day(record.member.join_date)}`}
+                  <DialogDescription className="text-body-sm">
+                    {[
+                      record.member.father_name ? `s/o ${record.member.father_name}` : "",
+                      record.leftOn ? `Member from ${day(record.member.join_date)} to ${day(record.leftOn)}` : `Joined ${day(record.member.join_date)}`,
+                      record.member.address || "",
+                    ].filter(Boolean).join(" · ")}
+                    {" · "}
+                    <AmountsNote />
                   </DialogDescription>
-                  <AmountsNote className="block mt-1" />
                 </div>
-                {isAdmin && (
-                  <div className="flex flex-col gap-2 flex-shrink-0">
-                    <ViewReportButton request={{ kind: "member-statement", memberId: record.member.id }} label="Member Account Statement" className="h-8 justify-start" />
-                    <Button variant="outline" size="sm" className="gap-2 h-8 rounded-sm justify-start" onClick={sendSummary} disabled={sharing}>
-                      {sharing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageCircle className="w-3.5 h-3.5" />} WhatsApp summary
-                    </Button>
-                    <Button variant="outline" size="sm" className="gap-2 h-8 rounded-sm justify-start" onClick={updatePhoto} disabled={uploading}>
-                      {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} Update photo
-                    </Button>
-                    {!record.leftOn && (
-                      <Button variant="outline" size="sm" className="gap-2 h-8 rounded-sm justify-start" onClick={() => setSettle("leaving")}>
-                        <LogOut className="w-3.5 h-3.5" /> Leaves MSO
-                      </Button>
-                    )}
-                  </div>
-                )}
               </div>
+              {isAdmin && (
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <ViewReportButton request={{ kind: "member-statement", memberId: record.member.id }} label="Statement (PDF)" className="h-8 gap-1.5" />
+                  <Button variant="outline" size="sm" className="h-8 text-success hover:text-success" onClick={sendSummary} disabled={sharing}>
+                    {sharing ? <Loader2 className="animate-spin" /> : <MessageCircle />} WhatsApp summary
+                  </Button>
+                  <Button variant="outline" size="sm" className="h-8" onClick={updatePhoto} disabled={uploading}>
+                    {uploading ? <Loader2 className="animate-spin" /> : <Upload />} Update photo
+                  </Button>
+                  {!record.leftOn && (
+                    <Button variant="danger" size="sm" className="h-8" onClick={() => setSettle("leaving")}>
+                      <LogOut /> Leaves MSO
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
 
-            <div className="overflow-y-auto flex-1 px-6 py-5 space-y-5">
+            <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-5 [&>*]:shrink-0">
               {record.leftOn && <LeftNotice record={record} day={day} amount={amount} canSettle={isAdmin} onSettle={() => setSettle("balance")} />}
 
               {/* Account summary */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                 <SummaryTile
                   label="Savings balance"
                   value={amount(record.savingsBalance)}
+                  tone={record.savingsBalance < -0.005 ? "bad" : "good"}
                   sub={
                     record.profitTotal > 0 || record.payouts.length > 0
                       ? [
@@ -182,13 +192,12 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                         ].filter(Boolean).join(" ")
                       : "Total contributions"
                   }
-                  // tone="good"
                 />
                 <SummaryTile
                   label="Loan outstanding"
                   value={amount(record.loanOutstanding)}
                   sub={loanStateNote(record)}
-                  tone={record.loans.some((l) => l.state === "Overdue" || l.state === "Defaulted") ? "bad" : undefined}
+                  tone={record.loanOutstanding > 0.005 ? "bad" : undefined}
                 />
                 <SummaryTile
                   label="Attendance"
@@ -200,13 +209,14 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                   ].filter(Boolean).join(" · ") || "No attendance recorded"}
                 />
                 <SummaryTile
-                  label="Last dividend"
+                  label={record.lastDividend?.year ? `Last dividend (${record.lastDividend.year})` : "Last dividend"}
                   value={record.lastDividend ? amount(record.lastDividend.amount) : "—"}
                   sub={
                     !record.lastDividend
                       ? "No profit shared yet"
                       : [
-                          record.lastDividend.year ? `For ${record.lastDividend.year}` : `On ${day(record.lastDividend.date)}`,
+                          // The year is in the label when it is known; the day it was credited here.
+                          `On ${day(record.lastDividend.date)}`,
                           record.lastDividend.ratio !== null ? `${(record.lastDividend.ratio * 100).toFixed(2)}% share` : null,
                         ].filter(Boolean).join(" · ")
                   }
@@ -214,43 +224,38 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
               </div>
 
               {/* Personal details */}
-              <div>
-                <SectionLabel>Personal details</SectionLabel>
-                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 rounded-sm border border-border/60 p-4">
-                  <Detail icon={User} label="Father's name" value={record.member.father_name || "—"} />
-                  <Detail
-                    icon={Cake}
-                    label="Date of birth"
-                    value={record.member.dob ? `${day(record.member.dob)} (${ageFrom(record.member.dob)} yrs)` : "—"}
-                    mono
-                  />
-                  <Detail icon={CalendarDays} label="Member since" value={`${day(record.member.join_date)} · ${durationSince(record.member.join_date)}`} mono />
-                  <Detail icon={Phone} label="Phone" value={record.member.phone || "—"} mono />
-                  <Detail icon={IdCard} label="CNIC number" value={record.member.cnic || "—"} mono />
-                  <Detail icon={MapPin} label="Address" value={record.member.address || "—"} wide />
-                </dl>
-              </div>
+              <dl aria-label="Personal details" className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border border-border bg-field p-3 sm:grid-cols-3 lg:grid-cols-6">
+                <Detail label="Father's name" value={record.member.father_name || "—"} />
+                <Detail label="Date of birth" value={record.member.dob ? `${day(record.member.dob)} (${ageFrom(record.member.dob)} yrs)` : "—"} figure />
+                <Detail label="Member since" value={`${day(record.member.join_date)} · ${durationSince(record.member.join_date)}`} figure />
+                <Detail label="Phone" value={record.member.phone || "—"} mono />
+                <Detail label="CNIC number" value={record.member.cnic || "—"} mono />
+                <Detail label="Address" value={record.member.address || "—"} />
+              </dl>
 
               {/* Records */}
               <Tabs defaultValue="savings">
-                <TabsList className="grid w-full grid-cols-2 rounded-sm">
-                  <TabsTrigger value="savings" className="rounded-sm">Savings account ({record.savings.length})</TabsTrigger>
-                  <TabsTrigger value="loans" className="rounded-sm">Loans ({record.loans.length})</TabsTrigger>
+                <TabsList className="flex w-full">
+                  <TabsTrigger value="savings" className="figure">Savings account ({record.savings.length})</TabsTrigger>
+                  <TabsTrigger value="loans" className="figure">
+                    Loans ({record.loans.length})
+                    {overdueLoans > 0 && <span className={cn(badgeVariants({ variant: "destructive" }), "figure")}>{overdueLoans} overdue</span>}
+                  </TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="savings" className="mt-3">
                   {record.savings.length === 0 ? (
                     <Empty>No contributions recorded yet.</Empty>
                   ) : (
-                    <div className="overflow-hidden rounded-sm border border-border">
+                    <div className="overflow-hidden rounded-lg border border-border">
                       <Table>
                         <TableHeader>
                           <TableRow>
-                            <TableHead className="px-2.5">Date</TableHead>
-                            <TableHead className="px-2.5">Particulars</TableHead>
-                            <TableHead className="px-2.5">Attendance</TableHead>
-                            <TableHead className="num px-2.5">Amount</TableHead>
-                            <TableHead className="num px-2.5">Balance</TableHead>
+                            <TableHead className="pl-4">Date</TableHead>
+                            <TableHead>Particulars</TableHead>
+                            <TableHead>Attendance</TableHead>
+                            <TableHead className="num">Amount</TableHead>
+                            <TableHead className="num pr-4">Balance</TableHead>
                           </TableRow>
                         </TableHeader>
                         {/* Savings history, newest first, by year: each distributed year folds to its one line. */}
@@ -269,15 +274,13 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                           }}
                           renderRows={(rows, offset) => rows.map((s, i) => (
                             <TableRow key={`${s.date}-${offset + i}`}>
-                              <TableCell className="figure px-2.5 py-1.5">{day(s.date)}</TableCell>
-                              <TableCell className={cn("px-2.5 py-1.5", s.amount < 0 ? "font-medium text-destructive" : s.kind !== "contribution" && "font-medium text-primary")}>
-                                {savingsLabel(s)}
-                              </TableCell>
-                              <TableCell className="px-2.5 py-1.5">
+                              <TableCell className="figure py-1.5 pl-4">{day(s.date)}</TableCell>
+                              <TableCell className={cn("py-1.5 text-foreground", s.kind !== "contribution" && "font-medium")}>{savingsLabel(s)}</TableCell>
+                              <TableCell className="py-1.5">
                                 {s.attendance === null ? <span className="text-xs text-muted-foreground">—</span> : <PresenceBadge status={s.attendance} />}
                               </TableCell>
-                              <TableCell className={cn("num figure px-2.5 py-1.5 font-semibold", s.amount < 0 && "text-destructive")}>{amount(s.amount)}</TableCell>
-                              <TableCell className="num figure px-2.5 py-1.5 text-muted-foreground">{amount(s.balance)}</TableCell>
+                              <TableCell className={cn("num figure py-1.5 font-semibold", s.amount > 0 ? "text-success" : s.amount < 0 ? "text-destructive" : "text-muted-foreground")}>{signed(s.amount)}</TableCell>
+                              <TableCell className={cn("num figure py-1.5 pr-4 font-semibold", s.balance < -0.005 ? "text-destructive" : "text-foreground")}>{amount(s.balance)}</TableCell>
                             </TableRow>
                           ))}
                         />
@@ -290,97 +293,9 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                   {record.loans.length === 0 ? (
                     <Empty>No loans taken.</Empty>
                   ) : (
-                    loansPaged.rows.map((l) => {
-                      const owedInAll = l.totalPayable + l.bankCharge + l.penaltyTotal;
-                      const progress = owedInAll > 0 ? Math.min(100, (l.repaid / owedInAll) * 100) : 0;
-                      return (
-                        <div key={l.id} className="rounded-sm border border-border/60 overflow-hidden">
-                          <div className="flex items-center justify-between gap-3 px-4 py-3 bg-muted/40">
-                            <div>
-                              <p className="text-sm font-semibold text-foreground">Loan of {amount(l.principal)}</p>
-                              <p className="figure text-xs text-muted-foreground">
-                                Issued {day(l.date)} · due by {day(l.dueDate)} · {l.interestRate}% interest
-                              </p>
-                            </div>
-                            <StateBadge state={l.state} />
-                          </div>
-                          <div className="px-4 py-3 space-y-3">
-                            <div className="grid grid-cols-3 gap-3">
-                              <Figure label={l.penaltyTotal > 0 || l.bankCharge > 0 ? "Owed in all" : "Total payable"} value={amount(owedInAll)} />
-                              <Figure label="Repaid" value={amount(l.repaid)} tone="good" />
-                              <Figure label="Remaining" value={amount(l.remaining)} tone={l.remaining > 0 ? "bad" : undefined} />
-                            </div>
-                            <div>
-                              <div className="h-1.5 w-full rounded-sm bg-muted overflow-hidden">
-                                <div className="h-full bg-secondary" style={{ width: `${progress}%` }} />
-                              </div>
-                              <p className="figure text-[10.5px] text-muted-foreground mt-1">{progress.toFixed(0)}% repaid</p>
-                            </div>
-                            {l.state === "Overdue" && (
-                              <p className="text-xs font-semibold text-destructive">
-                                Overdue: {amount(l.arrears)} · {l.daysOverdue} day{l.daysOverdue === 1 ? "" : "s"} past the due date
-                                {l.penaltyTotal > 0 && <> · incl. {amount(l.penaltyTotal)} late penalty</>}
-                              </p>
-                            )}
-                            {l.timeLeft && (
-                              <p className="figure text-xs text-foreground">Due by {day(l.dueDate)} · {l.timeLeft} · {amount(l.remaining)} to repay, in any amounts</p>
-                            )}
-                            {/* How the balance is made up. Interest and penalties are part of it, not an
-                                extra amount, and are collected together when the loan is repaid in full. */}
-                            <div className="rounded-sm border border-border/60">
-                              <p className="text-xs font-semibold text-muted-foreground px-3 pt-2">How the balance is made up</p>
-                              <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 px-3 py-2 text-xs">
-                                <span className="text-foreground">Amount lent</span>
-                                <span className="figure text-right">{amount(l.principal)}</span>
-                                <span className="text-foreground">
-                                  <span className="text-muted-foreground mr-1">+</span>Interest ({l.interestRate}% flat)
-                                </span>
-                                <span className="figure text-right">{amount(l.income.interest)}</span>
-                                {l.bankCharge > 0 && (
-                                  <>
-                                    <span className="text-foreground"><span className="text-muted-foreground mr-1">+</span>Bank charge on the withdrawal</span>
-                                    <span className="figure text-right">{amount(l.bankCharge)}</span>
-                                  </>
-                                )}
-                                {l.income.penaltiesCharged > 0 && (
-                                  <>
-                                    <span className="text-foreground"><span className="text-muted-foreground mr-1">+</span>Late penalties</span>
-                                    <span className="figure text-right">{amount(l.income.penaltiesCharged)}</span>
-                                  </>
-                                )}
-                                <span className="text-foreground"><span className="text-muted-foreground mr-1">−</span>Repaid</span>
-                                <span className="figure text-right text-secondary">{amount(l.repaid)}</span>
-                                <span className="font-semibold text-foreground border-t border-border/60 pt-1"><span className="text-muted-foreground mr-1">=</span>Outstanding</span>
-                                <span className={cn("figure text-right font-semibold border-t border-border/60 pt-1", l.remaining > 0 && "text-destructive")}>{amount(l.remaining)}</span>
-                              </div>
-                              {(l.income.interest > 0 || l.income.penaltiesCharged > 0) && (
-                                <p className="figure text-[10.5px] text-muted-foreground px-3 pb-2">
-                                  {l.income.receivedOn
-                                    ? `Interest and penalties collected on ${day(l.income.receivedOn)}, when the loan was repaid in full.`
-                                    : "Interest and penalties are calculated when the loan is repaid in full."}
-                                </p>
-                              )}
-                            </div>
-                            <div>
-                              <p className="text-xs font-semibold text-muted-foreground mb-1.5">Repayments</p>
-                              {l.repayments.length === 0 ? (
-                                <p className="text-xs text-muted-foreground">No repayments yet.</p>
-                              ) : (
-                                <div className="flex flex-wrap gap-1.5">
-                                  {l.repayments.map((p, i) => (
-                                    <span key={i} className="figure text-xs px-2 py-1 rounded-sm border border-border/60 bg-muted/40" title={p.fromSavings ? "Set off against savings on leaving MSO" : undefined}>
-                                      {day(p.date)} · {amount(p.amount)}{p.fromSavings ? " · from savings" : ""}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })
+                    loansPaged.rows.map((l) => <LoanBlock key={l.id} loan={l} day={day} amount={amount} />)
                   )}
-                  <TablePager paged={loansPaged} noun="loans" className="rounded-sm border border-border/60" />
+                  <TablePager paged={loansPaged} noun="loans" className="rounded-lg border border-border" />
                 </TabsContent>
               </Tabs>
             </div>
@@ -433,80 +348,174 @@ function LeftNotice({ record, day, amount, canSettle, onSettle }: { record: Memb
   const owing = record.loanOutstanding;
   const toSettle = Math.abs(balance) > 0.005 || (owing > 0.005 && balance > 0.005);
   return (
-    <div className="rounded-sm border border-primary/30 bg-primary/5 px-4 py-3 text-sm space-y-1">
-      <p className="font-semibold text-foreground">Left MSO on {day(record.leftOn)}</p>
-      <p className="text-xs text-muted-foreground">
-        {paid > 0.005 ? `Paid out ${amount(paid)} by cheque` : paid < -0.005 ? `Paid MSO ${amount(-paid)}` : "Nothing paid out"}
-        {leaving?.chequeNo ? ` (cheque no. ${leaving.chequeNo})` : ""}
-        {leaving ? afterCharges(leaving, amount) : ""}.
-        {owing > 0.005 ? ` Still owes ${amount(owing)} on loans.` : ""}
-      </p>
-      {toSettle && (
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <p className="text-xs font-medium text-foreground">
+    // Gold edge when something is still to settle (it needs the committee's attention).
+    <div className={cn("flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3", toSettle ? "border-seal-gold bg-seal-gold/10" : "border-border bg-muted/50")}>
+      <div className="min-w-0 space-y-0.5">
+        <p className="text-title-md text-foreground">Left MSO on <span className="figure">{day(record.leftOn)}</span></p>
+        <p className="figure text-body-sm text-muted-foreground">
+          {paid > 0.005 ? `Paid out ${amount(paid)} by cheque` : paid < -0.005 ? `Paid MSO ${amount(-paid)}` : "Nothing paid out"}
+          {leaving?.chequeNo ? <> (cheque no. <span className="font-mono">{leaving.chequeNo}</span>)</> : ""}
+          {leaving ? afterCharges(leaving, amount) : ""}.
+          {owing > 0.005 ? <span className="font-medium text-destructive">{` Still owes ${amount(owing)} on loans.`}</span> : ""}
+        </p>
+        {toSettle && (
+          <p className="figure text-label-lg text-foreground">
             {balance > 0.005 ? `Balance to pay out: ${amount(balance)}` : balance < -0.005 ? `Owes MSO ${amount(-balance)} on savings` : ""}
           </p>
-          {canSettle && (
-            <Button size="sm" variant="outline" className="h-7 gap-1.5 rounded-sm" onClick={onSettle}>
-              <Wallet className="w-3.5 h-3.5" /> Settle balance
-            </Button>
-          )}
-        </div>
+        )}
+      </div>
+      {toSettle && canSettle && (
+        <Button size="sm" variant="outline" onClick={onSettle}>
+          <Wallet /> Settle balance
+        </Button>
       )}
     </div>
   );
 }
 
-function SectionLabel({ children }: { children: ReactNode }) {
-  return <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">{children}</p>;
+/** One loan: its state, what was lent and repaid, and how the balance is made up. */
+function LoanBlock({ loan: l, day, amount }: { loan: MemberLoan; day: (k: string | null) => string; amount: (v: number) => string }) {
+  const owedInAll = l.totalPayable + l.bankCharge + l.penaltyTotal;
+  const progress = owedInAll > 0 ? Math.min(100, (l.repaid / owedInAll) * 100) : 0;
+  return (
+    <article className={cn("flex flex-col gap-4 rounded-lg border p-4", l.state === "Overdue" ? "border-destructive/50" : "border-border")}>
+      {/* Head: the loan and its state; on the right, how much of it is repaid. */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-title-md text-foreground">Loan of <span className="figure">{amount(l.principal)}</span></h3>
+            <StateBadge state={l.state} />
+          </div>
+          <p className="figure text-body-sm text-muted-foreground">
+            Issued {day(l.date)} · due by {day(l.dueDate)} · {l.interestRate}% interest
+          </p>
+        </div>
+        <div className="w-48 shrink-0">
+          <div className="h-1.5 w-full overflow-hidden rounded-sm bg-muted">
+            <div className="h-full bg-success" style={{ width: `${progress}%` }} />
+          </div>
+          <p className="figure mt-1 text-right text-body-sm text-muted-foreground">{progress.toFixed(0)}% repaid</p>
+        </div>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
+        <div className="flex min-w-0 flex-col gap-3">
+          <div className="grid grid-cols-3 divide-x divide-border rounded-lg border border-border">
+            <Figure label={l.penaltyTotal > 0 || l.bankCharge > 0 ? "Owed in all" : "Total payable"} value={amount(owedInAll)} />
+            <Figure label="Repaid" value={amount(l.repaid)} tone="good" />
+            <Figure label="Remaining" value={amount(l.remaining)} tone={l.remaining > 0 ? "bad" : undefined} />
+          </div>
+          {l.state === "Overdue" && (
+            <p className="figure flex items-start gap-1.5 rounded-sm bg-destructive-soft/40 px-2.5 py-1.5 text-body-sm font-semibold text-destructive">
+              <AlertTriangle className="mt-px h-4 w-4 shrink-0" />
+              <span>
+                Overdue: {amount(l.arrears)} · {l.daysOverdue} day{l.daysOverdue === 1 ? "" : "s"} past the due date
+                {l.penaltyTotal > 0 && <> · incl. {amount(l.penaltyTotal)} late penalty</>}
+              </span>
+            </p>
+          )}
+          {l.timeLeft && (
+            <p className="figure flex items-start gap-1.5 text-body-sm text-foreground">
+              <Clock className="mt-px h-4 w-4 shrink-0 text-muted-foreground" />
+              <span>Due by {day(l.dueDate)} · {l.timeLeft} · {amount(l.remaining)} to repay, in any amounts</span>
+            </p>
+          )}
+          <div>
+            <p className="mb-1.5 text-[11px] font-semibold uppercase leading-[15px] tracking-wider text-muted-foreground">Repayments</p>
+            {l.repayments.length === 0 ? (
+              <p className="text-body-sm text-muted-foreground">No repayments yet.</p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {l.repayments.map((p, i) => (
+                  <span key={i} className="figure rounded-sm border border-border bg-muted/50 px-2 py-0.5 text-body-sm text-foreground" title={p.fromSavings ? "Set off against savings on leaving MSO" : undefined}>
+                    {day(p.date)} · <span className="font-semibold text-success">{amount(p.amount)}</span>{p.fromSavings ? " · from savings" : ""}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* How the balance is made up. Interest and penalties are part of it, not an extra amount,
+            and are collected together when the loan is repaid in full. */}
+        <div className="self-start overflow-hidden rounded-lg border border-border">
+          <p className="border-b border-border bg-ledger-wash px-3 py-1.5 text-[11px] font-semibold uppercase leading-[15px] tracking-wider text-muted-foreground">How the balance is made up</p>
+          <Table className="text-body-sm">
+            <TableBody>
+              <BalanceLine label="Amount lent" value={amount(l.principal)} />
+              <BalanceLine sign="+" label={`Interest (${l.interestRate}% flat)`} value={amount(l.income.interest)} />
+              {l.bankCharge > 0 && <BalanceLine sign="+" label="Bank charge on the withdrawal" value={amount(l.bankCharge)} />}
+              {l.income.penaltiesCharged > 0 && <BalanceLine sign="+" label="Late penalties" value={amount(l.income.penaltiesCharged)} />}
+              <BalanceLine sign="−" label="Repaid" value={amount(l.repaid)} valueClass="text-success" />
+              <BalanceLine sign="=" label="Outstanding" value={amount(l.remaining)} valueClass={l.remaining > 0 ? "text-destructive" : undefined} total />
+            </TableBody>
+          </Table>
+          {(l.income.interest > 0 || l.income.penaltiesCharged > 0) && (
+            <p className="figure px-3 py-2 text-[11px] leading-snug text-muted-foreground">
+              {l.income.receivedOn
+                ? `Interest and penalties collected on ${day(l.income.receivedOn)}, when the loan was repaid in full.`
+                : "Interest and penalties are calculated when the loan is repaid in full."}
+            </p>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function BalanceLine({ label, value, sign, valueClass, total }: { label: string; value: string; sign?: string; valueClass?: string; total?: boolean }) {
+  return (
+    <TableRow className={cn(total && "ledger-total")}>
+      <TableCell className="py-1 pl-3 pr-2 text-foreground">
+        <span className="mr-1.5 inline-block w-2.5 text-muted-foreground">{sign ?? ""}</span>
+        {label}
+      </TableCell>
+      <TableCell className={cn("num figure py-1 pr-3", total && "font-semibold", valueClass)}>{value}</TableCell>
+    </TableRow>
+  );
 }
 
 function Empty({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-muted-foreground text-center py-6 rounded-sm border border-dashed border-border/60">{children}</p>;
+  return <p className="rounded-lg border border-dashed border-border py-6 text-center text-body-md text-muted-foreground">{children}</p>;
 }
 
-function SummaryTile({ label, value, unit, sub, tone }: { label: string; value: string; unit?: string; sub: string; tone?: "good" | "bad" }) {
+function SummaryTile({ label, value, sub, tone }: { label: string; value: string; sub: string; tone?: "good" | "bad" }) {
+  const bad = tone === "bad";
   return (
-    <div className="rounded-sm border border-edge bg-card px-3 py-3 min-w-0 shadow-xs">
-      <p className="text-[12px] font-medium leading-tight text-muted-foreground">{label}</p>
-      <p className={cn("figure text-lg font-bold mt-1 leading-tight break-all", tone === "good" ? "text-secondary" : tone === "bad" ? "text-destructive" : "text-foreground")}>
-        {unit && <span className="text-[10.5px] font-semibold text-muted-foreground mr-1">{unit}</span>}
-        {value}
-      </p>
-      <p className="text-[10.5px] text-muted-foreground mt-0.5 leading-snug">{sub}</p>
+    <div className={cn("min-w-0 rounded-lg border p-3", bad ? "border-destructive/40 bg-destructive-soft/20" : "border-border bg-muted/50")}>
+      <p className={cn("text-[11px] font-semibold uppercase leading-[15px] tracking-wider", bad ? "text-destructive" : "text-muted-foreground")}>{label}</p>
+      <p className={cn("figure mt-0.5 break-all font-headline text-headline-md", tone === "good" ? "text-success" : bad ? "text-destructive" : "text-foreground")}>{value}</p>
+      <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{sub}</p>
     </div>
   );
 }
 
-function Detail({ icon: Icon, label, value, mono, wide }: { icon: ElementType; label: string; value: string; mono?: boolean; wide?: boolean }) {
+function Detail({ label, value, mono, figure }: { label: string; value: string; mono?: boolean; figure?: boolean }) {
   return (
-    <div className={cn("flex items-start gap-3 min-w-0", wide && "sm:col-span-2")}>
-      <Icon className="w-4 h-4 text-primary mt-0.5 flex-shrink-0" />
-      <div className="min-w-0">
-        <dt className="text-xs text-muted-foreground">{label}</dt>
-        <dd className={cn("text-sm font-medium text-foreground break-words", mono && "figure")}>{value}</dd>
-      </div>
+    <div className="min-w-0">
+      <dt className="text-body-sm text-muted-foreground">{label}</dt>
+      <dd className={cn("break-words text-foreground", mono ? "font-mono text-mono-sm" : "text-label-lg", (mono || figure) && "figure")}>{value}</dd>
     </div>
   );
 }
 
 function Figure({ label, value, tone }: { label: string; value: string; tone?: "good" | "bad" }) {
   return (
-    <div>
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={cn("figure text-sm font-bold", tone === "good" ? "text-secondary" : tone === "bad" ? "text-destructive" : "text-foreground")}>{value}</p>
+    <div className="min-w-0 px-3 py-2">
+      <p className="text-body-sm text-muted-foreground">{label}</p>
+      <p className={cn("figure font-headline text-title-md", tone === "good" ? "text-success" : tone === "bad" ? "text-destructive" : "text-foreground")}>{value}</p>
     </div>
   );
 }
 
 function PresenceBadge({ status }: { status: AttendanceStatus }) {
-  const variant = status === "present" ? "secondary" : status === "leave" ? "outline" : status === "out" ? "default" : "destructive";
-  return <Badge variant={variant} className="text-[10px] whitespace-nowrap">{ATTENDANCE_LABEL[status]}</Badge>;
+  const variant = status === "present" ? "success" : status === "leave" ? "warning" : status === "out" ? "muted" : "destructive";
+  return <Badge variant={variant}>{ATTENDANCE_LABEL[status]}</Badge>;
 }
 
 function StateBadge({ state }: { state: LoanState }) {
-  const variant = state === "Paid" ? "secondary" : state === "Active" ? "outline" : "destructive";
-  return <Badge variant={variant} className="text-[10px] flex-shrink-0">{state}</Badge>;
+  const variant = state === "Paid" ? "success" : state === "Active" ? "default" : "destructive";
+  return <Badge variant={variant} className="shrink-0">{state}</Badge>;
 }
 
 /** Under the Loan outstanding figure: open loans, and the worst state among them (defaulted, overdue). */

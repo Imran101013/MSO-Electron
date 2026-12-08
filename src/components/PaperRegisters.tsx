@@ -2,13 +2,14 @@ import { useState, type ReactNode } from "react";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import { AlertTriangle, CheckCircle2, EyeOff, FileDown, FileUp, Loader2, Trash2, XCircle } from "lucide-react";
-import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DatePicker } from "@/components/ui/date-picker";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,6 +20,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import AmountsNote from "@/components/AmountsNote";
 import { useSettings } from "@/contexts/SettingsContext";
 import { ORGANIZATION_CONFIG } from "@/config/organization";
 import { backupDatabase } from "@/lib/backup";
@@ -44,6 +46,10 @@ const dayOf = (key: string) => {
   const [y, m, d] = key.slice(0, 10).split("-").map(Number);
   return new Date(y, m - 1, d);
 };
+
+/** The rose strip at the foot of a Settings panel that holds a destructive action. */
+const dangerStrip =
+  "flex flex-col gap-3 border-t border-destructive/20 bg-destructive-soft/30 px-4 py-3 sm:flex-row sm:items-center sm:justify-between";
 
 /** Takes a backup first; returns false (and says why) if it was cancelled or failed. */
 async function backupFirst(what: string): Promise<boolean> {
@@ -150,157 +156,151 @@ export function PaperRegistersCard() {
   if (config.registersHidden) return null;
 
   return (
-    <Card className="rounded-sm shadow-sm">
-      <div className="px-5 pt-4">
-        <div className="flex items-baseline justify-between gap-3">
-          <h3 className="text-base font-bold text-foreground">Moving from paper registers</h3>
-        </div>
-        <p className="text-sm text-muted-foreground mt-0.5 max-w-[90ch]">
-          The cut-over date is the last day kept in the paper registers. The balances on that day are brought in once from an Excel
-          file; from the next day, every entry is made in the app.
-        </p>
+    <Card className="overflow-hidden">
+      <div className="border-b border-border px-4 py-3">
+        <CardTitle className="text-foreground">Moving from Paper Registers</CardTitle>
+        <CardDescription className="mt-0.5 max-w-[90ch] text-body-sm">
+          The cut-over date is the last day kept in the paper registers. The balances on that day are brought in once from an Excel file;
+          from the next day, every entry is made in the app.{opening ? <> · <AmountsNote /></> : null}
+        </CardDescription>
       </div>
 
-      <div className="divide-y divide-border px-5">
-        {/* Cut-over date */}
-        <Row
-          label="Cut-over date"
-          help={
-            loading ? (
-              "Reading…"
-            ) : cutover ? (
-              <>
-                Records up to <span className="figure text-foreground">{fmt(cutover)}</span> are in the paper registers. The app keeps the
-                books from <span className="figure text-foreground">{fmt(firstBookDay(cutover))}</span>, and any contribution, loan,
-                repayment, reserve entry or profit distribution dated earlier is refused.
-              </>
-            ) : (
-              "Not set yet. Until it is, every date is open for entries."
-            )
-          }
-        >
-          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-            <div className="w-52">
-              <DatePicker
-                date={picked ?? (cutover ? dayOf(cutover) : undefined)}
-                onDateChange={setPicked}
-                placeholder="Last register day"
-                className="h-10 rounded-sm"
-              />
-            </div>
-            <Button type="button" onClick={() => pendingKey && saveDate(pendingKey)} disabled={!dateChanged || saving || !!opening} className="gap-2 rounded-sm">
-              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-              {cutover ? "Change date" : "Set date"}
-            </Button>
-            {cutover && !opening && (
-              <Button type="button" variant="ghost" onClick={() => saveDate(null)} disabled={saving} className="rounded-sm">
-                Remove
-              </Button>
-            )}
+      {/* Cut-over date */}
+      <Row
+        label="Cut-over date"
+        help={
+          loading ? (
+            "Reading…"
+          ) : cutover ? (
+            <>
+              Records up to <span className="figure font-semibold text-foreground">{fmt(cutover)}</span> are in the paper registers. The app
+              keeps the books from <span className="figure font-semibold text-foreground">{fmt(firstBookDay(cutover))}</span>, and any
+              contribution, loan, repayment, reserve entry or profit distribution dated earlier is refused.
+            </>
+          ) : (
+            "Not set yet. Until it is, every date is open for entries."
+          )
+        }
+      >
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+          <div className="w-52">
+            <DatePicker
+              date={picked ?? (cutover ? dayOf(cutover) : undefined)}
+              onDateChange={setPicked}
+              placeholder="Last register day"
+              className="figure"
+            />
           </div>
-          <span className="text-xs text-muted-foreground sm:text-right">
-            {opening ? "Remove the opening balances below to change the date." : "The date can't be set after any entry already in the app."}
-          </span>
-        </Row>
+          <Button type="button" onClick={() => pendingKey && saveDate(pendingKey)} disabled={!dateChanged || saving || !!opening}>
+            {saving ? <Loader2 className="animate-spin" /> : null}
+            {cutover ? "Change date" : "Set date"}
+          </Button>
+          {cutover && !opening && (
+            <Button type="button" variant="ghost" onClick={() => saveDate(null)} disabled={saving}>
+              Remove
+            </Button>
+          )}
+        </div>
+        <span className="text-body-sm text-muted-foreground sm:text-right">
+          {opening ? "Remove the opening balances below to change the date." : "The date can't be set after any entry already in the app."}
+        </span>
+      </Row>
 
-        {/* Opening balances */}
+      {/* Opening balances */}
+      <Row
+        label="Opening balances"
+        help={
+          <>
+            1. Download the template and fill it in from the registers: each member's savings, every loan still unpaid, and the reserve fund,
+            as at the cut-over date. 2. Import it: every row is checked and the totals are shown before anything is saved. Importing again
+            replaces the opening balances.
+          </>
+        }
+      >
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+          <Button type="button" variant="outline" onClick={downloadTemplate} disabled={!cutover || busy !== null}>
+            {busy === "template" ? <Loader2 className="animate-spin" /> : <FileDown />}
+            Download template
+          </Button>
+          <Button type="button" onClick={chooseFile} disabled={!cutover || busy !== null}>
+            {busy === "read" ? <Loader2 className="animate-spin" /> : <FileUp />}
+            {opening ? "Import again" : "Import filled file"}
+          </Button>
+        </div>
+        {cutover ? null : <span className="text-body-sm text-muted-foreground sm:text-right">Set the cut-over date first.</span>}
+      </Row>
+
+      {opening && (
+        <div className="flex items-start gap-3 border-b border-ledger-rule bg-muted/40 px-4 py-3">
+          <Badge variant="success" className="mt-px shrink-0">
+            Imported
+          </Badge>
+          <p className="text-body-md text-foreground">
+            <span className="figure">{format(new Date(opening.importedAt), settings.dateFormat)}</span>
+            {opening.fileName ? <span className="text-muted-foreground"> from {opening.fileName}</span> : null}:{" "}
+            <span className="figure font-semibold">{opening.members}</span> members with savings of{" "}
+            <span className="figure font-semibold">{money(opening.savings)}</span>, <span className="figure font-semibold">{opening.loans}</span> open
+            loan{opening.loans === 1 ? "" : "s"}, reserve fund <span className="figure font-semibold">{money(opening.reserve)}</span>
+            {opening.profit ? (
+              <>
+                , and the <span className="figure">{opening.profit.year}</span> profit not yet shared: bank profit{" "}
+                <span className="figure font-semibold">{money(opening.profit.bankProfit)}</span>, interest{" "}
+                <span className="figure font-semibold">{money(opening.profit.interest)}</span>, penalties{" "}
+                <span className="figure font-semibold">{money(opening.profit.penalties)}</span>,{" "}
+                <span className="figure font-semibold">{opening.profit.absences}</span> absences
+              </>
+            ) : null}
+            .
+          </p>
+        </div>
+      )}
+
+      {opening && (
         <Row
-          label="Opening balances"
+          label="Finished moving"
           help={
             <>
-              1. Download the template and fill it in from the registers: each member's savings, every loan still unpaid, and the reserve
-              fund, as at the cut-over date. 2. Import it: every row is checked and the totals are shown before anything is saved.
-              Importing again replaces the opening balances.
+              Once the opening balances agree with the registers, hide this section and Clear all records so neither is used by mistake. The
+              cut-over date and the imported balances stay as they are, and entries dated on or before{" "}
+              <span className="figure font-semibold text-foreground">{cutover ? fmt(cutover) : "the cut-over date"}</span> are still refused. Both
+              can be shown again from Data safety, below.
             </>
           }
         >
-          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-            <Button type="button" variant="outline" onClick={downloadTemplate} disabled={!cutover || busy !== null} className="gap-2 rounded-sm">
-              {busy === "template" ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
-              Download template
-            </Button>
-            <Button type="button" onClick={chooseFile} disabled={!cutover || busy !== null} className="gap-2 rounded-sm">
-              {busy === "read" ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileUp className="w-4 h-4" />}
-              {opening ? "Import again" : "Import filled file"}
-            </Button>
-          </div>
-          <span className="text-xs text-muted-foreground sm:text-right">{cutover ? "" : "Set the cut-over date first."}</span>
+          <Button type="button" variant="outline" onClick={hideSection} disabled={busy !== null}>
+            <EyeOff /> Hide this section
+          </Button>
         </Row>
-
-        {opening && (
-          <div className="flex items-start gap-3 py-3">
-            <Badge variant="secondary" className="mt-0.5 shrink-0">Imported</Badge>
-            <p className="text-sm text-foreground">
-              <span className="figure">{format(new Date(opening.importedAt), settings.dateFormat)}</span>
-              {opening.fileName ? <span className="text-muted-foreground"> from {opening.fileName}</span> : null}:{" "}
-              <span className="figure">{opening.members}</span> members with savings of <span className="figure">{money(opening.savings)}</span>,{" "}
-              <span className="figure">{opening.loans}</span> open loan{opening.loans === 1 ? "" : "s"}, reserve fund{" "}
-              <span className="figure">{money(opening.reserve)}</span>
-              {opening.profit ? (
-                <>
-                  , and the {opening.profit.year} profit not yet shared: bank profit <span className="figure">{money(opening.profit.bankProfit)}</span>, interest{" "}
-                  <span className="figure">{money(opening.profit.interest)}</span>, penalties <span className="figure">{money(opening.profit.penalties)}</span>,{" "}
-                  <span className="figure">{opening.profit.absences}</span> absences
-                </>
-              ) : null}
-              .
-            </p>
-          </div>
-        )}
-
-        {opening && (
-          <Row
-            label="Finished moving"
-            help={
-              <>
-                Once the opening balances agree with the registers, hide this section and Clear all records so neither is used by mistake.
-                The cut-over date and the imported balances stay as they are, and entries dated on or before{" "}
-                <span className="figure text-foreground">{cutover ? fmt(cutover) : "the cut-over date"}</span> are still refused. Both can be
-                shown again from Data safety, below.
-              </>
-            }
-          >
-            <Button type="button" variant="outline" onClick={hideSection} disabled={busy !== null} className="gap-2 rounded-sm">
-              <EyeOff className="w-4 h-4" /> Hide this section
-            </Button>
-          </Row>
-        )}
-      </div>
+      )}
 
       {opening && (
-        <div className="flex flex-col gap-3 border-t border-border bg-destructive/[0.04] px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className={dangerStrip}>
           <div>
-            <p className="text-sm font-medium text-foreground">Remove opening balances</p>
-            <p className="text-xs text-muted-foreground mt-0.5 max-w-[90ch]">
-              Takes out everything the import brought in, so the cut-over date can be changed. Not possible once repayments have been
-              recorded on an opening loan; import a corrected file instead.
+            <p className="text-label-lg text-foreground">Remove opening balances</p>
+            <p className="mt-0.5 max-w-[80ch] text-body-sm text-muted-foreground">
+              Takes out everything the import brought in, so the cut-over date can be changed. Not possible once repayments have been recorded
+              on an opening loan; import a corrected file instead.
             </p>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setRemoveOpen(true)}
-            disabled={busy !== null}
-            className="gap-2 rounded-sm shrink-0 border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
-          >
-            {busy === "remove" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+          <Button type="button" variant="danger" onClick={() => setRemoveOpen(true)} disabled={busy !== null} className="shrink-0">
+            {busy === "remove" ? <Loader2 className="animate-spin" /> : <Trash2 />}
             Remove opening balances
           </Button>
         </div>
       )}
 
       <AlertDialog open={removeOpen} onOpenChange={setRemoveOpen}>
-        <AlertDialogContent className="rounded-sm">
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Remove the opening balances?</AlertDialogTitle>
             <AlertDialogDescription>
-              The members' opening savings, the open loans and the reserve balance brought in from the registers are taken out. Members
-              the import added are removed too, unless something else has been recorded for them. A backup is saved first.
+              The members' opening savings, the open loans and the reserve balance brought in from the registers are taken out. Members the
+              import added are removed too, unless something else has been recorded for them. A backup is saved first.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="rounded-sm">Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={removeOpening} className="rounded-sm bg-destructive text-destructive-foreground hover:bg-destructive/90">
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={removeOpening} className={buttonVariants({ variant: "destructive" })}>
               Back up, then remove
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -312,12 +312,13 @@ export function PaperRegistersCard() {
   );
 }
 
+/** A setting row: label and help on the left, the controls (and a note under them) on the right. */
 function Row({ label, help, children }: { label: string; help: ReactNode; children: ReactNode }) {
   return (
-    <div className="grid gap-x-6 gap-y-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+    <div className="grid gap-x-8 gap-y-2 border-b border-ledger-rule px-4 py-3 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
       <div className="min-w-0">
-        <Label className="text-sm font-medium text-foreground">{label}</Label>
-        <p className="text-xs text-muted-foreground mt-1 leading-relaxed max-w-[90ch]">{help}</p>
+        <p className="text-label-lg text-foreground">{label}</p>
+        <p className="mt-0.5 max-w-[72ch] text-body-sm text-muted-foreground">{help}</p>
       </div>
       <div className="flex flex-col gap-1 sm:items-end">{children}</div>
     </div>
@@ -369,77 +370,96 @@ function ImportPreview({ check, replacing, onClose }: { check: OpeningCheck | nu
     : 0;
   return (
     <Dialog open={!!check} onOpenChange={(o) => { if (!o && !importing) onClose(); }}>
-      <DialogContent className="max-w-2xl rounded-sm max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-2xl gap-0 overflow-hidden p-0">
         {check && t && (
           <>
-            <DialogHeader>
-              <DialogTitle>Check the opening balances</DialogTitle>
-              <DialogDescription>
-                {check.fileName ? `${check.fileName} · ` : ""}balances as at <span className="figure">{fmt(check.cutoverDate)}</span>. Compare these totals
-                with the register totals before importing.
+            <div className="border-b border-border px-5 py-3.5 pr-14">
+              <DialogTitle>Check the Opening Balances</DialogTitle>
+              <DialogDescription className="mt-0.5">
+                {check.fileName ? `${check.fileName} · ` : ""}balances as at <span className="figure">{fmt(check.cutoverDate)}</span>. Compare these
+                totals with the register totals before importing.
               </DialogDescription>
-            </DialogHeader>
+            </div>
 
-            <dl className="min-w-0 rounded-sm border border-border px-4 py-3 space-y-2 text-sm">
-              <Total label="Members" value={t.members.toLocaleString()} />
-              <Total label="Total savings" value={money(t.savings)} />
-              <Total label="Open loans" value={t.loans.toLocaleString()} />
-              <Total label="Still owed on those loans" note="lent + interest + penalties − repaid" value={money(t.owed)} />
-              <Total label="Reserve fund" value={money(t.reserve)} />
+            <div className="flex max-h-[70vh] flex-col gap-5 overflow-y-auto p-5">
+              <Totals title={<>Balances on <span className="figure">{fmt(check.cutoverDate)}</span></>}>
+                <Total label="Members" value={t.members.toLocaleString()} />
+                <Total label="Total savings" value={money(t.savings)} />
+                <Total label="Open loans" value={t.loans.toLocaleString()} />
+                <Total label="Still owed on those loans" note="lent + interest + penalties − repaid" value={money(t.owed)} />
+                <Total label="Reserve fund" value={money(t.reserve)} />
+              </Totals>
+
               {check.profit && (
-                <div className="border-t border-border pt-2 space-y-2">
-                  <p className="text-xs font-semibold text-foreground">Profit for {check.profit.year} not yet shared (July {check.profit.year + 1} AGM)</p>
-                  <Total label="Bank profit" value={money(check.profit.bankProfit)} />
-                  <Total label="Loan interest collected" value={money(check.profit.interest)} />
-                  <Total label="Late penalties collected" value={money(check.profit.penalties)} />
-                  <Total label="Absences" note="meetings members were marked absent at" value={t.absences.toLocaleString()} />
-                  <Total label="Absence charges" note={`${chargedAbsences.toLocaleString()} × ${fine.toLocaleString()}`} value={money(absenceCharges)} />
-                  <Total label={`Total profit for ${check.profit.year}`} value={money(profitTotal)} strong />
-                  <p className="text-xs text-muted-foreground">
+                <div className="flex flex-col gap-2">
+                  <Totals
+                    title={
+                      <>
+                        Profit for <span className="figure">{check.profit.year}</span> not yet shared (July{" "}
+                        <span className="figure">{check.profit.year + 1}</span> AGM)
+                      </>
+                    }
+                  >
+                    <Total label="Bank profit" value={money(check.profit.bankProfit)} />
+                    <Total label="Loan interest collected" value={money(check.profit.interest)} />
+                    <Total label="Late penalties collected" value={money(check.profit.penalties)} />
+                    <Total label="Absences" note="meetings members were marked absent at" value={t.absences.toLocaleString()} />
+                    <Total label="Absence charges" note={`${chargedAbsences.toLocaleString()} × ${fine.toLocaleString()}`} value={money(absenceCharges)} />
+                    <Total label={`Total profit for ${check.profit.year}`} value={money(profitTotal)} strong />
+                  </Totals>
+                  <p className="text-body-sm text-muted-foreground">
                     Absence charges are taken from members' savings at the AGM
-                    {chargedAbsences < t.absences ? "; members with no savings pay none" : ""}. They are not money in the bank, so the bank
-                    balance below leaves them out.
+                    {chargedAbsences < t.absences ? "; members with no savings pay none" : ""}. They are not money in the bank, so the bank balance
+                    below leaves them out.
                   </p>
                 </div>
               )}
-              <div className="border-t border-border pt-2">
-                <Total
-                  label="Money in the bank, worked out"
-                  note={check.profit ? "savings + reserve + profit not yet shared − what is still out on loan" : "savings + reserve − what is still out on loan"}
-                  value={money(t.bank)}
-                  strong
-                />
-                <p className="text-xs text-muted-foreground mt-1">Should match the bank statement for the cut-over date.</p>
+
+              <div className="flex flex-col gap-2">
+                <Totals>
+                  <Total
+                    label="Money in the bank, worked out"
+                    note={check.profit ? "savings + reserve + profit not yet shared − what is still out on loan" : "savings + reserve − what is still out on loan"}
+                    value={money(t.bank)}
+                    strong
+                  />
+                </Totals>
+                <p className="text-body-sm text-muted-foreground">Should match the bank statement for the cut-over date.</p>
               </div>
-            </dl>
 
-            {check.problems.length > 0 ? (
-              <IssueList
-                tone="bad"
-                title={`${check.problems.length} problem${check.problems.length === 1 ? "" : "s"} to fix in the file first`}
-                items={check.problems}
-              />
-            ) : (
-              <p className="flex items-center gap-2 text-sm text-secondary">
-                <CheckCircle2 className="w-4 h-4 shrink-0" /> No problems found. The file can be imported.
-              </p>
-            )}
-            {check.warnings.length > 0 && (
-              <IssueList tone="warn" title={`${check.warnings.length} thing${check.warnings.length === 1 ? "" : "s"} to check`} items={check.warnings} />
-            )}
-            {replacing && check.problems.length === 0 && (
-              <p className="text-xs text-muted-foreground">This replaces the opening balances imported earlier. Entries made in the app since the cut-over stay as they are.</p>
-            )}
+              {check.problems.length > 0 ? (
+                <IssueList
+                  tone="bad"
+                  title={`${check.problems.length} problem${check.problems.length === 1 ? "" : "s"} to fix in the file first`}
+                  items={check.problems}
+                />
+              ) : (
+                <p className="flex items-center gap-2 rounded-lg border border-success/30 bg-success-soft/60 px-3 py-2 text-label-lg text-success-soft-foreground">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-success" /> No problems found. The file can be imported.
+                </p>
+              )}
+              {check.warnings.length > 0 && (
+                <IssueList tone="warn" title={`${check.warnings.length} thing${check.warnings.length === 1 ? "" : "s"} to check`} items={check.warnings} />
+              )}
+              {replacing && check.problems.length === 0 && (
+                <p className="text-body-sm text-muted-foreground">
+                  This replaces the opening balances imported earlier. Entries made in the app since the cut-over stay as they are.
+                </p>
+              )}
+            </div>
 
-            <DialogFooter className="gap-2 sm:gap-2">
-              <Button type="button" variant="ghost" onClick={onClose} disabled={importing} className="rounded-sm">
-                {check.problems.length > 0 ? "Close and fix the file" : "Cancel"}
-              </Button>
-              <Button type="button" onClick={runImport} disabled={importing || check.problems.length > 0} className="gap-2 rounded-sm">
-                {importing ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileUp className="w-4 h-4" />}
-                {importing ? "Importing…" : "Back up, then import"}
-              </Button>
-            </DialogFooter>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/50 px-5 py-3">
+              <AmountsNote />
+              <div className="flex gap-2">
+                <Button type="button" variant="outline" onClick={onClose} disabled={importing}>
+                  {check.problems.length > 0 ? "Close and fix the file" : "Cancel"}
+                </Button>
+                <Button type="button" onClick={runImport} disabled={importing || check.problems.length > 0}>
+                  {importing ? <Loader2 className="animate-spin" /> : <FileUp />}
+                  {importing ? "Importing…" : "Back up, then import"}
+                </Button>
+              </div>
+            </div>
           </>
         )}
       </DialogContent>
@@ -447,18 +467,34 @@ function ImportPreview({ check, replacing, onClose }: { check: OpeningCheck | nu
   );
 }
 
+/** A small ruled table of totals: an optional head on the wash, one figure per row. */
+function Totals({ title, children }: { title?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="overflow-hidden rounded-lg border border-border">
+      <Table>
+        {title && (
+          <TableHeader>
+            <TableRow>
+              <TableHead className="px-3">{title}</TableHead>
+              <TableHead className="num px-3">Total</TableHead>
+            </TableRow>
+          </TableHeader>
+        )}
+        <TableBody>{children}</TableBody>
+      </Table>
+    </div>
+  );
+}
+
 function Total({ label, note, value, strong }: { label: string; note?: string; value: string; strong?: boolean }) {
   return (
-    <div className="flex items-baseline gap-2">
-      <dt className="flex min-w-0 flex-1 items-baseline gap-2">
-        <span className={cn("min-w-0 truncate", strong ? "font-semibold text-foreground" : "text-foreground")}>
-          {label}
-          {note && <span className="ml-1.5 text-xs text-muted-foreground">({note})</span>}
-        </span>
-        <span aria-hidden className="min-w-4 flex-1 -translate-y-1 border-b border-dotted border-border" />
-      </dt>
-      <dd className={cn("figure shrink-0", strong ? "font-bold" : "font-semibold")}>{value}</dd>
-    </div>
+    <TableRow className={cn(strong && "ledger-total")}>
+      <TableCell className="px-3 py-1.5">
+        <span className={cn(strong ? "font-semibold" : "font-normal", "text-foreground")}>{label}</span>
+        {note && <span className="ml-1.5 text-body-sm font-normal text-muted-foreground">({note})</span>}
+      </TableCell>
+      <TableCell className={cn("num px-3 py-1.5 figure", strong ? "font-bold" : "font-semibold")}>{value}</TableCell>
+    </TableRow>
   );
 }
 
@@ -466,18 +502,41 @@ function IssueList({ tone, title, items }: { tone: "bad" | "warn"; title: string
   const Icon = tone === "bad" ? XCircle : AlertTriangle;
   const paged = usePaged(items);
   return (
-    <div className={cn("rounded-sm border px-4 py-3", tone === "bad" ? "border-destructive/40 bg-destructive/[0.04]" : "border-accent/50 bg-accent/10")}>
-      <p className={cn("flex items-center gap-2 text-sm font-semibold", tone === "bad" ? "text-destructive" : "text-primary")}>
-        <Icon className="w-4 h-4 shrink-0" /> {title}
+    <div
+      className={cn(
+        "overflow-hidden rounded-lg border",
+        tone === "bad" ? "border-destructive/40 bg-destructive-soft/40" : "border-warning/40 bg-warning-soft/50",
+      )}
+    >
+      <p
+        className={cn(
+          "flex items-center gap-2 border-b px-3 py-2 text-label-lg",
+          tone === "bad" ? "border-destructive/20 text-destructive" : "border-warning/25 text-warning",
+        )}
+      >
+        <Icon className="h-4 w-4 shrink-0" /> {title}
       </p>
-      <ul className="mt-2 space-y-1 text-xs text-foreground">
+      <ul className={cn("divide-y px-3 text-body-sm text-foreground", tone === "bad" ? "divide-destructive/15" : "divide-warning/20")}>
         {paged.rows.map((it, i) => (
-          <li key={paged.offset + i}>
-            <span className="font-medium">{it.sheet}{it.row ? `, row ${it.row}` : ""}:</span> {it.message}
+          <li key={paged.offset + i} className="py-1.5">
+            <span className="font-semibold">
+              {it.sheet}
+              {it.row ? (
+                <>
+                  , row <span className="figure">{it.row}</span>
+                </>
+              ) : null}
+              :
+            </span>{" "}
+            {it.message}
           </li>
         ))}
       </ul>
-      <TablePager paged={paged} noun={tone === "bad" ? "problems" : "things to check"} className="mt-2 px-0" />
+      <TablePager
+        paged={paged}
+        noun={tone === "bad" ? "problems" : "things to check"}
+        className={cn("px-3", tone === "bad" ? "border-destructive/20" : "border-warning/25")}
+      />
     </div>
   );
 }
@@ -545,18 +604,18 @@ export function ClearRecordsStrip() {
       }
     };
     return (
-      <div className="flex flex-col gap-3 border-t border-border px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-xs text-muted-foreground max-w-[90ch]">
+      <div className="flex flex-col gap-3 border-t border-border bg-muted/40 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <p className="max-w-[90ch] text-body-sm text-muted-foreground">
           Moved from the paper registers
           {config.cutoverDate ? (
             <>
-              {" "}on <span className="figure text-foreground">{format(dayOf(config.cutoverDate), settings.dateFormat)}</span>
+              {" "}on <span className="figure font-semibold text-foreground">{format(dayOf(config.cutoverDate), settings.dateFormat)}</span>
             </>
           ) : null}
           . The paper-registers section and Clear all records are hidden.
         </p>
-        <Button type="button" variant="ghost" size="sm" onClick={showAgain} disabled={showing} className="gap-2 rounded-sm shrink-0 text-muted-foreground">
-          {showing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+        <Button type="button" variant="ghost" size="sm" onClick={showAgain} disabled={showing} className="shrink-0 text-muted-foreground">
+          {showing ? <Loader2 className="animate-spin" /> : null}
           Show again
         </Button>
       </div>
@@ -564,27 +623,21 @@ export function ClearRecordsStrip() {
   }
 
   return (
-    <div className="flex flex-col gap-3 border-t border-border bg-destructive/[0.04] px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className={dangerStrip}>
       <div>
-        <p className="text-sm font-medium text-foreground">Clear all records</p>
-        <p className="text-xs text-muted-foreground mt-0.5 max-w-[90ch]">
-          Deletes every member, meeting, contribution, loan and reserve entry, for removing test data before the real start. The login
-          details, the settings and the cut-over date stay.
+        <p className="text-label-lg text-foreground">Clear all records</p>
+        <p className="mt-0.5 max-w-[80ch] text-body-sm text-muted-foreground">
+          Deletes every member, meeting, contribution, loan and reserve entry, for removing test data before the real start. The login details,
+          the settings and the cut-over date stay.
         </p>
       </div>
-      <Button
-        type="button"
-        variant="outline"
-        onClick={start}
-        disabled={clearing}
-        className="gap-2 rounded-sm shrink-0 border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
-      >
-        {clearing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+      <Button type="button" variant="danger" onClick={start} disabled={clearing} className="shrink-0">
+        {clearing ? <Loader2 className="animate-spin" /> : <Trash2 />}
         {clearing ? "Clearing…" : "Clear all records"}
       </Button>
 
       <AlertDialog open={open} onOpenChange={setOpen}>
-        <AlertDialogContent className="rounded-sm">
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete every record?</AlertDialogTitle>
             <AlertDialogDescription asChild>
@@ -594,17 +647,15 @@ export function ClearRecordsStrip() {
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <div className="space-y-1.5">
-            <Label htmlFor="confirm-clear" className="text-xs font-medium">Type CLEAR to confirm</Label>
-            <Input id="confirm-clear" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" className="rounded-sm" />
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="confirm-clear" className="text-label-sm font-semibold text-foreground">
+              Type <span className="font-mono text-destructive">CLEAR</span> to confirm
+            </Label>
+            <Input id="confirm-clear" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} className="font-mono" />
           </div>
           <AlertDialogFooter>
-            <AlertDialogCancel className="rounded-sm">Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={run}
-              disabled={typed.trim().toUpperCase() !== "CLEAR"}
-              className="rounded-sm bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={run} disabled={typed.trim().toUpperCase() !== "CLEAR"} className={buttonVariants({ variant: "destructive" })}>
               Back up, then clear
             </AlertDialogAction>
           </AlertDialogFooter>

@@ -2,10 +2,23 @@ import { clsx, type ClassValue } from "clsx";
 import { extendTailwindMerge } from "tailwind-merge";
 import { format, parse, isValid } from "date-fns";
 
-// The soft-UI shadows from tailwind.config.ts, so `shadow-press` replaces `shadow-xs` the way two
-// built-in sizes replace each other (tailwind-merge would otherwise take them for shadow colours).
+// The extra shadows and the named type sizes from tailwind.config.ts, so tailwind-merge treats
+// `shadow-press` as a shadow size and `text-headline-lg` as a font size. Otherwise it takes them
+// for colours, and `text-headline-lg text-foreground` would lose the size.
 const twMerge = extendTailwindMerge({
-  extend: { classGroups: { shadow: [{ shadow: ["press", "press-fill", "bar"] }] } },
+  extend: {
+    classGroups: {
+      shadow: [{ shadow: ["press", "press-fill", "bar"] }],
+      "font-size": [
+        {
+          text: [
+            "display-lg", "headline-lg", "headline-md", "title-md", "body-md", "body-sm",
+            "label-lg", "label-sm", "mono-sm",
+          ],
+        },
+      ],
+    },
+  },
 });
 
 export function cn(...inputs: ClassValue[]) {

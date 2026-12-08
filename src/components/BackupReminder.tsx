@@ -36,25 +36,27 @@ export default function BackupReminder() {
   };
 
   return (
-    <div className="flex flex-col gap-3 rounded-sm border border-accent/50 bg-accent/10 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex items-center gap-3">
-        <div className="w-9 h-9 rounded-sm border-2 border-accent/50 bg-accent/15 text-primary flex items-center justify-center shrink-0">
-          <DatabaseBackup className="w-4 h-4" />
-        </div>
-        <div>
-          <p className="text-sm font-semibold text-foreground">{why}</p>
-          <p className="text-xs text-muted-foreground mt-0.5">Every record is stored only on this computer. A backup saves it all to a file you choose.</p>
-        </div>
+    // The attention strip (MSO Ledger): a seal-gold hairline on a pale amber wash.
+    <section
+      aria-label="Backup reminder"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-seal-gold bg-warning-soft/40 px-4 py-3 dark:bg-card"
+    >
+      <div className="flex min-w-0 items-center gap-3">
+        <DatabaseBackup aria-hidden className="h-5 w-5 shrink-0 text-warning" />
+        <p className="min-w-0 text-[13px] leading-[19px]">
+          <span className="font-semibold text-foreground">{why}</span>{" "}
+          <span className="text-muted-foreground">Every record is stored only on this computer. A backup saves it all to a file you choose.</span>
+        </p>
       </div>
-      <div className="flex items-center gap-2 shrink-0">
-        <Button asChild variant="ghost" size="sm" className="rounded-sm">
-          <Link to="/settings">Reminder settings</Link>
-        </Button>
-        <Button size="sm" onClick={runBackup} disabled={busy} className="gap-2 rounded-sm">
-          {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <DatabaseBackup className="w-3.5 h-3.5" />}
+      <div className="flex shrink-0 items-center gap-2">
+        <Button size="sm" onClick={runBackup} disabled={busy}>
+          {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           {busy ? "Backing up…" : "Back up now"}
         </Button>
+        <Button asChild variant="outline" size="sm">
+          <Link to="/settings">Reminder settings</Link>
+        </Button>
       </div>
-    </div>
+    </section>
   );
 }

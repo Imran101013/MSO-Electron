@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { Loader2, LogOut, Wallet } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { DatePicker } from "@/components/ui/date-picker";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useBooksConfig } from "@/lib/books";
 import { cn } from "@/lib/utils";
@@ -34,6 +35,9 @@ const CHOICES: { value: ShortfallChoice; title: string; note: string }[] = [
 ];
 
 const todayKey = () => format(new Date(), "yyyy-MM-dd");
+
+/** A field's label (MSO Ledger): 11px semibold above the control. */
+const fieldLabel = "text-label-sm text-foreground";
 
 /**
  * Leaves MSO: works out a member's settlement (utils/settlement.ts) for the date chosen and records
@@ -127,139 +131,161 @@ export default function SettleMemberDialog({ memberId, memberName, kind, open, o
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-[640px] flex flex-col max-h-[90vh] p-0 gap-0 overflow-hidden rounded-sm ledger-sheet">
-          <div className="flex items-center gap-4 px-6 py-5 border-b bg-muted/30 flex-shrink-0">
-            <div className="w-10 h-10 rounded-sm border-2 border-primary/40 bg-primary/10 flex items-center justify-center flex-shrink-0">
-              {leaving ? <LogOut className="w-5 h-5 text-primary" /> : <Wallet className="w-5 h-5 text-primary" />}
-            </div>
-            <div className="min-w-0">
-              <DialogTitle className="text-base font-bold text-foreground truncate">{title}</DialogTitle>
-              <DialogDescription className="text-xs text-muted-foreground">
-                {leaving
-                  ? "Their savings are paid out by cheque, after their absence charges for the year so far, their loans and the bank's charge on the cheque."
-                  : "A balance credited after they left (their dividend at the AGM), paid out or collected; any loan still owed is set off first."}
-              </DialogDescription>
-            </div>
+        <DialogContent className="flex max-h-[92vh] max-w-2xl flex-col gap-0 overflow-hidden p-0">
+          <div className="shrink-0 border-b border-border px-5 py-3.5 pr-14">
+            <DialogTitle className="truncate">{title}</DialogTitle>
+            <DialogDescription>
+              {leaving
+                ? "Their savings are paid out by cheque, after their absence charges for the year so far, their loans and the bank's charge on the cheque."
+                : "A balance credited after they left (their dividend at the AGM), paid out or collected; any loan still owed is set off first."}
+            </DialogDescription>
           </div>
 
-          <div className="overflow-y-auto flex-1 px-6 py-5 space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">{leaving ? "Leaving date" : "Date"}</Label>
+          <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-5 [&>*]:shrink-0">
+            {/* What the settlement is worked out from: the date and, for a large cheque, the bank's charge. */}
+            <div className="grid grid-cols-12 gap-3">
+              <div className="col-span-12 flex flex-col gap-1 sm:col-span-6">
+                <Label className={fieldLabel}>{leaving ? "Leaving date" : "Date"}</Label>
                 <DatePicker date={date} onDateChange={(d) => d && setDate(d)} disabledThrough={books.cutoverDate} />
               </div>
-            </div>
-
-            {!plan ? (
-              <div className="flex items-center justify-center py-10 text-sm text-muted-foreground">
-                {loadError ? <span className="text-destructive">{loadError}</span> : <Loader2 className="w-5 h-5 animate-spin text-primary" />}
-              </div>
-            ) : (
-              <>
-                <dl className="space-y-1.5 text-sm rounded-sm border border-border/60 p-4">
-                  <Line label={leaving ? "Savings balance" : "Balance"} value={amount(plan.facts.savings)} strong />
-                  {leaving && (
-                    <Line
-                      sign="−"
-                      label={`Absence charges for ${plan.facts.absenceYear} so far`}
-                      note={plan.absences ? `${plan.absences} × ${amount(plan.absenceFine)}` : "no absences"}
-                      value={amount(plan.absenceCharge)}
-                    />
-                  )}
-                  {plan.loans.map((l) => (
-                    <Line
-                      key={l.id}
-                      sign="−"
-                      label={`Loan of ${amount(l.amount)} from ${day(l.date)}`}
-                      note={l.offset + 0.005 < l.owed ? `owes ${amount(l.owed)}; ${amount(l.offset)} set off` : `owes ${amount(l.owed)}${l.status === "defaulted" ? ", defaulted" : ""}`}
-                      value={amount(l.offset)}
-                    />
-                  ))}
-                  {plan.bankChargeApplies && <Line sign="−" label="Bank charge on the cheque" note={`above ${amount(Number(settings.bankChargeThreshold) || 0)}`} value={amount(plan.bankCharge)} />}
-                  <Line
-                    sign="="
-                    label={plan.chequeAmount < -0.005 ? "To collect from the member" : "Cheque to the member"}
-                    value={amount(Math.abs(plan.chequeAmount))}
-                    strong
-                    rule
-                    tone={plan.chequeAmount < -0.005 ? "bad" : "good"}
-                  />
-                </dl>
-
-                {leaving && plan.absences > 0 && (
-                  <p className="text-xs text-muted-foreground">
-                    Absent at the meetings of {plan.facts.absenceDates.map(day).join(", ")}. These charges are part of the {plan.facts.absenceYear} profit, shared at the next AGM.
-                  </p>
-                )}
-                {plan.facts.pendingShareYear !== null && (
-                  <p className="rounded-sm border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground">
-                    {memberName} still gets a share of the {plan.facts.pendingShareYear} profit. It is credited to their savings at the AGM, less their {plan.facts.pendingShareYear} absence charges; then settle it from their details with Settle balance.
-                  </p>
-                )}
-
-                {plan.bankChargeApplies && (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="settle-bank-charge" className="text-xs font-medium">Bank charge on the cheque</Label>
+              {plan?.bankChargeApplies && (
+                <>
+                  <div className="col-span-12 flex flex-col gap-1 sm:col-span-6">
+                    <Label htmlFor="settle-bank-charge" className={fieldLabel}>Bank charge on the cheque</Label>
                     <Input
                       id="settle-bank-charge"
                       inputMode="decimal"
                       placeholder="0"
                       value={bankCharge}
                       onChange={(e) => setBankCharge(e.target.value)}
-                      className={cn("h-9 max-w-[220px]", badBankCharge && "border-destructive")}
+                      className={cn("figure text-right", badBankCharge && "border-destructive")}
                     />
-                    <p className="text-xs text-muted-foreground">
-                      The cheque is above {money(Number(settings.bankChargeThreshold) || 0)}, so the bank charges for it. It comes out of the member's money.
-                    </p>
                   </div>
+                  <p className="col-span-12 text-body-sm text-muted-foreground">
+                    The cheque is above {money(Number(settings.bankChargeThreshold) || 0)}, so the bank charges for it. It comes out of the member's money.
+                  </p>
+                </>
+              )}
+            </div>
+
+            {!plan ? (
+              <div className="flex items-center justify-center py-10 text-body-md text-muted-foreground">
+                {loadError ? <span className="text-destructive">{loadError}</span> : <Loader2 className="w-5 h-5 animate-spin text-primary" />}
+              </div>
+            ) : (
+              <>
+                {/* The settlement worked out, as a small ledger: the balance, what comes off it, and the cheque. */}
+                <div className="overflow-hidden rounded-lg border border-border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="pl-4">Particulars</TableHead>
+                        <TableHead className="num w-40 pr-4">Amount</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      <Line label={leaving ? "Savings balance" : "Balance"} value={amount(plan.facts.savings)} strong />
+                      {leaving && (
+                        <Line
+                          sign="−"
+                          label={`Absence charges for ${plan.facts.absenceYear} so far`}
+                          note={plan.absences ? `${plan.absences} × ${amount(plan.absenceFine)}` : "no absences"}
+                          value={amount(plan.absenceCharge)}
+                          tone={plan.absenceCharge > 0.005 ? "bad" : undefined}
+                        />
+                      )}
+                      {plan.loans.map((l) => (
+                        <Line
+                          key={l.id}
+                          sign="−"
+                          label={`Loan of ${amount(l.amount)} from ${day(l.date)}`}
+                          note={l.offset + 0.005 < l.owed ? `owes ${amount(l.owed)}; ${amount(l.offset)} set off` : `owes ${amount(l.owed)}${l.status === "defaulted" ? ", defaulted" : ""}`}
+                          value={amount(l.offset)}
+                        />
+                      ))}
+                      {plan.bankChargeApplies && (
+                        <Line sign="−" label="Bank charge on the cheque" note={`above ${amount(Number(settings.bankChargeThreshold) || 0)}`} value={amount(plan.bankCharge)} tone={plan.bankCharge > 0.005 ? "bad" : undefined} />
+                      )}
+                    </TableBody>
+                    <TableFooter>
+                      <Line
+                        sign="="
+                        label={plan.chequeAmount < -0.005 ? "To collect from the member" : "Cheque to the member"}
+                        value={amount(Math.abs(plan.chequeAmount))}
+                        strong
+                        tone={plan.chequeAmount < -0.005 ? "bad" : "good"}
+                      />
+                    </TableFooter>
+                  </Table>
+                </div>
+
+                {leaving && plan.absences > 0 && (
+                  <p className="figure text-body-sm text-muted-foreground">
+                    Absent at the meetings of {plan.facts.absenceDates.map(day).join(", ")}. These charges are part of the {plan.facts.absenceYear} profit, shared at the next AGM.
+                  </p>
+                )}
+                {plan.facts.pendingShareYear !== null && (
+                  <p className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-body-sm text-foreground">
+                    {memberName} still gets a share of the {plan.facts.pendingShareYear} profit. It is credited to their savings at the AGM, less their {plan.facts.pendingShareYear} absence charges; then settle it from their details with Settle balance.
+                  </p>
                 )}
 
                 {plan.shortfall > 0.005 && (
-                  <div className="space-y-2">
-                    <p className="text-sm font-semibold text-foreground">
-                      The loans are {money(plan.shortfall)} more than {leaving ? "the savings left" : "the balance"}. What did the committee decide?
+                  // The committee's decision when the loans are more than the money left.
+                  <div className="flex flex-col gap-2.5 rounded-lg border border-seal-gold bg-muted/60 p-3">
+                    <p className="figure flex items-start gap-2 text-label-lg text-foreground">
+                      <AlertTriangle className="mt-px h-4 w-4 shrink-0 text-warning" />
+                      <span>The loans are {money(plan.shortfall)} more than {leaving ? "the savings left" : "the balance"}. What did the committee decide?</span>
                     </p>
-                    <div role="radiogroup" aria-label="The committee's decision" className="grid gap-2">
-                      {CHOICES.map((c) => (
-                        <button
-                          key={c.value}
-                          type="button"
-                          role="radio"
-                          aria-checked={choice === c.value}
-                          onClick={() => setChoice(c.value)}
-                          className={cn(
-                            "rounded-sm border px-3 py-2 text-left transition-colors",
-                            choice === c.value ? "border-primary bg-primary/10" : "border-border hover:bg-muted/50",
-                          )}
-                        >
-                          <span className="block text-sm font-medium text-foreground">{c.title}</span>
-                          <span className="block text-xs text-muted-foreground">{c.note}</span>
-                        </button>
-                      ))}
+                    <div role="radiogroup" aria-label="The committee's decision" className="grid gap-2 sm:grid-cols-3">
+                      {CHOICES.map((c) => {
+                        const chosen = choice === c.value;
+                        return (
+                          <button
+                            key={c.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={chosen}
+                            onClick={() => setChoice(c.value)}
+                            className={cn(
+                              "flex items-start gap-2 rounded-sm border bg-card px-3 py-2 text-left transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                              chosen ? "border-primary ring-1 ring-primary" : "border-border hover:bg-muted",
+                            )}
+                          >
+                            <span aria-hidden className={cn("mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border", chosen ? "border-primary" : "border-muted-foreground/60")}>
+                              {chosen && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
+                            </span>
+                            <span className="min-w-0">
+                              <span className="block text-label-lg text-foreground">{c.title}</span>
+                              <span className="block text-body-sm text-muted-foreground">{c.note}</span>
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
 
-                {plan.chequeAmount > 0.005 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="settle-cheque" className="text-xs font-medium">Cheque no. <span className="text-muted-foreground font-normal">(optional)</span></Label>
-                      <Input id="settle-cheque" value={chequeNo} onChange={(e) => setChequeNo(e.target.value)} className="h-9" />
+                <div className="grid grid-cols-12 gap-3">
+                  {plan.chequeAmount > 0.005 && (
+                    <div className="col-span-12 flex flex-col gap-1 sm:col-span-6">
+                      <Label htmlFor="settle-cheque" className={fieldLabel}>Cheque no. <span className="font-normal text-muted-foreground">(optional)</span></Label>
+                      <Input id="settle-cheque" value={chequeNo} onChange={(e) => setChequeNo(e.target.value)} className="font-mono" />
                     </div>
+                  )}
+                  <div className="col-span-12 flex flex-col gap-1">
+                    <Label htmlFor="settle-notes" className={fieldLabel}>Notes <span className="font-normal text-muted-foreground">(optional)</span></Label>
+                    <Textarea id="settle-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. the committee's decision at the meeting" />
                   </div>
-                )}
-                <div className="space-y-1.5">
-                  <Label htmlFor="settle-notes" className="text-xs font-medium">Notes <span className="text-muted-foreground font-normal">(optional)</span></Label>
-                  <Textarea id="settle-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. the committee's decision at the meeting" />
                 </div>
 
                 {plan.receivedFromMember > 0.005 && (
-                  <p className="text-xs font-medium text-foreground">
+                  <p className="figure text-label-lg text-foreground">
                     {memberName} pays MSO {money(plan.receivedFromMember)} at the settlement{plan.loanPaidCash > 0.005 ? ` (${money(plan.loanPaidCash)} to clear the loans)` : ""}.
                   </p>
                 )}
                 {(plan.problems.length > 0 || badBankCharge) && (
-                  <ul className="space-y-1 rounded-sm border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                  <ul className="space-y-1 rounded-lg border border-destructive/40 bg-destructive-soft/30 px-3 py-2 text-body-sm text-destructive">
                     {badBankCharge && <li>Enter the bank charge as an amount.</li>}
                     {plan.problems.map((p) => <li key={p}>{p}</li>)}
                   </ul>
@@ -268,21 +294,24 @@ export default function SettleMemberDialog({ memberId, memberName, kind, open, o
             )}
           </div>
 
-          <div className="flex-shrink-0 flex justify-end gap-3 px-6 py-4 border-t bg-muted/20">
-            <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button type="button" size="sm" disabled={!plan || plan.problems.length > 0 || badBankCharge || saving} onClick={() => setConfirmOpen(true)}>
-              {action}
-            </Button>
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-muted/50 px-5 py-3">
+            <span className="text-xs text-muted-foreground">Amounts in {settings.currency}</span>
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+              <Button type="button" disabled={!plan || plan.problems.length > 0 || badBankCharge || saving} onClick={() => setConfirmOpen(true)}>
+                {action}
+              </Button>
+            </div>
           </div>
         </DialogContent>
       </Dialog>
 
       <AlertDialog open={confirmOpen} onOpenChange={(o) => !saving && setConfirmOpen(o)}>
-        <AlertDialogContent>
+        <AlertDialogContent className="max-w-md">
           <AlertDialogHeader>
             <AlertDialogTitle>{leaving ? `Record ${memberName} leaving MSO?` : "Record this settlement?"}</AlertDialogTitle>
             <AlertDialogDescription asChild>
-              <div className="space-y-2 text-sm text-muted-foreground">
+              <div className="figure space-y-2 text-body-md text-muted-foreground">
                 {plan && (
                   <>
                     <p>
@@ -317,18 +346,20 @@ export default function SettleMemberDialog({ memberId, memberName, kind, open, o
   );
 }
 
-function Line({ label, note, value, sign, strong, rule, tone }: { label: string; note?: string; value: string; sign?: string; strong?: boolean; rule?: boolean; tone?: "good" | "bad" }): ReactNode {
+/** A line of the worked-out settlement: its sign, what it is (with a note), and the amount. */
+function Line({ label, note, value, sign, strong, tone }: { label: string; note?: string; value: string; sign?: string; strong?: boolean; tone?: "good" | "bad" }) {
   return (
-    <div className={cn("flex items-baseline gap-2", rule && "mt-1.5 border-t border-foreground/60 pt-1.5")}>
-      <dt className="flex min-w-0 flex-1 items-baseline gap-2">
-        <span className="w-3 shrink-0 text-muted-foreground">{sign ?? ""}</span>
-        <span className={cn("min-w-0", strong ? "font-semibold text-foreground" : "text-muted-foreground")}>
-          {label}
-          {note && <span className="ml-1.5 text-xs text-muted-foreground">({note})</span>}
+    <TableRow>
+      <TableCell className="py-1.5 pl-4">
+        <span className="flex items-baseline gap-2">
+          <span className="w-3 shrink-0 text-muted-foreground">{sign ?? ""}</span>
+          <span className={cn("min-w-0", strong ? "font-semibold text-foreground" : "text-foreground")}>
+            {label}
+            {note && <span className="figure ml-1.5 text-body-sm font-normal text-muted-foreground">({note})</span>}
+          </span>
         </span>
-        <span aria-hidden className="min-w-4 flex-1 -translate-y-1 border-b border-dotted border-border" />
-      </dt>
-      <dd className={cn("figure shrink-0", strong ? "font-bold" : "font-medium", tone === "good" ? "text-secondary" : tone === "bad" ? "text-destructive" : "text-foreground")}>{value}</dd>
-    </div>
+      </TableCell>
+      <TableCell className={cn("num figure py-1.5 pr-4", strong ? "font-bold" : "font-medium", tone === "good" ? "text-success" : tone === "bad" ? "text-destructive" : "text-foreground")}>{value}</TableCell>
+    </TableRow>
   );
 }

@@ -4,30 +4,33 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-sm text-[13px] font-semibold leading-[18px] transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        // Soft UI: buttons stand raised off the grey and press in while held down.
+        // MSO Ledger: flat. The one filled action is seal navy; everything else is a white
+        // button with a hairline that tints on hover. Destructive actions inside a page use
+        // "danger" (rose outline); "destructive" (rose fill) is for the confirm in a dialog.
         default:
-          "bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 active:shadow-press-fill",
+          "bg-primary text-primary-foreground hover:bg-primary/90",
         destructive:
-          "bg-destructive text-destructive-foreground shadow-xs hover:bg-destructive/90 active:shadow-press-fill",
+          "bg-destructive text-destructive-foreground hover:bg-destructive/90",
+        danger:
+          "border border-destructive/50 bg-card text-destructive hover:bg-destructive-soft",
         outline:
-          "border border-edge bg-card text-foreground shadow-xs hover:text-primary active:shadow-press",
+          "border border-border bg-card text-foreground hover:bg-muted",
         secondary:
-          "bg-secondary text-secondary-foreground shadow-xs hover:bg-secondary/80 active:shadow-press-fill",
-        // Flat until the pointer comes, then raised like the others.
+          "bg-success text-success-foreground hover:bg-success/90",
         ghost:
-          "text-foreground hover:bg-card hover:text-primary hover:shadow-xs active:shadow-press",
+          "text-foreground hover:bg-muted",
         link:
           "text-primary underline-offset-4 hover:underline p-0 h-auto",
       },
       size: {
-        default: "h-9 px-4 py-2",
-        sm:      "h-8 px-3 py-1.5 text-xs rounded-md",
-        lg:      "h-11 px-6 py-2.5 text-base rounded-lg",
-        icon:    "h-9 w-9 rounded-lg",
+        default: "h-8 px-3.5 py-1.5",
+        sm:      "h-7 px-2.5 py-1 text-xs",
+        lg:      "h-10 px-5 py-2 text-sm",
+        icon:    "h-8 w-8",
       },
     },
     defaultVariants: {

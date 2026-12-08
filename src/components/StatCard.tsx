@@ -1,5 +1,4 @@
 import { LucideIcon } from "lucide-react";
-import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
 interface StatCardProps {
@@ -8,43 +7,61 @@ interface StatCardProps {
   icon: LucideIcon;
   trend?: string;
   trendUp?: boolean;
-  /** A plain line under the value (no arrow), e.g. the date a figure is for. */
+  /** A plain line under the value, e.g. what the figure is made of or the date it is for. */
   note?: string;
+  /** Extra classes for the slip itself. */
   bgColor?: string;
-  /** Tone classes for the icon; only its text colours are used (e.g. "text-secondary"). */
+  /** The icon's colour. Only its text colour classes are used (e.g. "text-success"). */
   iconColor?: string;
+  /** "danger" tints the whole slip rose (overdue loans); "binding" adds the navy top edge. */
+  tone?: "default" | "danger" | "binding";
+  /** The figure's money meaning: green for money collected, rose for money owed or lost. */
+  valueTone?: "default" | "success" | "danger";
 }
 
-/** A balance slip: what it is, the figure, and (ruled off below it) a note when there is one. */
-export default function StatCard({ title, value, icon: Icon, trend, trendUp, note, bgColor, iconColor }: StatCardProps) {
+// Keeps only the text colours of an iconColor written for the old icon chips
+// ("border-… bg-… text-…" → "text-…").
+const textOnly = (classes?: string) =>
+  (classes ?? "")
+    .split(/\s+/)
+    .filter((c) => /^(dark:)?text-/.test(c))
+    .join(" ");
+
+/**
+ * A summary slip (MSO Ledger): a small uppercase caption with its icon on the right, the figure in
+ * Hanken Grotesk, and an optional note underneath.
+ */
+export default function StatCard({ title, value, icon: Icon, trend, trendUp, note, bgColor, iconColor, tone = "default", valueTone = "default" }: StatCardProps) {
+  const danger = tone === "danger";
   return (
-    <Card className={cn("card-hover rounded-sm", bgColor)}>
-      <CardContent className="flex h-full flex-col p-4">
-        <p className="flex items-center gap-2 text-[12px] font-medium leading-tight text-muted-foreground">
-          {/* The icon in a small chip of its meaning colour (iconColor: border, wash and icon colour). */}
-          <span
-            aria-hidden
-            className={cn(
-              "flex size-6 shrink-0 items-center justify-center rounded-sm border",
-              iconColor || "border-primary/40 bg-primary/10 text-primary",
-            )}
-          >
-            <Icon className="size-3.5" />
-          </span>
-          <span className="min-w-0">{title}</span>
-        </p>
-        <p className="figure mt-2.5 break-words text-2xl font-semibold leading-tight text-foreground">{value}</p>
-        {(trend || note) && (
-          <div className="mt-2.5 border-t border-ledger-rule pt-1.5">
-            {trend && (
-              <p className={cn("figure flex items-center gap-1 text-xs font-medium", trendUp ? "text-secondary" : "text-destructive")}>
-                {trendUp ? "▲" : "▼"} {trend}
-              </p>
-            )}
-            {note && <p className="text-xs text-muted-foreground">{note}</p>}
-          </div>
+    <article
+      className={cn(
+        "flex h-full flex-col justify-between gap-2 rounded-lg border bg-card p-4 text-card-foreground",
+        danger ? "border-destructive/40 bg-destructive-soft/25 dark:bg-card" : "border-border",
+        tone === "binding" && "ledger-sheet",
+        bgColor,
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className={cn("text-[11px] font-semibold uppercase leading-[15px] tracking-wider", danger ? "text-destructive" : "text-muted-foreground")}>
+          {title}
+        </span>
+        <Icon aria-hidden className={cn("h-[18px] w-[18px] shrink-0", danger ? "text-destructive" : textOnly(iconColor) || "text-primary")} />
+      </div>
+      <p
+        className={cn(
+          "figure break-words font-headline text-headline-lg",
+          danger || valueTone === "danger" ? "text-destructive" : valueTone === "success" ? "text-success" : "text-foreground",
         )}
-      </CardContent>
-    </Card>
+      >
+        {value}
+      </p>
+      {trend && (
+        <p className={cn("figure flex items-center gap-1 text-xs font-medium", trendUp ? "text-success" : "text-destructive")}>
+          {trendUp ? "▲" : "▼"} {trend}
+        </p>
+      )}
+      {note && <p className="text-xs text-muted-foreground">{note}</p>}
+    </article>
   );
 }

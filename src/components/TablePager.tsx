@@ -39,18 +39,18 @@ export function TablePager<T>({ paged, noun = "rows", className }: { paged: Page
   const from = paged.offset + 1;
   const to = Math.min(paged.total, paged.offset + paged.pageSize);
   return (
-    <nav aria-label={`Pages of ${noun}`} className={cn("flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border/60 px-4 py-2", className)}>
+    <nav aria-label={`Pages of ${noun}`} className={cn("flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-ledger-rule px-4 py-2", className)}>
       <span className="figure text-xs text-muted-foreground">
         {from}–{to} of {paged.total} {noun}
       </span>
       <div className="flex items-center gap-2">
-        <Button type="button" variant="outline" size="sm" className="h-7 gap-1 rounded-sm px-2 text-xs" onClick={() => paged.setPage(paged.page - 1)} disabled={paged.page <= 1}>
+        <Button type="button" variant="outline" size="sm" className="gap-1 px-2" onClick={() => paged.setPage(paged.page - 1)} disabled={paged.page <= 1}>
           <ChevronLeft className="h-3 w-3" /> Previous
         </Button>
         <span className="figure text-xs text-muted-foreground" aria-live="polite">
           Page {paged.page} of {paged.pages}
         </span>
-        <Button type="button" variant="outline" size="sm" className="h-7 gap-1 rounded-sm px-2 text-xs" onClick={() => paged.setPage(paged.page + 1)} disabled={paged.page >= paged.pages}>
+        <Button type="button" variant="outline" size="sm" className="gap-1 px-2" onClick={() => paged.setPage(paged.page + 1)} disabled={paged.page >= paged.pages}>
           Next <ChevronRight className="h-3 w-3" />
         </Button>
       </div>

@@ -46,10 +46,12 @@ export default function MemberSearch() {
   return (
     <>
       <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+        <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
-          placeholder="Search members..."
-          className="pl-10 w-64"
+          type="search"
+          placeholder="Search member by name..."
+          aria-label="Search member by name"
+          className="w-72 pl-8"
           value={searchQuery}
           onChange={(e) => handleSearchChange(e.target.value)}
           onFocus={() => searchQuery.length > 0 && setShowSuggestions(true)}
@@ -59,18 +61,18 @@ export default function MemberSearch() {
         />
         {showSuggestions && suggestions.length > 0 && (
           <div
-            className="absolute top-full left-0 right-0 mt-2 bg-card ledger-sheet border-x border-b border-edge rounded-sm shadow-lg z-50 max-h-60 overflow-y-auto"
+            className="absolute top-full left-0 right-0 z-50 mt-1.5 max-h-72 overflow-y-auto rounded-lg border border-border bg-popover shadow-lg"
             onMouseDown={(e) => e.preventDefault()}>
             {suggestions.map((member) => (
               <button
                 key={member.id}
                 type="button"
                 onClick={() => handleSelectMember(member)}
-                className="w-full text-left px-4 py-3 hover:bg-muted/60 transition-colors flex items-center gap-3 border-b border-border last:border-b-0">
-                <Avatar className="h-8 w-8 flex-shrink-0 rounded-sm">
-                  <AvatarImage src={member.profilePicture} />
-                  <AvatarFallback className="rounded-sm bg-primary/10 border border-primary/30">
-                    <span className="text-primary text-sm font-semibold">
+                className="flex w-full items-center gap-3 border-b border-ledger-rule px-3 py-2 text-left transition-colors duration-100 last:border-b-0 hover:bg-muted">
+                <Avatar className="h-8 w-8 flex-shrink-0 rounded-sm border border-border">
+                  <AvatarImage src={member.profilePicture} className="object-cover" />
+                  <AvatarFallback className="rounded-sm bg-muted">
+                    <span className="text-xs font-semibold text-primary">
                       {member.name
                         .split(" ")
                         .map((n) => n[0])
@@ -79,7 +81,7 @@ export default function MemberSearch() {
                   </AvatarFallback>
                 </Avatar>
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs text-foreground truncate">
+                  <p className="truncate text-[13px] font-semibold text-foreground">
                     {member.name}
                   </p>
                   {(member.fatherName || member.leftOn) && (

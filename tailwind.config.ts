@@ -13,10 +13,15 @@ export default {
       },
     },
     extend: {
+      // MSO Ledger (2026-12-08): Hanken Grotesk for headings and headline figures, Encode Sans
+      // for everything else, Source Code Pro for CNIC, phone and cheque numbers. All bundled.
       fontFamily: {
-        sans: ['"Public Sans"', "system-ui", "-apple-system", "sans-serif"],
-        display: ['"Zilla Slab"', "Georgia", "serif"],
-        mono: ["ui-monospace", "Consolas", "monospace"],
+        sans: ['"Encode Sans"', "system-ui", "-apple-system", "sans-serif"],
+        body: ['"Encode Sans"', "system-ui", "-apple-system", "sans-serif"],
+        label: ['"Encode Sans"', "system-ui", "-apple-system", "sans-serif"],
+        display: ['"Hanken Grotesk"', "system-ui", "sans-serif"],
+        headline: ['"Hanken Grotesk"', "system-ui", "sans-serif"],
+        mono: ['"Source Code Pro"', "ui-monospace", "Consolas", "monospace"],
       },
       colors: {
         border: "hsl(var(--border))",
@@ -35,7 +40,31 @@ export default {
         destructive: {
           DEFAULT: "hsl(var(--destructive))",
           foreground: "hsl(var(--destructive-foreground))",
+          soft: "hsl(var(--destructive-soft))",
+          "soft-foreground": "hsl(var(--destructive-soft-foreground))",
         },
+        // Money meaning only: success = in / paid / present; warning = pending / on leave /
+        // coming up; destructive = overdue / loss / delete. "soft" is the tinted chip or row.
+        success: {
+          DEFAULT: "hsl(var(--success))",
+          foreground: "hsl(var(--success-foreground))",
+          soft: "hsl(var(--success-soft))",
+          "soft-foreground": "hsl(var(--success-soft-foreground))",
+        },
+        warning: {
+          DEFAULT: "hsl(var(--warning))",
+          foreground: "hsl(var(--warning-foreground))",
+          soft: "hsl(var(--warning-soft))",
+          "soft-foreground": "hsl(var(--warning-soft-foreground))",
+        },
+        // The seal's own colours, the same in both themes: navy fills (the open nav row, the
+        // binding) and gold for attention borders and washes.
+        seal: {
+          DEFAULT: "hsl(217 52% 29.4%)",
+          gold: "hsl(36 79.9% 53.1%)",
+        },
+        // The inside of a text field.
+        field: "hsl(var(--field))",
         muted: {
           DEFAULT: "hsl(var(--muted))",
           foreground: "hsl(var(--muted-foreground))",
@@ -78,21 +107,31 @@ export default {
         edge: "var(--neu-edge)",
         scrim: "var(--scrim)",
       },
-      // The type scale, set a step below Tailwind's defaults (2026-11-30: the user asked for
-      // slightly smaller type throughout). Body text (text-sm) is 13px.
+      // The type scale. The named sizes are MSO Ledger's (they carry their own weight); the
+      // plain ones are kept for older markup and sit on the same steps. Body text is 13px.
       fontSize: {
-        xs: ["0.71875rem", { lineHeight: "1rem" }], // 11.5px
-        sm: ["0.8125rem", { lineHeight: "1.25rem" }], // 13px
-        base: ["0.9375rem", { lineHeight: "1.5rem" }], // 15px
-        lg: ["1.0625rem", { lineHeight: "1.625rem" }], // 17px
-        xl: ["1.1875rem", { lineHeight: "1.75rem" }], // 19px
-        "2xl": ["1.375rem", { lineHeight: "1.875rem" }], // 22px
+        xs: ["0.75rem", { lineHeight: "1rem" }], // 12px
+        sm: ["0.8125rem", { lineHeight: "1.1875rem" }], // 13px
+        base: ["0.9375rem", { lineHeight: "1.375rem" }], // 15px
+        lg: ["1.0625rem", { lineHeight: "1.5rem" }], // 17px
+        xl: ["1.125rem", { lineHeight: "1.5rem" }], // 18px
+        "2xl": ["1.5rem", { lineHeight: "1.875rem" }], // 24px
         "3xl": ["1.75rem", { lineHeight: "2.125rem" }], // 28px
-        "4xl": ["2.125rem", { lineHeight: "2.5rem" }], // 34px
+        "4xl": ["2.25rem", { lineHeight: "2.625rem" }], // 36px
+        "display-lg": ["36px", { lineHeight: "42px", letterSpacing: "-0.5px", fontWeight: "700" }],
+        "headline-lg": ["24px", { lineHeight: "30px", letterSpacing: "-0.25px", fontWeight: "700" }],
+        "headline-md": ["18px", { lineHeight: "24px", letterSpacing: "0px", fontWeight: "600" }],
+        "title-md": ["15px", { lineHeight: "20px", letterSpacing: "0px", fontWeight: "600" }],
+        "body-md": ["13px", { lineHeight: "19px", letterSpacing: "0px", fontWeight: "400" }],
+        "body-sm": ["12px", { lineHeight: "16px", letterSpacing: "0px", fontWeight: "400" }],
+        "label-lg": ["13px", { lineHeight: "18px", letterSpacing: "0.1px", fontWeight: "600" }],
+        "label-sm": ["11px", { lineHeight: "15px", letterSpacing: "0.2px", fontWeight: "600" }],
+        "mono-sm": ["12px", { lineHeight: "16px", letterSpacing: "0px", fontWeight: "500" }],
       },
-      // Soft UI (index.css): raised xs/sm/md/lg, pressed in (inner), held down (press, and
-      // press-fill on a coloured button), and the header bar's shadow below.
+      // Flat (index.css): xs, sm, inner, press and bar are now no shadow at all; md, lg and xl
+      // are the one crisp shadow of things that float (menus, popovers, dialogs, toasts).
       boxShadow: {
+        'xl': 'var(--shadow-lg)',
         'xs': 'var(--shadow-xs)',
         'sm': 'var(--shadow-sm)',
         'md': 'var(--shadow-md)',
@@ -102,11 +141,23 @@ export default {
         'press-fill': 'var(--shadow-press-fill)',
         'bar': 'var(--shadow-bar)',
       },
+      // Crisp corners: 4px for inputs, badges and buttons (sm, md); 6px for cards, tables and
+      // dialogs (DEFAULT, lg); 12px only for the odd large surface.
       borderRadius: {
-        xl: "calc(var(--radius) + 0.5rem)",
+        xl: "12px",
         lg: "var(--radius)",
-        md: "calc(var(--radius) * 0.75)",
-        sm: "calc(var(--radius) * 0.5)",
+        DEFAULT: "var(--radius)",
+        md: "4px",
+        sm: "4px",
+      },
+      spacing: {
+        "sidebar-w": "228px",
+        "header-h": "52px",
+      },
+      transitionDuration: {
+        "state-change": "100ms",
+        "surface-enter": "180ms",
+        "surface-exit": "120ms",
       },
       keyframes: {
         "accordion-down": {

@@ -2,7 +2,8 @@ import { useSettings } from "@/contexts/SettingsContext";
 import { cn } from "@/lib/utils";
 
 /**
- * "Amounts in PKR" for a section's header, so the figures under it are shown without the currency.
+ * "Amounts in PKR" for a page or section head, so the figures under it are shown without the
+ * currency: small seal-navy label text, set inline after a description ("… · Amounts in PKR").
  * `currency` overrides the saved setting (e.g. one being edited on the Settings page).
  */
 export default function AmountsNote({ currency, className }: { currency?: string; className?: string }) {
@@ -10,7 +11,7 @@ export default function AmountsNote({ currency, className }: { currency?: string
   return (
     <span
       className={cn(
-        "inline-flex w-fit items-center whitespace-nowrap rounded-sm border border-primary/20 bg-ledger-wash px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-primary",
+        "inline-flex w-fit items-center whitespace-nowrap text-[11px] font-semibold leading-[15px] tracking-[0.2px] text-primary",
         className,
       )}
     >

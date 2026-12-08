@@ -1,5 +1,7 @@
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useEffect } from "react";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 
 const NotFound = () => {
   const location = useLocation();
@@ -9,17 +11,20 @@ const NotFound = () => {
   }, [location.pathname]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background">
-      <div className="text-center">
-        <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-sm border border-primary/25 bg-ledger-wash">
-          <span className="font-display text-3xl font-bold text-primary">?</span>
+    <div className="flex flex-1 items-center justify-center py-16">
+      <Card className="ledger-sheet w-full max-w-sm overflow-hidden text-center">
+        <div className="flex flex-col items-center gap-1 px-6 py-8">
+          <span className="figure font-display text-display-lg text-primary">404</span>
+          <h1 className="font-headline text-headline-md text-foreground">Page not found</h1>
+          <p className="text-body-md text-muted-foreground">This page doesn't exist.</p>
         </div>
-        <h1 className="mb-2 text-4xl font-bold text-foreground">404</h1>
-        <p className="mb-5 text-base text-muted-foreground">Oops! This page doesn't exist.</p>
-        <a href="/" className="text-primary font-medium underline underline-offset-4 hover:text-primary/80 transition-colors">
-          Return to Home
-        </a>
-      </div>
+        <div className="border-t border-border bg-muted/50 px-6 py-3">
+          {/* A router link: the app runs from a file in a hash router, where href="/" leads nowhere. */}
+          <Button asChild>
+            <Link to="/">Return to Home</Link>
+          </Button>
+        </div>
+      </Card>
     </div>
   );
 };

@@ -1,31 +1,29 @@
 import StatCard from "@/components/StatCard";
 import BackupReminder from "@/components/BackupReminder";
 import AmountsNote from "@/components/AmountsNote";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-} from "@/components/ui/card";
+import CircularShareDialog from "@/components/CircularShareDialog";
+import { Card, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   Users,
-  HandCoins,
+  Banknote,
   PiggyBank,
-  Calendar,
   AlertTriangle,
-  ArrowRight,
   MapPin,
+  Plus,
+  Landmark,
+  CalendarDays,
 } from "lucide-react";
 import { useSettings } from "@/contexts/SettingsContext";
 import { format, differenceInCalendarDays } from "date-fns";
-import { formatTime } from "@/lib/utils";
+import { cn, formatTime } from "@/lib/utils";
 import { useEffect, useMemo, useState } from "react";
 import {
   BarChart,
   Bar,
+  Cell,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -41,7 +39,7 @@ import { useReserveTransactions } from "@/hooks/useReserveTransactions";
 import { useTotalBudget } from "@/hooks/useTotalBudget";
 import { loanDueDate } from "@/utils/loanPenalty";
 import { getMeetingRecord, type MeetingRecord } from "@/utils/meetingShare";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 const LOAN_ROWS = 5;
 
@@ -57,15 +55,24 @@ function niceTicks(max: number, count = 4) {
   return Array.from({ length: Math.ceil(max / step) + 1 }, (_, i) => i * step);
 }
 
-const axisTick = { fontSize: 11, fontFamily: "Public Sans", fill: "hsl(var(--muted-foreground))" };
+const axisTick = { fontSize: 11, fontFamily: "Encode Sans", fill: "hsl(var(--muted-foreground))" };
+// Month names under the bars are small labels (label-sm), as in the ledger's column heads.
+const monthTick = { ...axisTick, fontWeight: 600 };
+
+/** A link in a panel's head or foot ("View all →"). */
+const panelLink = "whitespace-nowrap rounded-sm text-[11px] font-semibold text-primary hover:underline";
+/** The inline link in an empty state or a note. */
+const textLink = "text-primary underline underline-offset-4 hover:text-primary/80 transition-colors";
 
 export default function Dashboard() {
   const { settings } = useSettings();
+  const navigate = useNavigate();
   const { members, isLoading: membersLoading } = useMembers();
   const { meetings, upcomingMeetings, isLoading: meetingsLoading } = useMeetings();
   const { loans, installments, getLoanStats, isOverdue, isLoading: loansLoading } = useLoans();
   const { contributions, isLoading: contributionsLoading } = useContributions();
   const { getReserveFundTotal, isLoading: reserveLoading } = useReserveTransactions();
+  const [circularOpen, setCircularOpen] = useState(false);
 
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
@@ -128,6 +135,7 @@ export default function Dashboard() {
 
   // Members now: not those who left MSO.
   const totalMembers = useMemo(() => members.filter((m) => !m.left_on).length, [members]);
+  const leftCount = members.length - totalMembers;
 
   // Total Budget: the money in the bank account (see hooks/useTotalBudget.ts).
   const { totalBudget, isLoading: budgetLoading } = useTotalBudget();
@@ -231,280 +239,265 @@ export default function Dashboard() {
     return days <= 0 ? "Today" : days === 1 ? "Tomorrow" : `In ${days} days`;
   };
 
+  const penaltyRate = Number(settings.latePenaltyPerMonth) || 0;
+
   return (
-    <div className="space-y-4">
-      {/* Page Header — statement letterhead */}
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-1 ledger-head pb-3">
+    <div className="flex flex-col gap-4">
+      {/* Page head: title, the organisation and today's date, and the two everyday actions. The
+          Loans and Meetings pages open the dialog named in the router state. */}
+      <div className="ledger-head flex flex-wrap items-end justify-between gap-4 pb-3">
         <div>
-          <h2 className="text-2xl font-bold text-foreground mt-1">Dashboard</h2>
-          <AmountsNote className="block" />
-        </div>
-        {/* The balance the khata is kept for: the money in the bank. */}
-        <div className="sm:text-right">
-          <p className="text-[12px] font-medium text-muted-foreground">Total Budget · in the bank account</p>
-          <p className="figure text-[31px] font-semibold leading-none tracking-tight text-foreground">
-            {isLoading || budgetLoading ? "—" : totalBudget.toLocaleString()}
+          <h1 className="font-headline text-headline-lg text-foreground">Dashboard</h1>
+          <p className="text-body-md text-muted-foreground">
+            Mogh Students Organisation · <span className="figure">{today}</span> · <AmountsNote />
           </p>
-          <p className="mt-1.5 text-xs text-muted-foreground">{today}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" onClick={() => navigate("/loans", { state: { open: "record-payment" } })}>
+            <Banknote aria-hidden /> Record Loan Payment
+          </Button>
+          <Button onClick={() => navigate("/meetings", { state: { open: "add-meeting" } })}>
+            <Plus aria-hidden /> Add New Meeting
+          </Button>
         </div>
       </div>
 
       <BackupReminder />
 
-      {/* Stats Grid — printed summary slips */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          title="Total Members"
-          value={isLoading ? "—" : totalMembers.toString()}
-          icon={Users}
-          iconColor="border-primary/40 bg-primary/10 text-primary"
-        />
-        <StatCard
-          title="Loans Outstanding"
-          value={isLoading ? "—" : activeLoans.toLocaleString()}
-          icon={HandCoins}
-          iconColor="border-destructive/40 bg-destructive/10 text-destructive"
-        />
-        <StatCard
-          title="Reserve Fund"
-          value={isLoading ? "—" : reserveFund.toLocaleString()}
-          icon={PiggyBank}
-          iconColor="border-accent/60 bg-accent/15 text-accent-foreground dark:text-accent"
-        />
-        <StatCard
-          title="Overdue Loans"
-          value={
-            isLoading
-              ? "—"
-              : `${loanStats.overdueCount} loan${loanStats.overdueCount === 1 ? "" : "s"} · ${loanStats.overdueAmount.toLocaleString()}`
-          }
-          icon={AlertTriangle}
-          iconColor="border-destructive/40 bg-destructive/10 text-destructive"
-        />
-      </div>
-
-      {/* Quick Info — the active loan book beside the meeting calendar */}
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <Card className="shadow-sm rounded-sm flex flex-col">
-          <CardHeader className="flex-row items-center justify-between space-y-0 gap-3 px-5 py-3 border-b border-border">
-            <CardTitle className="flex items-center gap-2 text-base">
-              Active Loans
-              {!loansLoading && activeLoanRows.length > 0 && (
-                <span className="figure text-xs font-normal text-muted-foreground">
-                  {activeLoanRows.length}
-                </span>
-              )}
-            </CardTitle>
-            <div className="flex items-center gap-4">
-              <Link
-                to="/loans"
-                className="flex items-center gap-1 rounded-sm text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
-              >
-                View all <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
+      {/* Top band: the balance the khata is kept for (the money in the bank) beside the four slips. */}
+      <section className="grid grid-cols-12 items-stretch gap-4" aria-label="Key balances">
+        <article className="ledger-sheet col-span-12 flex flex-col justify-between gap-4 rounded-lg border border-border bg-card p-5 text-card-foreground lg:col-span-5">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-label-sm uppercase tracking-wider text-muted-foreground">Total Budget (bank balance)</p>
             </div>
-          </CardHeader>
-          <CardContent className="p-0 flex-1">
-            {loansLoading ? (
-              <p className="px-5 py-6 text-sm text-muted-foreground">
-                Loading loans…
-              </p>
-            ) : activeLoanRows.length > 0 ? (
-              <Table>
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="h-8 px-5">Member</TableHead>
-                    <TableHead className="h-8 px-2.5">Issued</TableHead>
-                    <TableHead className="h-8 px-2.5">Due by</TableHead>
-                    <TableHead className="h-8 px-5 num">
-                      Outstanding
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {activeLoanRows.slice(0, LOAN_ROWS).map((loan) => (
-                    <TableRow key={loan.id}>
-                      <TableCell className="px-5 py-1.5">
-                        <p className="font-medium text-foreground truncate">
+            <Landmark className="h-[22px] w-[22px] shrink-0 text-primary" aria-hidden />
+          </div>
+          <div>
+            <p className="figure font-display text-display-lg text-foreground">
+              {isLoading || budgetLoading ? "—" : totalBudget.toLocaleString()}
+            </p>
+            <p className="figure mt-1 text-body-sm text-muted-foreground">As at {today}</p>
+          </div>
+          <div className="flex items-center justify-end border-t border-border/60 pt-3">
+            <Link to="/budget" className={panelLink}>
+              Monthly Budget →
+            </Link>
+          </div>
+        </article>
+
+        <div className="col-span-12 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-7">
+          <StatCard
+            title="Total Members"
+            value={isLoading ? "—" : totalMembers.toString()}
+            icon={Users}
+            note={isLoading ? undefined : leftCount > 0 ? `Active members · ${leftCount} left MSO` : "Active members"}
+          />
+          <StatCard
+            title="Loans Outstanding"
+            value={isLoading ? "—" : activeLoans.toLocaleString()}
+            icon={Banknote}
+            note={
+              isLoading
+                ? undefined
+                : `Across ${activeLoanRows.length} active loan${activeLoanRows.length === 1 ? "" : "s"}`
+            }
+          />
+          <StatCard
+            title="Reserve Fund"
+            value={isLoading ? "—" : reserveFund.toLocaleString()}
+            icon={PiggyBank}
+            iconColor="text-success"
+            note={`${settings.reservePercent}% AGM profit share each year + donations`}
+          />
+          <StatCard
+            title="Overdue Loans"
+            tone="danger"
+            value={
+              isLoading
+                ? "—"
+                : `${loanStats.overdueCount} loan${loanStats.overdueCount === 1 ? "" : "s"} · ${loanStats.overdueAmount.toLocaleString()}`
+            }
+            icon={AlertTriangle}
+            note={penaltyRate > 0 ? `Includes late penalties, ${penaltyRate.toLocaleString()} per full month late` : undefined}
+          />
+        </div>
+      </section>
+
+      {/* The active loan book beside the meeting calendar */}
+      <section className="grid grid-cols-12 items-start gap-4">
+        <Card className="ledger-sheet col-span-12 flex flex-col overflow-hidden lg:col-span-8">
+          <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+            <div>
+              <CardTitle className="flex items-baseline gap-2">
+                Active Loans
+                {!loansLoading && activeLoanRows.length > 0 && (
+                  <span className="figure text-body-sm text-muted-foreground">{activeLoanRows.length}</span>
+                )}
+              </CardTitle>
+              <CardDescription>Overdue loans listed first</CardDescription>
+            </div>
+            <Link to="/loans" className={panelLink}>
+              View all →
+            </Link>
+          </div>
+          {loansLoading ? (
+            <p className="px-4 py-6 text-body-md text-muted-foreground">Loading loans…</p>
+          ) : activeLoanRows.length > 0 ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="px-4">Member</TableHead>
+                  <TableHead>Issued</TableHead>
+                  <TableHead>Due by</TableHead>
+                  <TableHead className="num px-4">Outstanding</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {activeLoanRows.slice(0, LOAN_ROWS).map((loan) => (
+                  <TableRow key={loan.id} className={cn(loan.overdue && "bg-destructive-soft/20")}>
+                    <TableCell className="px-4">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="truncate text-label-lg text-foreground">
                           {loan.member_name || "Unknown member"}
-                        </p>
-                        {/* Lent + interest + bank charge; it wraps between the parts, never inside one. */}
-                        <p className="figure flex flex-wrap gap-x-1.5 text-xs text-muted-foreground">
-                          <span className="whitespace-nowrap">{amount(loan.amount)}</span>
-                          {loan.interest > 0.005 && (
-                            <span className="whitespace-nowrap">+ {amount(loan.interest)} interest</span>
-                          )}
-                          {loan.bankCharge > 0.005 && (
-                            <span
-                              className="whitespace-nowrap"
-                              title="The bank's charge on the cheque withdrawal, repaid with the loan"
-                            >
-                              + {amount(loan.bankCharge)} bank charge
-                            </span>
-                          )}
-                        </p>
-                      </TableCell>
-                      <TableCell className="figure px-2.5 py-1.5 text-muted-foreground">
-                        {format(localDate(loan.loan_date), settings.dateFormat)}
-                      </TableCell>
-                      <TableCell className="px-2.5 py-1.5">
-                        <span
-                          className={`figure ${loan.overdue ? "text-destructive font-semibold" : "text-foreground"}`}
-                        >
-                          {format(
-                            parseLocalDate(loan.due),
-                            settings.dateFormat,
-                          )}
                         </span>
-                        {loan.overdue && (
-                          <Badge variant="destructive" className="ml-2">
-                            Overdue
-                          </Badge>
+                        {loan.overdue && <Badge variant="destructive">Overdue</Badge>}
+                      </div>
+                      {/* Lent + interest + bank charge; it wraps between the parts, never inside one. */}
+                      <p className="figure flex flex-wrap gap-x-1.5 text-body-sm text-muted-foreground">
+                        <span className="whitespace-nowrap">{amount(loan.amount)}</span>
+                        {loan.interest > 0.005 && (
+                          <span className="whitespace-nowrap">+ {amount(loan.interest)} interest</span>
                         )}
-                      </TableCell>
-                      <TableCell className="num px-2.5 py-1.5">
-                        <p className="figure font-semibold text-foreground whitespace-nowrap">
-                          {amount(loan.remaining_amount)}
-                        </p>
-                        {Number(loan.penalty_total) > 0 && (
-                          <p className="figure text-xs text-muted-foreground whitespace-nowrap">
-                            incl. {amount(loan.penalty_total)} penalty
-                          </p>
+                        {loan.bankCharge > 0.005 && (
+                          <span
+                            className="whitespace-nowrap"
+                            title="The bank's charge on the cheque withdrawal, repaid with the loan"
+                          >
+                            + {amount(loan.bankCharge)} bank charge
+                          </span>
                         )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-                <TableFooter>
-                  <TableRow>
-                    <TableCell colSpan={3} className="px-5 py-1.5">
-                      Total outstanding
-                      <span className="figure ml-1.5 text-xs font-normal text-muted-foreground">
-                        {activeLoanRows.length} loan{activeLoanRows.length === 1 ? "" : "s"}
-                      </span>
+                      </p>
                     </TableCell>
-                    <TableCell className="num figure px-2.5 py-1.5 text-foreground">{amount(activeLoans)}</TableCell>
-                  </TableRow>
-                </TableFooter>
-              </Table>
-            ) : (
-              <div className="flex items-center gap-3 px-5 py-5">
-                <div className="w-9 h-9 rounded-sm border-2 border-border bg-muted flex items-center justify-center flex-shrink-0">
-                  <HandCoins className="w-4 h-4 text-muted-foreground" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-foreground">
-                    No active loans
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    <Link
-                      to="/loans"
-                      className="text-primary underline underline-offset-4 hover:text-primary/80 transition-colors"
+                    <TableCell className="figure whitespace-nowrap text-muted-foreground">
+                      {format(localDate(loan.loan_date), settings.dateFormat)}
+                    </TableCell>
+                    <TableCell
+                      className={cn(
+                        "figure whitespace-nowrap",
+                        loan.overdue ? "font-medium text-destructive" : "text-muted-foreground",
+                      )}
                     >
-                      Issue a loan from the Loans page
-                    </Link>
-                  </p>
-                </div>
-              </div>
-            )}
-          </CardContent>
+                      {format(parseLocalDate(loan.due), settings.dateFormat)}
+                    </TableCell>
+                    <TableCell className="num px-4">
+                      <p
+                        className={cn(
+                          "figure whitespace-nowrap text-label-lg",
+                          loan.overdue ? "text-destructive" : "text-foreground",
+                        )}
+                      >
+                        {amount(loan.remaining_amount)}
+                      </p>
+                      {Number(loan.penalty_total) > 0 && (
+                        <p className="figure whitespace-nowrap text-body-sm text-muted-foreground">
+                          incl. {amount(loan.penalty_total)} penalty
+                        </p>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+              <TableFooter>
+                <TableRow>
+                  <TableCell colSpan={3} className="px-4 text-label-lg">
+                    Total outstanding
+                    <span className="figure ml-1.5 text-body-sm font-normal text-muted-foreground">
+                      {activeLoanRows.length} loan{activeLoanRows.length === 1 ? "" : "s"}
+                    </span>
+                  </TableCell>
+                  <TableCell className="num figure px-4 text-label-lg text-foreground">{amount(activeLoans)}</TableCell>
+                </TableRow>
+              </TableFooter>
+            </Table>
+          ) : (
+            <div className="px-4 py-5">
+              <p className="text-label-lg text-foreground">No active loans</p>
+              <p className="mt-0.5 text-body-sm text-muted-foreground">
+                <Link to="/loans" className={textLink}>
+                  Issue a loan from the Loans page
+                </Link>
+              </p>
+            </div>
+          )}
           {activeLoanRows.length > LOAN_ROWS && (
-            <p className="border-t border-border px-5 py-2.5 text-xs text-muted-foreground">
-              {activeLoanRows.length - LOAN_ROWS} more on the{" "}
-              <Link
-                to="/loans"
-                className="text-primary underline underline-offset-4 hover:text-primary/80"
-              >
+            <p className="border-t border-border px-4 py-2.5 text-body-sm text-muted-foreground">
+              <span className="figure">{activeLoanRows.length - LOAN_ROWS}</span> more on the{" "}
+              <Link to="/loans" className={textLink}>
                 Loans page
               </Link>
             </p>
           )}
         </Card>
 
-        <Card className="shadow-sm rounded-sm flex flex-col">
-          <CardHeader className="flex-row items-center justify-between space-y-0 gap-3 px-5 py-3 border-b border-border">
-            <CardTitle className="flex items-center gap-2 text-base">
-              Meetings
-            </CardTitle>
-            <div className="flex items-center gap-4">
-              <Link
-                to="/meetings"
-                className="flex items-center gap-1 rounded-sm text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
-              >
-                View all <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
+        <div className="col-span-12 grid items-start gap-4 md:grid-cols-2 lg:col-span-4 lg:grid-cols-1">
+          {/* The next meeting, with its circular for the WhatsApp group. */}
+          <Card className="ledger-sheet flex flex-col gap-3 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-headline text-headline-md text-foreground">Upcoming Meeting</h2>
+              {!meetingsLoading && nextMeeting && (
+                <Badge variant="warning" className="figure">{whenLabel(nextMeeting.date)}</Badge>
+              )}
             </div>
-          </CardHeader>
-          <CardContent className="p-0">
-            {!meetingsLoading && (
-              <p className="px-5 pt-3 pb-0.5 text-[12px] font-semibold text-foreground">
-                Upcoming meeting
-              </p>
-            )}
             {meetingsLoading ? (
-              <p className="px-5 py-6 text-sm text-muted-foreground">
-                Loading meetings…
-              </p>
+              <p className="text-body-md text-muted-foreground">Loading meetings…</p>
             ) : nextMeeting ? (
               (() => {
                 const d = localDate(nextMeeting.date);
-                const when = whenLabel(nextMeeting.date);
                 return (
-                  <div className="flex items-center gap-3 px-5 py-2.5">
-                    <div className="w-10 h-10 rounded-sm border-2 border-primary/30 bg-primary/5 flex flex-col items-center justify-center flex-shrink-0">
-                      <span className="figure text-sm font-semibold leading-none text-foreground">
-                        {format(d, "dd")}
+                  <div className="flex flex-col gap-1.5">
+                    <p className="flex items-center gap-2">
+                      <CalendarDays className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+                      <span className="figure text-label-lg text-foreground">
+                        {format(d, "EEEE")}, {format(d, settings.dateFormat)}
+                        {nextMeeting.time && <> · {formatTime(nextMeeting.time, settings.timeFormat)}</>}
                       </span>
-                      <span className="tracked-label mt-0.5 text-[9px] font-semibold uppercase leading-none text-primary">
-                        {format(d, "MMM")}
-                      </span>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-semibold text-sm text-foreground truncate">
-                        {nextMeeting.venue || "TBD"}
-                      </p>
-                      <p className="figure flex flex-wrap gap-x-2 text-xs text-muted-foreground mt-0.5">
-                        <span className="whitespace-nowrap">
-                          {format(d, "EEE")} {format(d, settings.dateFormat)}
-                        </span>
-                        {nextMeeting.time && (
-                          <span className="whitespace-nowrap">
-                            {formatTime(nextMeeting.time, settings.timeFormat)}
-                          </span>
-                        )}
-                      </p>
-                    </div>
-                    {when === "Today" ? (
-                      <Badge className="flex-shrink-0">Today</Badge>
-                    ) : (
-                      <span className="flex-shrink-0 text-xs text-muted-foreground">
-                        {when}
-                      </span>
-                    )}
+                    </p>
+                    <p className="flex min-w-0 items-center gap-2 text-muted-foreground" title={nextMeeting.venue || undefined}>
+                      <MapPin className="h-4 w-4 shrink-0" aria-hidden />
+                      <span className="sr-only">Venue: </span>
+                      <span className="truncate">{nextMeeting.venue || "TBD"}</span>
+                    </p>
                   </div>
                 );
               })()
             ) : (
-              <div className="flex items-center gap-3 px-5 py-5">
-                <div className="w-9 h-9 rounded-sm border-2 border-border bg-muted flex items-center justify-center flex-shrink-0">
-                  <Calendar className="w-4 h-4 text-muted-foreground" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-foreground">
-                    No upcoming meeting
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    <Link
-                      to="/meetings"
-                      className="text-primary underline underline-offset-4 hover:text-primary/80 transition-colors"
-                    >
-                      Schedule one from the Meetings page
-                    </Link>
-                  </p>
-                </div>
+              <div>
+                <p className="text-label-lg text-foreground">No upcoming meeting</p>
+                <p className="mt-0.5 text-body-sm text-muted-foreground">
+                  <Link to="/meetings" className={textLink}>
+                    Schedule one from the Meetings page
+                  </Link>
+                </p>
               </div>
             )}
-          </CardContent>
+            {!meetingsLoading && (
+              <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-2">
+                {nextMeeting ? (
+                  <button type="button" className={panelLink} onClick={() => setCircularOpen(true)}>
+                    Share circular on WhatsApp
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <Link to="/meetings" className={cn(panelLink, "text-muted-foreground")}>
+                  Meetings →
+                </Link>
+              </div>
+            )}
+          </Card>
+
+          {/* What happened at the last meeting: attendance, and what was collected. */}
           {!meetingsLoading &&
             lastMeeting &&
             (() => {
@@ -513,19 +506,17 @@ export default function Dashboard() {
               // venue it was scheduled with); until the record loads, the meeting's own.
               const venue = (last?.venue ?? lastMeeting.venue)?.trim();
               return (
-                <div className="border-t border-border">
-                  <div className="px-5 pt-2.5 pb-2">
+                <Card className="flex flex-col gap-3 p-4">
+                  <div>
                     <div className="flex items-baseline justify-between gap-3">
-                      <p className="text-[12px] font-semibold text-foreground">
-                        Last meeting
-                      </p>
-                      <p className="figure text-xs text-foreground whitespace-nowrap">
+                      <h2 className="font-headline text-headline-md text-foreground">Last Meeting</h2>
+                      <p className="figure whitespace-nowrap text-body-sm text-muted-foreground">
                         {format(d, "EEE")} {format(d, settings.dateFormat)}
                       </p>
                     </div>
                     {venue && (
-                      <p className="mt-1 flex items-center gap-1.5 text-xs text-foreground" title={venue}>
-                        <MapPin className="w-3.5 h-3.5 flex-shrink-0 text-muted-foreground" aria-hidden />
+                      <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-body-sm text-muted-foreground" title={venue}>
+                        <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden />
                         <span className="sr-only">Venue: </span>
                         <span className="truncate">{venue}</span>
                       </p>
@@ -533,16 +524,11 @@ export default function Dashboard() {
                   </div>
 
                   {!lastLoaded ? (
-                    <p className="border-t border-border px-5 py-3 text-xs text-muted-foreground">
-                      Loading the meeting record…
-                    </p>
+                    <p className="text-body-sm text-muted-foreground">Loading the meeting record…</p>
                   ) : !last ? (
-                    <p className="border-t border-border px-5 py-3 text-xs text-muted-foreground">
+                    <p className="text-body-sm text-muted-foreground">
                       Couldn't load this meeting's record. It's on the{" "}
-                      <Link
-                        to="/meetings"
-                        className="text-primary underline underline-offset-4 hover:text-primary/80"
-                      >
+                      <Link to="/meetings" className={textLink}>
                         Meetings page
                       </Link>
                       .
@@ -550,252 +536,163 @@ export default function Dashboard() {
                   ) : (
                     <>
                       {last.attendance.length > 0 ? (
-                        <dl className="grid grid-cols-4 divide-x divide-border border-y border-border text-center">
-                          <div className="py-2">
-                            <dt className="text-[10.5px] text-muted-foreground">
-                              Present
-                            </dt>
-                            <dd className="figure text-base font-semibold text-foreground">
-                              {last.presentCount}
-                            </dd>
-                          </div>
-                          <div className="py-2">
-                            <dt className="text-[10.5px] text-muted-foreground">
-                              On leave
-                            </dt>
-                            <dd className="figure text-base font-semibold text-foreground">
-                              {last.onLeave.length}
-                            </dd>
-                          </div>
-                          <div className="py-2">
-                            <dt className="text-[10.5px] text-muted-foreground">
-                              Out of station
-                            </dt>
-                            <dd className="figure text-base font-semibold text-foreground">
-                              {last.outOfStation.length}
-                            </dd>
-                          </div>
-                          <div className="py-2">
-                            <dt className="text-[10.5px] text-muted-foreground">
-                              Absent
-                            </dt>
-                            <dd
-                              className={`figure text-base font-semibold ${last.absent.length > 0 ? "text-destructive" : "text-foreground"}`}
-                            >
-                              {last.absent.length}
-                            </dd>
-                          </div>
+                        <dl className="grid grid-cols-2 gap-2 text-body-sm">
+                          <AttendanceTile label="Present" count={last.presentCount} className="bg-success-soft/60 text-success-soft-foreground" />
+                          <AttendanceTile label="Absent" count={last.absent.length} className="bg-destructive-soft/60 text-destructive-soft-foreground" />
+                          <AttendanceTile label="On leave" count={last.onLeave.length} className="bg-warning-soft/60 text-warning-soft-foreground" />
+                          <AttendanceTile label="Out of station" count={last.outOfStation.length} className="bg-muted text-foreground" />
                         </dl>
                       ) : (
-                        <p className="border-t border-border px-5 py-2.5 text-xs text-muted-foreground">
-                          No attendance recorded.
-                        </p>
+                        <p className="text-body-sm text-muted-foreground">No attendance recorded.</p>
                       )}
 
-                      <dl className="space-y-1 px-5 py-2.5 text-xs">
+                      <dl className="flex flex-col gap-1 border-t border-border/60 pt-2 text-body-sm">
                         <div className="flex items-baseline justify-between gap-3">
-                          <dt className="text-muted-foreground">Savings</dt>
-                          <dd className="figure font-semibold text-foreground whitespace-nowrap">
+                          <dt className="text-muted-foreground">Savings collected</dt>
+                          <dd className="figure whitespace-nowrap font-semibold text-success">
                             {amount(last.totals.savings)}
                           </dd>
                         </div>
                         {/* Loan repayments since the previous meeting, as on the Meetings page. */}
                         <div className="flex items-baseline justify-between gap-3">
-                          <dt className="text-muted-foreground">
-                            Loans collected
-                          </dt>
-                          <dd className="figure font-semibold text-foreground whitespace-nowrap">
+                          <dt className="text-muted-foreground">Loans collected</dt>
+                          <dd className="figure whitespace-nowrap font-semibold text-success">
                             {amount(last.totals.collected)}
                           </dd>
                         </div>
+                        <div className="mt-0.5 flex items-baseline justify-between gap-3 border-t border-border/60 pt-1.5">
+                          <dt className="text-label-lg text-foreground">
+                            Total <span className="whitespace-nowrap">(savings + loans)</span>
+                          </dt>
+                          <dd className="figure whitespace-nowrap text-label-lg text-foreground">
+                            {amount(last.totals.totalCollected)}
+                          </dd>
+                        </div>
                       </dl>
-                      <div className="flex items-baseline justify-between gap-3 border-t border-border px-5 py-2.5 text-xs">
-                        <span className="font-semibold text-foreground">
-                          Total{" "}
-                          <span className="whitespace-nowrap">
-                            (savings + loans)
-                          </span>
-                        </span>
-                        <span className="figure text-sm font-bold text-primary whitespace-nowrap">
-                          {amount(last.totals.totalCollected)}
-                        </span>
-                      </div>
                     </>
                   )}
-                </div>
+                </Card>
               );
             })()}
-        </Card>
-      </div>
+        </div>
+      </section>
 
-      {/* Trend Graphs */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card className="shadow-sm rounded-sm">
-          <CardHeader className="flex-row items-start justify-between gap-3 px-5 py-3 border-b border-border space-y-0">
-            <div>
-              <CardTitle className="flex items-center gap-2 text-base">
-                Monthly Contributions
-              </CardTitle>
-              <CardDescription className="text-xs mt-1">
-                Contributions collected each month
-              </CardDescription>
+      {/* Trend charts */}
+      <section className="grid grid-cols-12 gap-4">
+        <Card className="col-span-12 flex flex-col gap-3 p-4 lg:col-span-6">
+          <div>
+            <h2 className="font-headline text-headline-md text-foreground">Monthly Contributions</h2>
+            <p className="text-body-sm text-muted-foreground">Contributions collected each month</p>
+          </div>
+          {budgetData.length > 0 ? (
+            <ResponsiveContainer width="100%" height={200}>
+              <BarChart data={budgetData} margin={{ top: 6, right: 4, bottom: 0, left: 0 }}>
+                <CartesianGrid vertical={false} stroke="hsl(var(--ledger-rule))" />
+                <XAxis
+                  dataKey="month"
+                  tick={monthTick}
+                  tickLine={false}
+                  axisLine={{ stroke: "hsl(var(--border))" }}
+                  interval="preserveStartEnd"
+                  minTickGap={18}
+                />
+                <YAxis
+                  ticks={budgetTicks}
+                  domain={[0, budgetTicks[budgetTicks.length - 1] || 1]}
+                  tickFormatter={(v: number) => compact.format(v)}
+                  tick={axisTick}
+                  tickLine={false}
+                  axisLine={false}
+                  width={44}
+                />
+                <Tooltip cursor={{ fill: "hsl(var(--muted))", fillOpacity: 0.6 }} content={<ChartTooltip />} />
+                <Bar dataKey="budget" fill="hsl(var(--chart-issued))" name="Contributions" radius={[3, 3, 0, 0]} maxBarSize={28}>
+                  {/* The latest month in full navy; the months before it a shade lighter. */}
+                  {budgetData.map((d, i) => (
+                    <Cell key={d.key} fillOpacity={i === budgetData.length - 1 ? 1 : 0.85} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="py-8 text-center">
+              <p className="text-body-md text-muted-foreground">No data available yet</p>
+              <p className="mt-1 text-body-sm text-muted-foreground">
+                <Link to="/meetings" className={textLink}>
+                  Record a meeting to see this chart populate
+                </Link>
+              </p>
             </div>
-          </CardHeader>
-          <CardContent className="px-3 pt-3 pb-3">
-            {budgetData.length > 0 ? (
-              <ResponsiveContainer width="100%" height={220}>
-                <BarChart
-                  data={budgetData}
-                  margin={{ top: 6, right: 8, bottom: 0, left: 0 }}
-                >
-                  <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
-                  <XAxis
-                    dataKey="month"
-                    tick={axisTick}
-                    tickLine={false}
-                    axisLine={{ stroke: "hsl(var(--border))" }}
-                    interval="preserveStartEnd"
-                    minTickGap={18}
-                  />
-                  <YAxis
-                    ticks={budgetTicks}
-                    domain={[0, budgetTicks[budgetTicks.length - 1] || 1]}
-                    tickFormatter={(v: number) => compact.format(v)}
-                    tick={axisTick}
-                    tickLine={false}
-                    axisLine={false}
-                    width={44}
-                  />
-                  <Tooltip
-                    cursor={{ fill: "hsl(var(--muted))", fillOpacity: 0.6 }}
-                    content={<ChartTooltip />}
-                  />
-                  <Bar
-                    dataKey="budget"
-                    fill="hsl(var(--primary))"
-                    name="Contributions"
-                    radius={[2, 2, 0, 0]}
-                    maxBarSize={28}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="text-center py-8">
-                <p className="text-sm text-muted-foreground">
-                  No data available yet
-                </p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  <Link
-                    to="/meetings"
-                    className="text-primary underline underline-offset-4 hover:text-primary/80 transition-colors"
-                  >
-                    Record a meeting to see this chart populate
-                  </Link>
-                </p>
-              </div>
-            )}
-          </CardContent>
+          )}
         </Card>
 
-        <Card className="shadow-sm rounded-sm">
-          <CardHeader className="flex-row items-start justify-between gap-3 px-5 py-3 border-b border-border space-y-0">
+        <Card className="col-span-12 flex flex-col gap-3 p-4 lg:col-span-6">
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <CardTitle className="flex items-center gap-2 text-base">
-               
-                Monthly Loans
-              </CardTitle>
-              <CardDescription className="text-xs mt-1">
-                Loans issued and repayments received each month
-              </CardDescription>
+              <h2 className="font-headline text-headline-md text-foreground">Monthly Loans</h2>
+              <p className="text-body-sm text-muted-foreground">Loans issued and repayments received each month</p>
             </div>
-            <div className="flex flex-col items-end gap-1.5 pt-1">
-              {loansData.length > 0 && (
-                <ul
-                  className="flex flex-wrap justify-end gap-x-3 gap-y-1 text-xs text-muted-foreground"
-                  aria-label="Chart legend"
-                >
-                  <li className="flex items-center gap-1.5 whitespace-nowrap">
-                    <span
-                      className="w-2.5 h-2.5 rounded-[2px] bg-[hsl(var(--chart-issued))]"
-                      aria-hidden
-                    />{" "}
-                    Issued
-                  </li>
-                  <li className="flex items-center gap-1.5 whitespace-nowrap">
-                    <span
-                      className="w-2.5 h-2.5 rounded-[2px] bg-[hsl(var(--chart-recovered))]"
-                      aria-hidden
-                    />{" "}
-                    Recovered
-                  </li>
-                </ul>
-              )}
-            </div>
-          </CardHeader>
-          <CardContent className="px-3 pt-3 pb-3">
-            {loansData.length > 0 ? (
-              <ResponsiveContainer width="100%" height={220}>
-                <BarChart
-                  data={loansData}
-                  barGap={2}
-                  margin={{ top: 6, right: 8, bottom: 0, left: 0 }}
-                >
-                  <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
-                  <XAxis
-                    dataKey="month"
-                    tick={axisTick}
-                    tickLine={false}
-                    axisLine={{ stroke: "hsl(var(--border))" }}
-                    interval="preserveStartEnd"
-                    minTickGap={18}
-                  />
-                  <YAxis
-                    ticks={loansTicks}
-                    domain={[0, loansTicks[loansTicks.length - 1] || 1]}
-                    tickFormatter={(v: number) => compact.format(v)}
-                    tick={axisTick}
-                    tickLine={false}
-                    axisLine={false}
-                    width={44}
-                  />
-                  <Tooltip
-                    cursor={{ fill: "hsl(var(--muted))", fillOpacity: 0.6 }}
-                    content={<ChartTooltip />}
-                  />
-                  <Bar
-                    dataKey="issued"
-                    fill="hsl(var(--chart-issued))"
-                    name="Loans issued"
-                    radius={[2, 2, 0, 0]}
-                    maxBarSize={20}
-                  />
-                  <Bar
-                    dataKey="recovered"
-                    fill="hsl(var(--chart-recovered))"
-                    name="Recovered"
-                    radius={[2, 2, 0, 0]}
-                    maxBarSize={20}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="text-center py-8">
-                <p className="text-sm text-muted-foreground">
-                  No data available yet
-                </p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  <Link
-                    to="/loans"
-                    className="text-primary underline underline-offset-4 hover:text-primary/80 transition-colors"
-                  >
-                    Issue or record a loan to see this chart populate
-                  </Link>
-                </p>
-              </div>
+            {loansData.length > 0 && (
+              <ul className="flex shrink-0 flex-wrap justify-end gap-x-3 gap-y-1 pt-1 text-body-sm text-foreground" aria-label="Chart legend">
+                <li className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="h-2.5 w-2.5 rounded-[2px] bg-[hsl(var(--chart-issued))]" aria-hidden /> Issued
+                </li>
+                <li className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="h-2.5 w-2.5 rounded-[2px] bg-[hsl(var(--chart-recovered))]" aria-hidden /> Recovered
+                </li>
+              </ul>
             )}
-          </CardContent>
+          </div>
+          {loansData.length > 0 ? (
+            <ResponsiveContainer width="100%" height={200}>
+              <BarChart data={loansData} barGap={2} margin={{ top: 6, right: 4, bottom: 0, left: 0 }}>
+                <CartesianGrid vertical={false} stroke="hsl(var(--ledger-rule))" />
+                <XAxis
+                  dataKey="month"
+                  tick={monthTick}
+                  tickLine={false}
+                  axisLine={{ stroke: "hsl(var(--border))" }}
+                  interval="preserveStartEnd"
+                  minTickGap={18}
+                />
+                <YAxis
+                  ticks={loansTicks}
+                  domain={[0, loansTicks[loansTicks.length - 1] || 1]}
+                  tickFormatter={(v: number) => compact.format(v)}
+                  tick={axisTick}
+                  tickLine={false}
+                  axisLine={false}
+                  width={44}
+                />
+                <Tooltip cursor={{ fill: "hsl(var(--muted))", fillOpacity: 0.6 }} content={<ChartTooltip />} />
+                <Bar dataKey="issued" fill="hsl(var(--chart-issued))" name="Loans issued" radius={[3, 3, 0, 0]} maxBarSize={20} />
+                <Bar dataKey="recovered" fill="hsl(var(--chart-recovered))" name="Recovered" radius={[3, 3, 0, 0]} maxBarSize={20} />
+              </BarChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="py-8 text-center">
+              <p className="text-body-md text-muted-foreground">No data available yet</p>
+              <p className="mt-1 text-body-sm text-muted-foreground">
+                <Link to="/loans" className={textLink}>
+                  Issue or record a loan to see this chart populate
+                </Link>
+              </p>
+            </div>
+          )}
         </Card>
-      </div>
+      </section>
+
+      <CircularShareDialog open={circularOpen} onOpenChange={setCircularOpen} template={settings.circularTemplate} />
+    </div>
+  );
+}
+
+/** One tinted attendance tile of the last meeting: the mark and how many members had it. */
+function AttendanceTile({ label, count, className }: { label: string; count: number; className: string }) {
+  return (
+    <div className={cn("flex items-baseline justify-between gap-2 rounded-sm px-2.5 py-1.5", className)}>
+      <dt>{label}</dt>
+      <dd className="figure text-label-sm">{count}</dd>
     </div>
   );
 }
@@ -804,13 +701,13 @@ export default function Dashboard() {
 function ChartTooltip({ active, payload, label }: TooltipProps<number, string>) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-sm border border-border bg-popover px-3 py-2 text-xs shadow-md">
+    <div className="rounded-md border border-border bg-popover px-3 py-2 text-body-sm shadow-md">
       <p className="font-semibold text-foreground">
         {payload[0]?.payload?.key ? format(new Date(payload[0].payload.key + "-01"), "MMMM yyyy") : label}
       </p>
       {payload.map((p) => (
         <p key={String(p.dataKey)} className="mt-1 flex items-center gap-2 text-muted-foreground">
-          <span className="w-2 h-2 rounded-[1px]" style={{ background: p.color }} aria-hidden />
+          <span className="h-2 w-2 rounded-[1px]" style={{ background: p.color }} aria-hidden />
           {p.name}
           <span className="figure ml-auto pl-4 font-semibold text-foreground">
             {Number(p.value).toLocaleString()}

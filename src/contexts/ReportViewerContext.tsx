@@ -177,33 +177,31 @@ export function ReportViewerProvider({ children }: { children: ReactNode }) {
     <ReportViewerContext.Provider value={{ openReport, saveReports, openSavedFolder }}>
       {children}
       <Dialog open={!!viewing} onOpenChange={(o) => { if (!o) close(); }}>
-        <DialogContent className="w-[96vw] max-w-[1200px] h-[92vh] p-0 gap-0 flex flex-col overflow-hidden rounded-sm">
-          <div className="flex items-center gap-4 pl-5 pr-14 py-3.5 border-b bg-muted/30 flex-shrink-0">
-            <div className="w-9 h-9 rounded-sm border-2 border-primary/40 bg-primary/10 flex items-center justify-center flex-shrink-0">
-              <FileText className="w-4 h-4 text-primary" />
-            </div>
+        <DialogContent className="flex h-[92vh] w-[96vw] max-w-[1200px] flex-col gap-0 overflow-hidden p-0">
+          <div className="flex shrink-0 items-center gap-3 border-b border-border px-5 py-3 pr-14">
+            <FileText className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
             <div className="min-w-0 flex-1">
-              <DialogTitle className="text-base font-bold text-foreground truncate">{title}</DialogTitle>
-              <DialogDescription className="text-xs text-muted-foreground truncate figure">
+              <DialogTitle className="truncate">{title}</DialogTitle>
+              <DialogDescription className="figure truncate">
                 {viewing?.stage === "ready" ? viewing.filename : viewing?.stage === "error" ? "Could not generate this report" : "Loading the latest records…"}
               </DialogDescription>
             </div>
-            <Button size="sm" className="gap-2 rounded-sm flex-shrink-0" onClick={download} disabled={viewing?.stage !== "ready"}>
-              <Download className="w-3.5 h-3.5" /> Download PDF
+            <Button className="shrink-0" onClick={download} disabled={viewing?.stage !== "ready"}>
+              <Download /> Download PDF
             </Button>
           </div>
-          <div className="flex-1 min-h-0 bg-muted/40">
+          <div className="min-h-0 flex-1 bg-muted">
             {viewing?.stage === "ready" ? (
-              <iframe title={title} src={viewing.url} className="w-full h-full border-0" />
+              <iframe title={title} src={viewing.url} className="h-full w-full border-0" />
             ) : viewing?.stage === "error" ? (
-              <div className="h-full flex flex-col items-center justify-center gap-2 text-center px-6">
-                <AlertTriangle className="w-6 h-6 text-destructive" />
-                <p className="text-sm text-foreground font-medium">{viewing.error}</p>
+              <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
+                <AlertTriangle className="h-6 w-6 text-destructive" aria-hidden="true" />
+                <p className="text-body-md font-medium text-foreground">{viewing.error}</p>
               </div>
             ) : (
-              <div className="h-full flex flex-col items-center justify-center gap-2">
-                <Loader2 className="w-6 h-6 animate-spin text-primary" />
-                <p className="text-sm text-muted-foreground">Preparing report…</p>
+              <div className="flex h-full flex-col items-center justify-center gap-2">
+                <Loader2 className="h-6 w-6 animate-spin text-primary" aria-hidden="true" />
+                <p className="text-body-md text-muted-foreground">Preparing report…</p>
               </div>
             )}
           </div>

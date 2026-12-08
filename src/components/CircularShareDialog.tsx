@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, Copy, Loader2, MessageCircle, Megaphone } from "lucide-react";
+import { AlertTriangle, Copy, Loader2, MessageCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -91,27 +91,22 @@ export default function CircularShareDialog({ open, onOpenChange, template }: { 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[640px] flex flex-col max-h-[90vh] p-0 gap-0 overflow-hidden rounded-sm">
-        <div className="flex items-center gap-4 px-6 py-5 border-b bg-muted/30 flex-shrink-0">
-          <div className="w-10 h-10 rounded-sm border-2 border-primary/40 bg-primary/10 flex items-center justify-center flex-shrink-0">
-            <Megaphone className="w-5 h-5 text-primary" />
-          </div>
-          <div>
-            <DialogTitle className="text-base font-bold text-foreground">Share the meeting circular</DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">Check and change it as needed; the format in Settings stays as saved.</DialogDescription>
-          </div>
+      <DialogContent className="flex max-h-[92vh] max-w-2xl flex-col gap-0 overflow-hidden p-0">
+        <div className="shrink-0 border-b border-border px-5 py-3.5 pr-14">
+          <DialogTitle>Share the meeting circular</DialogTitle>
+          <DialogDescription>Check and change it as needed; the format in Settings stays as saved.</DialogDescription>
         </div>
 
-        <div className="overflow-y-auto flex-1 px-6 py-5 space-y-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
           {scheduled === null ? (
-            <div className="flex items-center justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-primary" /></div>
+            <div className="flex items-center justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-primary" /></div>
           ) : (
             <>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">For the meeting</Label>
+              <div className="flex flex-col gap-1">
+                <Label className="text-label-sm font-semibold leading-[15px]">For the meeting</Label>
                 {scheduled.length > 0 ? (
                   <Select value={meetingId ?? undefined} onValueChange={pickMeeting}>
-                    <SelectTrigger className="h-9 rounded-sm figure"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="figure"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {scheduled.map((m) => (
                         <SelectItem key={m.id} value={m.id} className="figure">{meetingLabel(m)}</SelectItem>
@@ -119,11 +114,11 @@ export default function CircularShareDialog({ open, onOpenChange, template }: { 
                     </SelectContent>
                   </Select>
                 ) : (
-                  <p className="text-sm text-muted-foreground">No meeting is scheduled. Schedule one on the Meetings page to fill in its date and day, or type them below.</p>
+                  <p className="text-body-md text-muted-foreground">No meeting is scheduled. Schedule one on the Meetings page to fill in its date and day, or type them below.</p>
                 )}
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="circularText" className="text-xs font-medium">Circular</Label>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="circularText" className="text-label-sm font-semibold leading-[15px]">Circular</Label>
                 <Textarea
                   id="circularText"
                   dir="rtl"
@@ -131,12 +126,12 @@ export default function CircularShareDialog({ open, onOpenChange, template }: { 
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   rows={12}
-                  className="urdu text-base leading-loose rounded-sm resize-y"
+                  className="urdu resize-y text-base leading-loose"
                 />
               </div>
               {missing.length > 0 && (
-                <p className="flex items-start gap-2 rounded-sm border border-accent/60 bg-accent/10 px-3 py-2 text-xs text-foreground">
-                  <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-primary" />
+                <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-xs text-warning-soft-foreground">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
                   <span>
                     Still to fill in: {missing.map((f) => `${f.label} (${f.token})`).join(", ")}. Replace {missing.length === 1 ? "it" : "them"} before sending.
                   </span>
@@ -146,13 +141,16 @@ export default function CircularShareDialog({ open, onOpenChange, template }: { 
           )}
         </div>
 
-        <div className="flex-shrink-0 flex flex-wrap justify-end gap-3 px-6 py-4 border-t bg-muted/20">
-          <Button type="button" variant="outline" size="sm" className="gap-2 rounded-sm" onClick={copy} disabled={scheduled === null || !text.trim()}>
-            <Copy className="w-3.5 h-3.5" /> Copy
-          </Button>
-          <Button type="button" size="sm" className="gap-2 rounded-sm" onClick={share} disabled={scheduled === null || sharing || !text.trim()}>
-            {sharing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageCircle className="w-3.5 h-3.5" />} Share on WhatsApp
-          </Button>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/50 px-5 py-3">
+          <span className="text-xs text-muted-foreground">WhatsApp opens with the circular typed in; you choose the group</span>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" onClick={copy} disabled={scheduled === null || !text.trim()}>
+              <Copy /> Copy
+            </Button>
+            <Button type="button" onClick={share} disabled={scheduled === null || sharing || !text.trim()}>
+              {sharing ? <Loader2 className="animate-spin" /> : <MessageCircle />} Share on WhatsApp
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

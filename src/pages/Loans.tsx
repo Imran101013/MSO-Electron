@@ -1,17 +1,16 @@
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Plus, TrendingDown, CheckCircle2, Loader2, HandCoins, AlertTriangle, BookOpen, Ban, ArrowRight, Landmark } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Plus, Loader2, Ban, ArrowRight, Landmark } from "lucide-react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
-import StatCard from "@/components/StatCard";
 import AmountsNote from "@/components/AmountsNote";
 import ViewReportButton from "@/components/ViewReportButton";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSettings } from "@/contexts/SettingsContext";
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { format } from "date-fns";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -92,6 +91,17 @@ export default function Loans() {
   const [chargeOpen, setChargeOpen] = useState(false);
   const [chargeText, setChargeText] = useState("");
   const [chargeSaving, setChargeSaving] = useState(false);
+
+  // The Dashboard's "Record Loan Payment" comes here with { open: "record-payment" }: open the
+  // dialog once, then clear the state so going back or reloading doesn't open it again.
+  const location = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    if ((location.state as { open?: string } | null)?.open === "record-payment") {
+      setOpenCollection(true);
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location.state, location.pathname, navigate]);
 
   const issueForm = useForm<IssueFormValues>({
     resolver: zodResolver(issueSchema),
@@ -251,579 +261,618 @@ export default function Loans() {
   const repaymentsPaged = usePaged(viewRepayments, viewLoan?.id ?? null);
   const penaltiesPaged = usePaged(viewPenalties, viewLoan?.id ?? null);
 
+  // Totals under the loan tables: every loan in the list, not only the page shown.
+  const activeTotals = totalsOf(activeLoans);
+  const defaultedTotals = totalsOf(defaultedLoans);
+  const viewOverdue = viewLoan ? isOverdue(viewLoan) : false;
+
   if (isLoading || membersLoading) return <div className="flex items-center justify-center h-64"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>;
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between ledger-head pb-4">
-        <div className="flex items-center gap-4">
-         
-          <div>
-            <h2 className="text-2xl font-bold text-foreground mt-1">Loan Management</h2>
-            <p className="text-sm text-muted-foreground mt-0.5">Track and manage member loans</p>
-            <AmountsNote />
-          </div>
+    <div className="space-y-5">
+      {/* Page head */}
+      <div className="ledger-head flex flex-wrap items-end justify-between gap-4 pb-3">
+        <div>
+          <h1 className="font-headline text-headline-lg text-foreground">Loan Management</h1>
+          <p className="text-body-md text-muted-foreground">Active, overdue and defaulted member loans · <AmountsNote /></p>
         </div>
         {isAdmin && (
-          <div className="flex flex-wrap justify-end gap-2">
-            <ViewReportButton request={{ kind: "active-loans" }} label="Active Loans" size="default" />
-            <ViewReportButton request={{ kind: "paid-loans" }} label="Paid Loans" size="default" />
-            <ViewReportButton request={{ kind: "loan-portfolio" }} label="Loan Portfolio" size="default" />
-            {/* Issue Loan Dialog */}
-            <Dialog open={openIssue} onOpenChange={(o) => { setOpenIssue(o); if (!o) issueForm.reset(blankIssue()); }}>
-              <DialogTrigger asChild>
-                <Button className="gap-2 rounded-sm"><Plus className="w-4 h-4" /> Issue Loan</Button>
-              </DialogTrigger>
-              <DialogContent className="sm:max-w-[540px] flex flex-col max-h-[90vh] p-0 gap-0 overflow-hidden rounded-sm">
-                {/* Header */}
-                <div className="flex items-center gap-4 px-6 py-5 border-b bg-muted/30 flex-shrink-0">
-                  <div className="w-10 h-10 rounded-sm border-2 border-primary/40 bg-primary/10 flex items-center justify-center flex-shrink-0">
-                    <Plus className="w-5 h-5 text-primary" />
+          // The reports and the two entry actions wrap as groups, so on a narrow window Record
+          // Payment and Issue Loan stay side by side.
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <ViewReportButton request={{ kind: "active-loans" }} label="Active Loans" />
+              <ViewReportButton request={{ kind: "paid-loans" }} label="Paid Loans" />
+              <ViewReportButton request={{ kind: "loan-portfolio" }} label="Loan Portfolio" />
+            </div>
+            <div className="flex items-center gap-2">
+              {/* Record Payment Dialog */}
+              <Dialog open={openCollection} onOpenChange={(o) => { setOpenCollection(o); if (!o) paymentForm.reset({ memberId: "", loanId: "", amount: 0, date: new Date() }); }}>
+                <DialogTrigger asChild>
+                  <Button variant="outline">Record Payment</Button>
+                </DialogTrigger>
+                <DialogContent className="max-w-xl gap-0 overflow-hidden p-0">
+                  <div className="border-b border-border px-5 py-3.5 pr-14">
+                    <DialogTitle>Record Loan Payment</DialogTitle>
+                    <DialogDescription>Log a repayment against an active loan</DialogDescription>
                   </div>
-                  <div>
-                    <DialogTitle className="text-base font-bold text-foreground">Issue New Loan</DialogTitle>
-                    <p className="text-xs text-muted-foreground">Assign a loan to a member</p>
-                  </div>
-                </div>
-                <Form {...issueForm}>
-                  <form onSubmit={issueForm.handleSubmit(handleIssueSubmit)} className="flex flex-col min-h-0 flex-1">
-                    <div className="overflow-y-auto flex-1 px-6 py-5 space-y-4">
-                      <FormField control={issueForm.control} name="memberId" render={({ field }) => (
-                        <FormItem>
-                          <FormLabel className="text-xs font-medium">Select Member</FormLabel>
-                          <Select value={field.value} onValueChange={field.onChange}>
-                            <FormControl>
-                              <SelectTrigger className="h-9 rounded-sm"><SelectValue placeholder="Select a member" /></SelectTrigger>
-                            </FormControl>
-                            <SelectContent>{members.filter((m) => !m.left_on).map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}</SelectContent>
-                          </Select>
-                          <FormMessage className="text-xs" />
-                        </FormItem>
-                      )} />
-                      <FormField control={issueForm.control} name="amount" render={({ field }) => (
-                        <FormItem>
-                          <FormLabel className="text-xs font-medium">Amount</FormLabel>
-                          <FormControl>
-                            <Input type="number" placeholder="Enter amount" className="h-9 rounded-sm figure" {...field} />
-                          </FormControl>
-                          <FormMessage className="text-xs" />
-                        </FormItem>
-                      )} />
-                      <div className="grid grid-cols-2 gap-3">
-                        <FormField control={issueForm.control} name="interestRate" render={({ field }) => (
-                          <FormItem>
-                            <FormLabel className="text-xs font-medium">Interest rate (%)</FormLabel>
-                            <FormControl>
-                              <Input type="number" step="any" placeholder="e.g. 10" className="h-9 rounded-sm figure" {...field} value={field.value ?? ""} />
-                            </FormControl>
-                            <FormMessage className="text-xs" />
-                          </FormItem>
-                        )} />
-                        <FormField control={issueForm.control} name="termMonths" render={({ field }) => (
-                          <FormItem>
-                            <FormLabel className="text-xs font-medium">Duration (months)</FormLabel>
-                            <FormControl>
-                              <Input type="number" step="any" placeholder="e.g. 12" className="h-9 rounded-sm figure" {...field} value={field.value ?? ""} />
-                            </FormControl>
-                            <FormMessage className="text-xs" />
-                          </FormItem>
-                        )} />
-                        <p className="col-span-2 -mt-1 text-xs text-muted-foreground">
-                          Agreed for this loan. The interest is flat: charged once on the amount lent, whatever the duration. Enter 0 for no interest.
-                        </p>
-                      </div>
-                      {issueNeedsCharge && (
-                        <FormField control={issueForm.control} name="bankCharge" render={({ field }) => (
-                          <FormItem>
-                            <FormLabel className="text-xs font-medium">Bank charge on this withdrawal</FormLabel>
-                            <FormControl>
-                              <Input type="number" placeholder="From the bank statement" className="h-9 rounded-sm figure" {...field} value={field.value ?? ""} />
-                            </FormControl>
-                            <p className="text-xs text-muted-foreground">
-                              Loans above {settings.bankChargeThreshold.toLocaleString()} are paid by a cheque the bank charges for. The member repays the charge with
-                              the loan, with no interest on it. Leave it blank if the statement isn't in yet, and add it later from the loan's View.
-                            </p>
-                            <FormMessage className="text-xs" />
-                          </FormItem>
-                        )} />
-                      )}
-                      <FormField control={issueForm.control} name="date" render={({ field }) => (
-                        <FormItem>
-                          <FormLabel className="text-xs font-medium">Issue Date</FormLabel>
-                          <FormControl>
-                            <DatePicker date={field.value} onDateChange={field.onChange} placeholder="Pick a date" disabledThrough={books.cutoverDate} />
-                          </FormControl>
-                          <FormMessage className="text-xs" />
-                        </FormItem>
-                      )} />
-                      <div className="rounded-sm border bg-muted/30 px-3.5 py-3 space-y-1.5 text-xs text-muted-foreground">
-                        <p className="font-semibold text-foreground">
-                          Repayment terms{issueTerm !== null && <> · within {issueTerm} month{issueTerm === 1 ? "" : "s"}</>}
-                        </p>
-                        {issueRate === null || issueTerm === null ? (
-                          <p>Enter the interest rate and duration to see what the member will owe and by when.</p>
-                        ) : (
-                          <p className="figure">
-                            {issueRate > 0 ? `Interest ${issueRate}% flat · ` : "No interest · "}Total payable {issueTotal.toLocaleString()}
-                            {issueCharge > 0 && <> + bank charge {issueCharge.toLocaleString()} = {issueOwed.toLocaleString()} owed</>}
-                            {issueDueDate && <> · due by {format(parseLocalDate(issueDueDate), settings.dateFormat)}</>}
-                          </p>
-                        )}
-                        <p>Repaid in any amounts, at any time, until it is all paid by the due date.</p>
-                        {settings.latePenaltyPerMonth > 0 && (
-                          <p className="figure">
-                            Late penalty: {settings.latePenaltyPerMonth.toLocaleString()} for each full month unpaid after the due date.
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex-shrink-0 flex justify-end gap-3 px-6 py-4 border-t bg-muted/20">
-                      <Button type="button" variant="outline" size="sm" className="rounded-sm" onClick={() => setOpenIssue(false)}>Cancel</Button>
-                      <Button type="submit" size="sm" className="rounded-sm" disabled={isSubmitting}>{isSubmitting ? <><Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />Issuing…</> : "Issue Loan"}</Button>
-                    </div>
-                  </form>
-                </Form>
-              </DialogContent>
-            </Dialog>
-
-            {/* Record Payment Dialog */}
-            <Dialog open={openCollection} onOpenChange={(o) => { setOpenCollection(o); if (!o) paymentForm.reset({ memberId: "", loanId: "", amount: 0, date: new Date() }); }}>
-              <DialogTrigger asChild>
-                <Button variant="outline" className="gap-2 rounded-sm"><CheckCircle2 className="w-4 h-4" /> Record Payment</Button>
-              </DialogTrigger>
-              <DialogContent className="sm:max-w-[460px] flex flex-col max-h-[90vh] p-0 gap-0 overflow-hidden rounded-sm">
-                {/* Header */}
-                <div className="flex items-center gap-4 px-6 py-5 border-b bg-muted/30 flex-shrink-0">
-                  <div className="w-10 h-10 rounded-sm border-2 border-secondary/40 bg-secondary/10 flex items-center justify-center flex-shrink-0">
-                    <CheckCircle2 className="w-5 h-5 text-secondary" />
-                  </div>
-                  <div>
-                    <DialogTitle className="text-base font-bold text-foreground">Record Loan Payment</DialogTitle>
-                    <p className="text-xs text-muted-foreground">Log a repayment against an active loan</p>
-                  </div>
-                </div>
-                <Form {...paymentForm}>
-                  <form onSubmit={paymentForm.handleSubmit(handleCollectionSubmit)} className="flex flex-col min-h-0 flex-1">
-                    <div className="overflow-y-auto flex-1 px-6 py-5 space-y-4">
-                      <FormField control={paymentForm.control} name="memberId" render={({ field }) => (
-                        <FormItem>
-                          <FormLabel className="text-xs font-medium">Select Member</FormLabel>
-                          <Select value={field.value} onValueChange={(v) => { field.onChange(v); paymentForm.setValue("loanId", ""); }}>
-                            <FormControl>
-                              <SelectTrigger className="h-9 rounded-sm"><SelectValue placeholder="Select a member" /></SelectTrigger>
-                            </FormControl>
-                            <SelectContent>
-                              {membersWithActiveLoans.length === 0 ? (
-                                <SelectItem value="__none" disabled>No members with outstanding loans</SelectItem>
-                              ) : (
-                                membersWithActiveLoans.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)
-                              )}
-                            </SelectContent>
-                          </Select>
-                          <FormMessage className="text-xs" />
-                        </FormItem>
-                      )} />
-                      {watchedMemberId && (
-                        <FormField control={paymentForm.control} name="loanId" render={({ field }) => (
-                          <FormItem>
-                            <FormLabel className="text-xs font-medium">Select Loan</FormLabel>
-                            <Select value={field.value} onValueChange={field.onChange}>
+                  <Form {...paymentForm}>
+                    <form onSubmit={paymentForm.handleSubmit(handleCollectionSubmit)} className="flex min-h-0 flex-col">
+                      <div className="grid max-h-[70vh] grid-cols-12 content-start gap-3 overflow-y-auto p-5">
+                        <FormField control={paymentForm.control} name="memberId" render={({ field }) => (
+                          <FormItem className="col-span-7 space-y-1">
+                            <FormLabel className={FIELD_LABEL}>Select Member</FormLabel>
+                            <Select value={field.value} onValueChange={(v) => { field.onChange(v); paymentForm.setValue("loanId", ""); }}>
                               <FormControl>
-                                <SelectTrigger className="h-9 rounded-sm"><SelectValue placeholder="Select a loan" /></SelectTrigger>
+                                <SelectTrigger><SelectValue placeholder="Select a member" /></SelectTrigger>
                               </FormControl>
-                              <SelectContent>{memberLoansForCollection.map((l) => <SelectItem key={l.id} value={l.id}>Remaining: {l.remaining_amount.toLocaleString()}</SelectItem>)}</SelectContent>
+                              <SelectContent>
+                                {membersWithActiveLoans.length === 0 ? (
+                                  <SelectItem value="__none" disabled>No members with outstanding loans</SelectItem>
+                                ) : (
+                                  membersWithActiveLoans.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)
+                                )}
+                              </SelectContent>
                             </Select>
                             <FormMessage className="text-xs" />
                           </FormItem>
                         )} />
-                      )}
-                      <FormField control={paymentForm.control} name="amount" render={({ field }) => (
-                        <FormItem>
-                          <FormLabel className="text-xs font-medium">Payment Amount</FormLabel>
-                          <FormControl>
-                            <Input type="number" placeholder="Enter payment amount" className="h-9 rounded-sm figure" {...field} />
-                          </FormControl>
-                          <FormMessage className="text-xs" />
-                        </FormItem>
-                      )} />
-                      <FormField control={paymentForm.control} name="date" render={({ field }) => (
-                        <FormItem>
-                          <FormLabel className="text-xs font-medium">Payment Date</FormLabel>
-                          <FormControl>
-                            <DatePicker date={field.value} onDateChange={field.onChange} placeholder="Pick a date" disabledThrough={books.cutoverDate} />
-                          </FormControl>
-                          <FormMessage className="text-xs" />
-                        </FormItem>
-                      )} />
-                    </div>
-                    <div className="flex-shrink-0 flex justify-end gap-3 px-6 py-4 border-t bg-muted/20">
-                      <Button type="button" variant="outline" size="sm" className="rounded-sm" onClick={() => setOpenCollection(false)}>Cancel</Button>
-                      <Button type="submit" size="sm" className="rounded-sm" disabled={isSubmitting}>{isSubmitting ? <><Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />Recording…</> : "Record Payment"}</Button>
-                    </div>
-                  </form>
-                </Form>
-              </DialogContent>
-            </Dialog>
+                        {watchedMemberId && (
+                          <FormField control={paymentForm.control} name="loanId" render={({ field }) => (
+                            <FormItem className="col-span-5 space-y-1">
+                              <FormLabel className={FIELD_LABEL}>Select Loan</FormLabel>
+                              <Select value={field.value} onValueChange={field.onChange}>
+                                <FormControl>
+                                  <SelectTrigger className="figure"><SelectValue placeholder="Select a loan" /></SelectTrigger>
+                                </FormControl>
+                                <SelectContent>{memberLoansForCollection.map((l) => <SelectItem key={l.id} value={l.id} className="figure">Remaining: {l.remaining_amount.toLocaleString()}</SelectItem>)}</SelectContent>
+                              </Select>
+                              <FormMessage className="text-xs" />
+                            </FormItem>
+                          )} />
+                        )}
+                        <FormField control={paymentForm.control} name="amount" render={({ field }) => (
+                          <FormItem className="col-span-6 space-y-1">
+                            <FormLabel className={FIELD_LABEL}>Payment Amount</FormLabel>
+                            <FormControl>
+                              <Input type="number" placeholder="Enter payment amount" className="figure" {...field} />
+                            </FormControl>
+                            <FormMessage className="text-xs" />
+                          </FormItem>
+                        )} />
+                        <FormField control={paymentForm.control} name="date" render={({ field }) => (
+                          <FormItem className="col-span-6 space-y-1">
+                            <FormLabel className={FIELD_LABEL}>Payment Date</FormLabel>
+                            <FormControl>
+                              <DatePicker date={field.value} onDateChange={field.onChange} placeholder="Pick a date" disabledThrough={books.cutoverDate} />
+                            </FormControl>
+                            <FormMessage className="text-xs" />
+                          </FormItem>
+                        )} />
+                      </div>
+                      <div className="flex items-center justify-between gap-3 border-t border-border bg-muted/50 px-5 py-3">
+                        <span className="text-xs text-muted-foreground">Amounts in {settings.currency}</span>
+                        <div className="flex gap-2">
+                          <Button type="button" variant="outline" onClick={() => setOpenCollection(false)}>Cancel</Button>
+                          <Button type="submit" disabled={isSubmitting}>{isSubmitting ? <><Loader2 className="animate-spin" />Recording…</> : "Record Payment"}</Button>
+                        </div>
+                      </div>
+                    </form>
+                  </Form>
+                </DialogContent>
+              </Dialog>
+
+              {/* Issue Loan Dialog */}
+              <Dialog open={openIssue} onOpenChange={(o) => { setOpenIssue(o); if (!o) issueForm.reset(blankIssue()); }}>
+                <DialogTrigger asChild>
+                  <Button><Plus /> Issue Loan</Button>
+                </DialogTrigger>
+                <DialogContent className="max-w-2xl gap-0 overflow-hidden p-0">
+                  <div className="border-b border-border px-5 py-3.5 pr-14">
+                    <DialogTitle>Issue New Loan</DialogTitle>
+                    <DialogDescription>Assign a loan to a member</DialogDescription>
+                  </div>
+                  <Form {...issueForm}>
+                    <form onSubmit={issueForm.handleSubmit(handleIssueSubmit)} className="flex min-h-0 flex-col">
+                      <div className="flex max-h-[70vh] flex-col gap-5 overflow-y-auto p-5">
+                        <div className="grid grid-cols-12 gap-3">
+                          <FormField control={issueForm.control} name="memberId" render={({ field }) => (
+                            <FormItem className="col-span-7 space-y-1">
+                              <FormLabel className={FIELD_LABEL}>Select Member</FormLabel>
+                              <Select value={field.value} onValueChange={field.onChange}>
+                                <FormControl>
+                                  <SelectTrigger><SelectValue placeholder="Select a member" /></SelectTrigger>
+                                </FormControl>
+                                <SelectContent>{members.filter((m) => !m.left_on).map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}</SelectContent>
+                              </Select>
+                              <FormMessage className="text-xs" />
+                            </FormItem>
+                          )} />
+                          <FormField control={issueForm.control} name="date" render={({ field }) => (
+                            <FormItem className="col-span-5 space-y-1">
+                              <FormLabel className={FIELD_LABEL}>Issue Date</FormLabel>
+                              <FormControl>
+                                <DatePicker date={field.value} onDateChange={field.onChange} placeholder="Pick a date" disabledThrough={books.cutoverDate} />
+                              </FormControl>
+                              <FormMessage className="text-xs" />
+                            </FormItem>
+                          )} />
+                          <FormField control={issueForm.control} name="amount" render={({ field }) => (
+                            <FormItem className="col-span-4 space-y-1">
+                              <FormLabel className={FIELD_LABEL}>Amount</FormLabel>
+                              <FormControl>
+                                <Input type="number" placeholder="Enter amount" className="figure" {...field} />
+                              </FormControl>
+                              <FormMessage className="text-xs" />
+                            </FormItem>
+                          )} />
+                          <FormField control={issueForm.control} name="interestRate" render={({ field }) => (
+                            <FormItem className="col-span-4 space-y-1">
+                              <FormLabel className={FIELD_LABEL}>Interest rate (%)</FormLabel>
+                              <FormControl>
+                                <Input type="number" step="any" placeholder="e.g. 10" className="figure" {...field} value={field.value ?? ""} />
+                              </FormControl>
+                              <FormMessage className="text-xs" />
+                            </FormItem>
+                          )} />
+                          <FormField control={issueForm.control} name="termMonths" render={({ field }) => (
+                            <FormItem className="col-span-4 space-y-1">
+                              <FormLabel className={FIELD_LABEL}>Duration (months)</FormLabel>
+                              <FormControl>
+                                <Input type="number" step="any" placeholder="e.g. 12" className="figure" {...field} value={field.value ?? ""} />
+                              </FormControl>
+                              <FormMessage className="text-xs" />
+                            </FormItem>
+                          )} />
+                          <p className="col-span-12 text-xs text-muted-foreground">
+                            Agreed for this loan. The interest is flat: charged once on the amount lent, whatever the duration. Enter 0 for no interest.
+                          </p>
+                        </div>
+
+                        {issueNeedsCharge && (
+                          <FormField control={issueForm.control} name="bankCharge" render={({ field }) => (
+                            <FormItem className="space-y-0 rounded-lg border border-border bg-muted/60 p-3">
+                              <FormLabel className="text-label-lg">Bank charge on this withdrawal</FormLabel>
+                              <div className="mt-2 grid grid-cols-12 items-start gap-3">
+                                <div className="col-span-4 space-y-1">
+                                  <FormControl>
+                                    <Input type="number" placeholder="From the bank statement" className="figure bg-card" {...field} value={field.value ?? ""} />
+                                  </FormControl>
+                                  <FormMessage className="text-xs" />
+                                </div>
+                                <p className="col-span-8 text-xs text-muted-foreground">
+                                  Loans above {settings.bankChargeThreshold.toLocaleString()} are paid by a cheque the bank charges for. The member repays the charge with
+                                  the loan, with no interest on it. Leave it blank if the statement isn't in yet, and add it later from the loan's View.
+                                </p>
+                              </div>
+                            </FormItem>
+                          )} />
+                        )}
+
+                        {/* What the member will owe and by when, worked out as the terms are typed. */}
+                        <div className="rounded-lg border border-border bg-muted/60 p-3">
+                          <p className="figure text-label-lg text-foreground">
+                            Repayment terms{issueTerm !== null && <> · within {issueTerm} month{issueTerm === 1 ? "" : "s"}</>}
+                          </p>
+                          {issueRate === null || issueTerm === null ? (
+                            <p className="mt-1 text-xs text-muted-foreground">Enter the interest rate and duration to see what the member will owe and by when.</p>
+                          ) : (
+                            <dl className="mt-2.5 grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-3">
+                              <Term label={issueRate > 0 ? `Interest · ${issueRate}% flat` : "Interest"}>
+                                {issueRate > 0 ? round2(issueTotal - (Number(issueForm.watch("amount")) || 0)).toLocaleString() : "No interest"}
+                              </Term>
+                              <Term label="Total payable">{issueTotal.toLocaleString()}</Term>
+                              {issueCharge > 0 && <Term label="+ Bank charge">{issueCharge.toLocaleString()}</Term>}
+                              {issueCharge > 0 && <Term label="Owed in all">{issueOwed.toLocaleString()}</Term>}
+                              {issueDueDate && <Term label="Due by">{format(parseLocalDate(issueDueDate), settings.dateFormat)}</Term>}
+                            </dl>
+                          )}
+                          <div className="mt-2.5 space-y-0.5 border-t border-border pt-2 text-xs text-muted-foreground">
+                            <p>Repaid in any amounts, at any time, until it is all paid by the due date.</p>
+                            {settings.latePenaltyPerMonth > 0 && (
+                              <p className="figure">
+                                Late penalty: {settings.latePenaltyPerMonth.toLocaleString()} for each full month unpaid after the due date.
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-3 border-t border-border bg-muted/50 px-5 py-3">
+                        <span className="text-xs text-muted-foreground">Amounts in {settings.currency}</span>
+                        <div className="flex gap-2">
+                          <Button type="button" variant="outline" onClick={() => setOpenIssue(false)}>Cancel</Button>
+                          <Button type="submit" disabled={isSubmitting}>{isSubmitting ? <><Loader2 className="animate-spin" />Issuing…</> : "Issue Loan"}</Button>
+                        </div>
+                      </div>
+                    </form>
+                  </Form>
+                </DialogContent>
+              </Dialog>
+            </div>
           </div>
         )}
       </div>
 
-      {/* Stat cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {[
-          { label: "Total Outstanding", value: loanStats.totalOutstanding.toLocaleString(), icon: TrendingDown, color: "border-destructive/40 bg-destructive/10 text-destructive" },
-          { label: "Active Loans", value: `${loanStats.activeLoansCount} loan${loanStats.activeLoansCount === 1 ? "" : "s"} · ${loanStats.membersWithLoans} member${loanStats.membersWithLoans === 1 ? "" : "s"}`, icon: HandCoins, color: "border-primary/40 bg-primary/10 text-primary" },
-          // { label: "Total Recovered", value: loanStats.totalRecovered.toLocaleString(), icon: CheckCircle2, color: "border-secondary/40 bg-secondary/10 text-secondary" },
-          { label: "Overdue (past due date)", value: `${loanStats.overdueCount} loan${loanStats.overdueCount === 1 ? "" : "s"} · ${loanStats.overdueAmount.toLocaleString()}`, icon: AlertTriangle, color: "border-accent/60 bg-accent/15 text-accent-foreground dark:text-accent" },
-        ].map(({ label, value, icon, color }) => (
-          <StatCard key={label} title={label} value={value} icon={icon} iconColor={color} />
-        ))}
-      </div>
-
-      {/* Active Loans Table */}
-      <Card className="shadow-sm rounded-sm ledger-sheet">
-        <CardHeader className="pb-3 border-b border-border">
-          <CardTitle className="flex items-center justify-between text-base">
-            <div className="flex items-center gap-2">
-              Active Loans
-            </div>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="p-0">
-          {activeLoans.length === 0 ? (
-            <div className="text-center py-12">
-              <div className="w-12 h-12 rounded-sm border-2 border-border bg-muted flex items-center justify-center mx-auto mb-3">
-                <HandCoins className="w-6 h-6 text-muted-foreground" />
-              </div>
-              <p className="text-sm text-muted-foreground">No active loans</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table className="[&_td]:px-2.5 [&_th]:px-2.5 [&_td:first-child]:pl-5 [&_th:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:last-child]:pr-5">
-                <TableHeader>
-                  {/* The money columns read left to right as the balance: lent + interest + penalties − repaid. */}
-                  <TableRow>
-                    <TableHead>Member</TableHead>
-                    <TableHead className="num">Lent</TableHead>
-                    <TableHead className="num"><span className="text-muted-foreground/60 mr-1">+</span>Interest</TableHead>
-                    <TableHead className="num"><span className="text-muted-foreground/60 mr-1">+</span>Penalties</TableHead>
-                    <TableHead className="num"><span className="text-muted-foreground/60 mr-1">−</span>Repaid</TableHead>
-                    <TableHead className="num text-destructive"><span className="text-muted-foreground/60 mr-1">=</span>Outstanding</TableHead>
-                    <TableHead>Due By</TableHead>
-                    <TableHead className="text-right">Account</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {activePaged.rows.map((loan) => {
-                    const overdue = isOverdue(loan);
-                    const due = dueIn(loanDueDate(loan.loan_date, loan.term_months), todayStr);
-                    const penaltyTotal = Number(loan.penalty_total) || 0;
-                    const interest = Math.round((Number(loan.total_payable) - Number(loan.amount)) * 100) / 100;
-                    return (
-                      <TableRow key={loan.id}>
-                        <TableCell className="font-semibold text-sm whitespace-nowrap">{loan.member_name || "Unknown"}</TableCell>
-                        <TableCell className="text-sm figure num whitespace-nowrap">
-                          {loan.amount.toLocaleString()}
-                          {Number(loan.bank_charge) > 0 && <span className="block text-xs text-muted-foreground" title="Bank charge on the withdrawal, repaid with the loan">+{Number(loan.bank_charge).toLocaleString()} charge</span>}
-                        </TableCell>
-                        <TableCell className="text-sm figure num whitespace-nowrap">
-                          {interest > 0.005 ? interest.toLocaleString() : "—"}
-                        </TableCell>
-                        <TableCell className="text-sm figure num whitespace-nowrap">{penaltyTotal > 0 ? penaltyTotal.toLocaleString() : "—"}</TableCell>
-                        <TableCell className="text-sm figure num text-secondary font-medium whitespace-nowrap">{(Math.round((loan.total_payable + (Number(loan.bank_charge) || 0) + penaltyTotal - loan.remaining_amount) * 100) / 100).toLocaleString()}</TableCell>
-                        <TableCell className="text-sm figure num text-destructive font-bold whitespace-nowrap">
-                          {loan.remaining_amount.toLocaleString()}
-                        </TableCell>
-                        <TableCell className="text-sm">
-                          <div className="flex flex-col items-start gap-1">
-                            <span className={cn("text-muted-foreground figure whitespace-nowrap", overdue && "text-destructive font-semibold")}>
-                              {format(parseLocalDate(loanDueDate(loan.loan_date, loan.term_months)), settings.dateFormat)}
-                            </span>
-                            {overdue ? (
-                              <Badge variant="destructive" className="gap-1"><AlertTriangle className="w-3 h-3" />{due.text}</Badge>
-                            ) : (
-                              <span className="figure text-xs text-muted-foreground whitespace-nowrap">{due.text}</span>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button variant="ghost" size="sm" className="gap-1.5 rounded-sm" onClick={() => handleViewLoan(loan)}>
-                            <BookOpen className="w-3.5 h-3.5" /> View
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
+      {/* Interest & Penalties. A loan's interest and penalties are part of its balance (the
+          Outstanding column below), not an extra amount owed; they are collected together when the
+          loan is repaid in full. Each year's loans are listed on the Profit Distribution page. */}
+      <section aria-label="Interest and penalties" className="space-y-2">
+        <div className={cn("grid grid-cols-1 gap-4", defaultedRows.length > 0 ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
+          <Slip
+            label="Interest & penalties collected"
+            value={collectedTotal.toLocaleString()}
+            tone="good"
+            note={
+              collectedRows.length > 0
+                ? `From ${collectedRows.length} loan${collectedRows.length === 1 ? "" : "s"} repaid in full · interest ${incomeSum(collectedRows, (x) => x.interestReceived).toLocaleString()}, penalties ${incomeSum(collectedRows, (x) => x.penaltiesReceived).toLocaleString()}`
+                : "Nothing yet: no loan with interest has been repaid in full"
+            }
+          />
+          <Slip
+            label="Still to collect (active)"
+            value={toCollectTotal.toLocaleString()}
+            note={
+              openRows.length > 0
+                ? `On ${openRows.length} active loan${openRows.length === 1 ? "" : "s"}, already included in the Outstanding balances below`
+                : "Nothing: every active loan's interest has been collected"
+            }
+          />
+          {defaultedRows.length > 0 && (
+            <Slip
+              label="On defaulted loans"
+              value={defaultedTotal.toLocaleString()}
+              tone="bad"
+              note={`${defaultedRows.length} loan${defaultedRows.length === 1 ? "" : "s"} marked defaulted; collected only if repaid in full`}
+            />
           )}
-          <TablePager paged={activePaged} noun="active loans" />
-        </CardContent>
+        </div>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+          <p className="text-xs text-muted-foreground">
+            Interest is added once, when a loan is issued; after the due date a late penalty is added for each full month the loan stays unpaid, until it is marked defaulted.
+          </p>
+          <Link
+            to="/profit-distribution"
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-sm text-[11px] font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Each year's loans on Profit Distribution <ArrowRight className="h-3 w-3" />
+          </Link>
+        </div>
+      </section>
+
+      {/* Active Loans */}
+      <Card className="ledger-sheet overflow-hidden">
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-1 border-b border-border px-4 py-3">
+          <div>
+            <CardTitle className="figure">Active Loans ({loanStats.activeLoansCount})</CardTitle>
+            <CardDescription className="figure">
+              {loanStats.membersWithLoans} member{loanStats.membersWithLoans === 1 ? "" : "s"} borrowing ·{" "}
+              <span className={cn(loanStats.overdueCount > 0 && "font-semibold text-destructive")}>
+                Overdue (past the due date): {loanStats.overdueCount} loan{loanStats.overdueCount === 1 ? "" : "s"} · {loanStats.overdueAmount.toLocaleString()}
+              </span>
+            </CardDescription>
+          </div>
+          <p className="figure max-w-md text-body-sm text-muted-foreground sm:text-right">
+            Loans above {settings.bankChargeThreshold.toLocaleString()} are paid by cheque; the bank charge is added to the balance.
+          </p>
+        </div>
+        {activeLoans.length === 0 ? (
+          <p className="px-4 py-10 text-center text-body-md text-muted-foreground">
+            No active loans.
+            {isAdmin && (
+              <>
+                {" "}
+                <button type="button" className="rounded-sm font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setOpenIssue(true)}>
+                  Issue a loan
+                </button>
+              </>
+            )}
+          </p>
+        ) : (
+          <Table className={TABLE_EDGES}>
+            <TableHeader>
+              {/* The money columns read left to right as the balance: lent + interest + penalties − repaid. */}
+              <TableRow>
+                <TableHead>Member</TableHead>
+                <TableHead className="num">Lent</TableHead>
+                <TableHead className="num"><Op>+</Op>Interest</TableHead>
+                <TableHead className="num"><Op>+</Op>Penalties</TableHead>
+                <TableHead className="num"><Op>−</Op>Repaid</TableHead>
+                <TableHead className="num"><Op>=</Op>Outstanding</TableHead>
+                <TableHead>Due By</TableHead>
+                <TableHead className="text-right">Account</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {activePaged.rows.map((loan) => {
+                const overdue = isOverdue(loan);
+                const due = dueIn(loanDueDate(loan.loan_date, loan.term_months), todayStr);
+                const penaltyTotal = Number(loan.penalty_total) || 0;
+                const interest = interestOf(loan);
+                return (
+                  <TableRow key={loan.id} className={cn(overdue && "bg-destructive-soft/20")}>
+                    <TableCell className="min-w-[9rem]">
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                        <span className="whitespace-nowrap text-label-lg text-foreground">{loan.member_name || "Unknown"}</span>
+                        {overdue && <Badge variant="destructive">Overdue</Badge>}
+                      </div>
+                      <BankChargeNote loan={loan} />
+                    </TableCell>
+                    <TableCell className="figure num">{loan.amount.toLocaleString()}</TableCell>
+                    <TableCell className="figure num">{interest > 0.005 ? interest.toLocaleString() : "—"}</TableCell>
+                    <TableCell className={cn("figure num", penaltyTotal > 0 && "text-destructive")}>{penaltyTotal > 0 ? penaltyTotal.toLocaleString() : "—"}</TableCell>
+                    <TableCell className="figure num text-success">{repaidOf(loan).toLocaleString()}</TableCell>
+                    <TableCell className={cn("figure num font-semibold", overdue ? "text-destructive" : "text-foreground")}>
+                      {loan.remaining_amount.toLocaleString()}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <span className={cn("figure block", overdue ? "font-semibold text-destructive" : "text-foreground")}>
+                        {format(parseLocalDate(loanDueDate(loan.loan_date, loan.term_months)), settings.dateFormat)}
+                      </span>
+                      <span className={cn("figure block text-body-sm", overdue ? "text-destructive" : "text-muted-foreground")}>{due.text}</span>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button variant="outline" size="sm" onClick={() => handleViewLoan(loan)}>View</Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+            <TableFooter>
+              <TableRow>
+                <TotalLabel count={activeLoans.length} charges={activeTotals.charges} />
+                <TableCell className="figure num">{activeTotals.lent.toLocaleString()}</TableCell>
+                <TableCell className="figure num">{activeTotals.interest.toLocaleString()}</TableCell>
+                <TableCell className="figure num">{activeTotals.penalties.toLocaleString()}</TableCell>
+                <TableCell className="figure num text-success">{activeTotals.repaid.toLocaleString()}</TableCell>
+                <TableCell className="figure num">{activeTotals.outstanding.toLocaleString()}</TableCell>
+                <TableCell colSpan={2} />
+              </TableRow>
+            </TableFooter>
+          </Table>
+        )}
+        <TablePager paged={activePaged} noun="active loans" />
       </Card>
 
       {/* Defaulted Loans: marked defaulted by the committee, so no longer in the active list above.
           Penalties stop on the day a loan was marked; the balance is still owed. */}
       {defaultedLoans.length > 0 && (
-        <Card className="shadow-sm rounded-sm border border-destructive/45">
-          <CardHeader className="pb-3 border-b border-border">
-            <CardTitle className="flex items-center justify-between text-base">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-sm border-2 border-destructive/40 bg-destructive/10 flex items-center justify-center">
-                  <Ban className="w-4 h-4 text-destructive" />
-                </div>
-                Defaulted Loans
-              </div>
-              <div className="flex items-center gap-3">
-                <Badge variant="outline" className="font-normal">{defaultedLoans.length} defaulted</Badge>
-              </div>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <Table className="[&_td]:px-2.5 [&_th]:px-2.5 [&_td:first-child]:pl-5 [&_th:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:last-child]:pr-5">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Member</TableHead>
-                    <TableHead className="num">Lent</TableHead>
-                    <TableHead className="num"><span className="text-muted-foreground/60 mr-1">+</span>Interest</TableHead>
-                    <TableHead className="num"><span className="text-muted-foreground/60 mr-1">+</span>Penalties</TableHead>
-                    <TableHead className="num"><span className="text-muted-foreground/60 mr-1">−</span>Repaid</TableHead>
-                    <TableHead className="num text-destructive"><span className="text-muted-foreground/60 mr-1">=</span>Still owed</TableHead>
-                    <TableHead>Due By</TableHead>
-                    <TableHead>Defaulted On</TableHead>
-                    <TableHead className="text-right">Account</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {defaultedPaged.rows.map((loan) => {
-                    const penaltyTotal = Number(loan.penalty_total) || 0;
-                    const interest = Math.round((Number(loan.total_payable) - Number(loan.amount)) * 100) / 100;
-                    return (
-                      <TableRow key={loan.id}>
-                        <TableCell className="font-semibold text-sm whitespace-nowrap">{loan.member_name || "Unknown"}</TableCell>
-                        <TableCell className="text-sm figure num whitespace-nowrap">
-                          {loan.amount.toLocaleString()}
-                          {Number(loan.bank_charge) > 0 && <span className="block text-xs text-muted-foreground" title="Bank charge on the withdrawal, repaid with the loan">+{Number(loan.bank_charge).toLocaleString()} charge</span>}
-                        </TableCell>
-                        <TableCell className="text-sm figure num whitespace-nowrap">
-                          {interest > 0.005 ? (
-                            <>
-                              {interest.toLocaleString()}
-                              <span className="block text-xs text-muted-foreground">{Number(loan.interest_rate)}% flat</span>
-                            </>
-                          ) : "—"}
-                        </TableCell>
-                        <TableCell className="text-sm figure num whitespace-nowrap">{penaltyTotal > 0 ? penaltyTotal.toLocaleString() : "—"}</TableCell>
-                        <TableCell className="text-sm figure num text-secondary font-medium whitespace-nowrap">{(Math.round((loan.total_payable + (Number(loan.bank_charge) || 0) + penaltyTotal - loan.remaining_amount) * 100) / 100).toLocaleString()}</TableCell>
-                        <TableCell className="text-sm figure num text-destructive font-bold whitespace-nowrap">
-                          {loan.remaining_amount.toLocaleString()}
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground figure whitespace-nowrap">
-                          {format(parseLocalDate(loanDueDate(loan.loan_date, loan.term_months)), settings.dateFormat)}
-                        </TableCell>
-                        <TableCell className="text-sm figure whitespace-nowrap">
-                          {loan.defaulted_on ? (
-                            <span className="font-semibold text-destructive">{format(parseLocalDate(loan.defaulted_on), settings.dateFormat)}</span>
-                          ) : "—"}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button variant="ghost" size="sm" className="gap-1.5 rounded-sm" onClick={() => handleViewLoan(loan)}>
-                            <BookOpen className="w-3.5 h-3.5" /> View
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-            <TablePager paged={defaultedPaged} noun="defaulted loans" />
-            <p className="text-xs text-muted-foreground px-5 py-3 border-t border-border">
+        <Card className="overflow-hidden">
+          <div className="border-b border-border px-4 py-3">
+            <CardTitle className="figure">Defaulted Loans ({defaultedLoans.length})</CardTitle>
+            <CardDescription>
               Marked defaulted by the committee. No late penalty is added after the date a loan was marked defaulted. The balance is still owed by the member and is provided for in full in the accounts from that date.
-            </p>
-          </CardContent>
+            </CardDescription>
+          </div>
+          <Table className={TABLE_EDGES}>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Member</TableHead>
+                <TableHead className="num">Lent</TableHead>
+                <TableHead className="num"><Op>+</Op>Interest</TableHead>
+                <TableHead className="num"><Op>+</Op>Penalties</TableHead>
+                <TableHead className="num"><Op>−</Op>Repaid</TableHead>
+                <TableHead className="num"><Op>=</Op>Still owed</TableHead>
+                <TableHead>Due By</TableHead>
+                <TableHead>Defaulted On</TableHead>
+                <TableHead className="text-right">Account</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {defaultedPaged.rows.map((loan) => {
+                const penaltyTotal = Number(loan.penalty_total) || 0;
+                const interest = interestOf(loan);
+                return (
+                  <TableRow key={loan.id}>
+                    <TableCell className="min-w-[9rem]">
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                        <span className="whitespace-nowrap text-label-lg text-foreground">{loan.member_name || "Unknown"}</span>
+                        <Badge variant="destructive">Defaulted</Badge>
+                      </div>
+                      <BankChargeNote loan={loan} />
+                    </TableCell>
+                    <TableCell className="figure num">{loan.amount.toLocaleString()}</TableCell>
+                    <TableCell className="figure num">
+                      {interest > 0.005 ? (
+                        <>
+                          {interest.toLocaleString()}
+                          <span className="block text-body-sm text-muted-foreground">{Number(loan.interest_rate)}% flat</span>
+                        </>
+                      ) : "—"}
+                    </TableCell>
+                    <TableCell className={cn("figure num", penaltyTotal > 0 && "text-destructive")}>{penaltyTotal > 0 ? penaltyTotal.toLocaleString() : "—"}</TableCell>
+                    <TableCell className="figure num text-success">{repaidOf(loan).toLocaleString()}</TableCell>
+                    <TableCell className="figure num font-semibold text-destructive">{loan.remaining_amount.toLocaleString()}</TableCell>
+                    <TableCell className="figure whitespace-nowrap text-muted-foreground">
+                      {format(parseLocalDate(loanDueDate(loan.loan_date, loan.term_months)), settings.dateFormat)}
+                    </TableCell>
+                    <TableCell className="figure whitespace-nowrap">
+                      {loan.defaulted_on ? (
+                        <span className="font-semibold text-destructive">{format(parseLocalDate(loan.defaulted_on), settings.dateFormat)}</span>
+                      ) : "—"}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button variant="outline" size="sm" onClick={() => handleViewLoan(loan)}>View</Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+            {defaultedLoans.length > 1 && (
+              <TableFooter>
+                <TableRow>
+                  <TotalLabel count={defaultedLoans.length} charges={defaultedTotals.charges} />
+                  <TableCell className="figure num">{defaultedTotals.lent.toLocaleString()}</TableCell>
+                  <TableCell className="figure num">{defaultedTotals.interest.toLocaleString()}</TableCell>
+                  <TableCell className="figure num">{defaultedTotals.penalties.toLocaleString()}</TableCell>
+                  <TableCell className="figure num text-success">{defaultedTotals.repaid.toLocaleString()}</TableCell>
+                  <TableCell className="figure num text-destructive">{defaultedTotals.outstanding.toLocaleString()}</TableCell>
+                  <TableCell colSpan={3} />
+                </TableRow>
+              </TableFooter>
+            )}
+          </Table>
+          <TablePager paged={defaultedPaged} noun="defaulted loans" />
         </Card>
       )}
 
-      {/* Interest & Penalties. A loan's interest and penalties are part of its balance (the
-          Outstanding column above), not an extra amount owed; they are collected together when the
-          loan is repaid in full. Each year's loans are listed on the Profit Distribution page. */}
-      <Card className="shadow-sm rounded-sm border border-secondary/45">
-        <CardHeader className="pb-3 border-b border-border">
-          <CardTitle className="flex items-center justify-between text-base">
-            <div className="flex items-center gap-2">
-              Interest & Penalties
-            </div>
-            <div className="flex items-center gap-4">
-              <Link
-                to="/profit-distribution"
-                className="flex items-center gap-1 rounded-sm font-sans text-xs font-medium text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                Each year's loans on Profit Distribution <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="p-0">
-          <div
-            className={cn(
-              "grid grid-cols-1 divide-y md:divide-y-0 md:divide-x divide-border",
-              defaultedRows.length > 0 ? "md:grid-cols-3" : "md:grid-cols-2"
-            )}
-          >
-            <CollectionFigure
-              label="Collected"
-              value={collectedTotal.toLocaleString()}
-              tone="good"
-              note={
-                collectedRows.length > 0
-                  ? `From ${collectedRows.length} loan${collectedRows.length === 1 ? "" : "s"} repaid in full · interest ${incomeSum(collectedRows, (x) => x.interestReceived).toLocaleString()}, penalties ${incomeSum(collectedRows, (x) => x.penaltiesReceived).toLocaleString()}`
-                  : "Nothing yet: no loan with interest has been repaid in full"
-              }
-            />
-            <CollectionFigure
-              label="Still to collect"
-              value={toCollectTotal.toLocaleString()}
-              note={
-                openRows.length > 0
-                  ? `On ${openRows.length} active loan${openRows.length === 1 ? "" : "s"}, already included in the Outstanding balances above`
-                  : "Nothing: every active loan's interest has been collected"
-              }
-            />
-            {defaultedRows.length > 0 && (
-              <CollectionFigure
-                label="On defaulted loans"
-                value={defaultedTotal.toLocaleString()}
-                tone="bad"
-                note={`${defaultedRows.length} loan${defaultedRows.length === 1 ? "" : "s"} marked defaulted; collected only if repaid in full`}
-              />
-            )}
-          </div>
-          <p className="text-xs text-muted-foreground px-5 py-3 border-t border-border">
-            Interest is added once, when a loan is issued; after the due date a late penalty is added for each full month the loan stays unpaid, until it is marked defaulted.
-          </p>
-        </CardContent>
-      </Card>
-
       {/* Loan account dialog */}
       <Dialog open={!!viewLoan} onOpenChange={(o) => { if (!o) setViewLoan(null); }}>
-        <DialogContent className="sm:max-w-[520px] flex flex-col max-h-[85vh] p-0 gap-0 overflow-hidden rounded-sm">
-          <div className="flex items-center gap-4 px-6 py-5 border-b bg-muted/30 flex-shrink-0">
-            <div className="w-10 h-10 rounded-sm border-2 border-primary/40 bg-primary/10 flex items-center justify-center flex-shrink-0">
-              <BookOpen className="w-5 h-5 text-primary" />
+        <DialogContent className="flex max-h-[92vh] w-[calc(100vw-2rem)] max-w-5xl flex-col gap-0 overflow-hidden p-0">
+          <div className="flex shrink-0 flex-wrap items-start justify-between gap-x-6 gap-y-3 border-b border-border px-5 py-3.5 pr-14">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <DialogTitle>{viewLoan?.member_name || "Unknown"}</DialogTitle>
+                {viewLoan?.status === "defaulted" ? (
+                  <Badge variant="destructive">Defaulted</Badge>
+                ) : viewOverdue ? (
+                  <Badge variant="destructive">Overdue</Badge>
+                ) : viewLoan?.status === "active" ? (
+                  <Badge>Active</Badge>
+                ) : viewLoan?.status === "paid" ? (
+                  <Badge variant="success">Paid</Badge>
+                ) : null}
+              </div>
+              <DialogDescription className="figure">
+                Loan Account{viewLoan && <> · issued {format(parseLocalDate(viewLoan.loan_date), settings.dateFormat)}</>} · <AmountsNote />
+              </DialogDescription>
             </div>
-            <div>
-              <DialogTitle className="text-base font-bold text-foreground">Loan Account</DialogTitle>
-              <p className="text-xs text-muted-foreground figure">
-                {viewLoan?.member_name || "Unknown"}
-                {viewLoan && <> · {Number(viewLoan.interest_rate)}% flat over {viewLoan.term_months} month{viewLoan.term_months === 1 ? "" : "s"}</>}
-                {" · "}Total Payable {viewLoan?.total_payable?.toLocaleString()}
-                {Number(viewLoan?.bank_charge) > 0 && <> + bank charge {Number(viewLoan?.bank_charge).toLocaleString()}</>}
-                {viewDueDate && <> · Due by {format(parseLocalDate(viewDueDate), settings.dateFormat)}</>}
-                {viewDueDate && viewLoan?.status === "active" && Number(viewLoan.remaining_amount) > 0.005 && <> ({dueIn(viewDueDate, todayStr).text})</>}
-              </p>
-            </div>
-          </div>
-          <div className="overflow-y-auto flex-1 px-6 py-5">
             {viewLoan && (
-              <div className="grid grid-cols-3 gap-3 mb-5">
-                {[
-                  { label: "Owed in all", value: Number(viewLoan.total_payable) + (Number(viewLoan.bank_charge) || 0) + (Number(viewLoan.penalty_total) || 0) },
-                  { label: "Repaid", value: Number(viewLoan.total_payable) + (Number(viewLoan.bank_charge) || 0) + (Number(viewLoan.penalty_total) || 0) - Number(viewLoan.remaining_amount) },
-                  { label: "Outstanding", value: Number(viewLoan.remaining_amount) },
-                ].map((f) => (
-                  <div key={f.label} className="rounded-sm border border-border/60 px-3 py-2">
-                    <p className="text-xs text-muted-foreground">{f.label}</p>
-                    <p className={cn("figure text-sm font-bold", f.label === "Outstanding" && f.value > 0.005 ? "text-destructive" : f.label === "Repaid" ? "text-secondary" : "text-foreground")}>
-                      {(Math.round(f.value * 100) / 100).toLocaleString()}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
-            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">Repayments</p>
-            {viewRepayments.length === 0 ? (
-              <p className="text-sm text-muted-foreground py-2">No repayments yet.</p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead className="num">Amount</TableHead>
-                    <TableHead className="num">Balance after</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {repaymentsPaged.rows.map((row) => (
-                    <TableRow key={row.key}>
-                      <TableCell className="text-sm figure">{row.date ? format(parseLocalDate(row.date), settings.dateFormat) : "Before the cut-over"}</TableCell>
-                      <TableCell className="text-sm figure num text-secondary font-medium">{row.amount.toLocaleString()}</TableCell>
-                      <TableCell className="text-sm figure num">{Math.max(0, row.balance).toLocaleString()}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-            <TablePager paged={repaymentsPaged} noun="repayments" className="px-0" />
-            {viewLoan && Number(viewLoan.penalty_per_month) > 0 && (
-              <p className="text-xs text-muted-foreground mt-3 figure">
-                Repaid in any amounts, at any time, until it is all paid by the due date. Late penalty after that: {Number(viewLoan.penalty_per_month).toLocaleString()} for each full month unpaid.
-                {viewLoan.status === "defaulted" && viewLoan.defaulted_on && (
-                  <> Marked defaulted on {format(parseLocalDate(viewLoan.defaulted_on), settings.dateFormat)}: no penalties after that date.</>
+              <div className="flex flex-wrap items-center gap-2">
+                <ViewReportButton request={{ kind: "loan-statement", loanId: viewLoan.id }} label="Loan Account Statement" />
+                {isAdmin && viewLoan.status === 'active' && (viewLoan.amount > settings.bankChargeThreshold || Number(viewLoan.bank_charge) > 0) && (
+                  <Button type="button" variant="outline" size="sm" onClick={() => { setChargeText(Number(viewLoan.bank_charge) > 0 ? String(viewLoan.bank_charge) : ""); setChargeOpen(true); }}>
+                    <Landmark className="!size-3.5" /> Bank charge
+                  </Button>
                 )}
-              </p>
-            )}
-            {viewPenalties.length > 0 && (
-              <div className="mt-5">
-                <p className="text-xs font-semibold uppercase tracking-wider text-destructive mb-1">Late Penalties</p>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Month Late</TableHead>
-                      <TableHead>Charged On</TableHead>
-                      <TableHead className="num">Amount</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {penaltiesPaged.rows.map((p) => (
-                      <TableRow key={p.id}>
-                        <TableCell className="text-sm figure">{p.penalty_month === 0 ? "From registers" : p.penalty_month}</TableCell>
-                        <TableCell className="text-sm figure">{format(parseLocalDate(p.charge_date), settings.dateFormat)}</TableCell>
-                        <TableCell className="text-sm figure num">{Number(p.amount).toLocaleString()}</TableCell>
-                      </TableRow>
-                    ))}
-                    <TableRow className="ledger-total">
-                      <TableCell colSpan={2} className="text-sm font-semibold">Total penalties</TableCell>
-                      <TableCell className="text-sm figure font-semibold num">{(Number(viewLoan?.penalty_total) || 0).toLocaleString()}</TableCell>
-                    </TableRow>
-                  </TableBody>
-                </Table>
-                <TablePager paged={penaltiesPaged} noun="penalties" className="px-0" />
+                {isAdmin && viewLoan.status !== 'defaulted' && (
+                  <Button type="button" variant="danger" size="sm" onClick={() => { setDefaultDate(new Date()); setDefaultOpen(true); }}>
+                    <Ban className="!size-3.5" /> Mark as Defaulted
+                  </Button>
+                )}
               </div>
             )}
           </div>
-          {viewLoan && (
-            <div className="flex-shrink-0 flex justify-between gap-2 px-6 py-4 border-t bg-muted/20">
-              <ViewReportButton request={{ kind: "loan-statement", loanId: viewLoan.id }} label="Loan Account Statement" />
-              {isAdmin && viewLoan.status === 'active' && (viewLoan.amount > settings.bankChargeThreshold || Number(viewLoan.bank_charge) > 0) && (
-                <Button type="button" variant="outline" size="sm" className="gap-2 rounded-sm ml-auto" onClick={() => { setChargeText(Number(viewLoan.bank_charge) > 0 ? String(viewLoan.bank_charge) : ""); setChargeOpen(true); }}>
-                  <Landmark className="w-3.5 h-3.5" /> Bank charge
-                </Button>
-              )}
-              {isAdmin && viewLoan.status !== 'defaulted' && (
-                <Button type="button" variant="outline" size="sm" className="gap-2 rounded-sm text-destructive hover:text-destructive" onClick={() => { setDefaultDate(new Date()); setDefaultOpen(true); }}>
-                  <Ban className="w-3.5 h-3.5" /> Mark as Defaulted
-                </Button>
+          <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-5">
+            {viewLoan && (
+              <>
+                {/* Where the balance stands */}
+                <div className="grid grid-cols-3 gap-3">
+                  {[
+                    { label: "Owed in all", value: Number(viewLoan.total_payable) + (Number(viewLoan.bank_charge) || 0) + (Number(viewLoan.penalty_total) || 0) },
+                    { label: "Repaid", value: Number(viewLoan.total_payable) + (Number(viewLoan.bank_charge) || 0) + (Number(viewLoan.penalty_total) || 0) - Number(viewLoan.remaining_amount) },
+                    { label: "Outstanding", value: Number(viewLoan.remaining_amount) },
+                  ].map((f) => {
+                    const owing = f.label === "Outstanding" && f.value > 0.005;
+                    return (
+                      <div key={f.label} className={cn("rounded-lg border p-3", owing ? "border-destructive/40 bg-destructive-soft/20" : "border-border bg-muted/50")}>
+                        <p className={cn("text-label-sm uppercase tracking-wider", owing ? "text-destructive" : "text-muted-foreground")}>{f.label}</p>
+                        <p className={cn("figure mt-0.5 font-headline text-headline-md", owing ? "text-destructive" : f.label === "Repaid" ? "text-success" : "text-foreground")}>
+                          {round2(f.value).toLocaleString()}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* The terms */}
+                <div>
+                  <dl className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-3 rounded-lg border border-border bg-field p-3">
+                    <Term label="Amount lent">{Number(viewLoan.amount).toLocaleString()}</Term>
+                    <Term label={`Interest · ${Number(viewLoan.interest_rate)}% flat`}>
+                      {interestOf(viewLoan) > 0.005 ? interestOf(viewLoan).toLocaleString() : "No interest"}
+                    </Term>
+                    <Term label="Duration">{viewLoan.term_months} month{viewLoan.term_months === 1 ? "" : "s"}</Term>
+                    <Term label="Total payable">{Number(viewLoan.total_payable).toLocaleString()}</Term>
+                    {Number(viewLoan.bank_charge) > 0 && <Term label="+ Bank charge">{Number(viewLoan.bank_charge).toLocaleString()}</Term>}
+                    {viewDueDate && (
+                      <Term label="Due by" tone={viewOverdue ? "bad" : undefined}>
+                        {format(parseLocalDate(viewDueDate), settings.dateFormat)}
+                        {viewLoan.status === "active" && Number(viewLoan.remaining_amount) > 0.005 && (
+                          <span className={cn("block text-body-sm font-normal", viewOverdue ? "text-destructive" : "text-muted-foreground")}>{dueIn(viewDueDate, todayStr).text}</span>
+                        )}
+                      </Term>
+                    )}
+                  </dl>
+                  {Number(viewLoan.penalty_per_month) > 0 && (
+                    <p className="figure mt-2 text-xs text-muted-foreground">
+                      Repaid in any amounts, at any time, until it is all paid by the due date. Late penalty after that: {Number(viewLoan.penalty_per_month).toLocaleString()} for each full month unpaid.
+                      {viewLoan.status === "defaulted" && viewLoan.defaulted_on && (
+                        <> Marked defaulted on {format(parseLocalDate(viewLoan.defaulted_on), settings.dateFormat)}: no penalties after that date.</>
+                      )}
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+
+            <div className={cn("grid items-start gap-5", viewPenalties.length > 0 && "lg:grid-cols-2")}>
+              <section className="min-w-0">
+                <h3 className="mb-2 font-headline text-title-md text-foreground">Repayments</h3>
+                {viewRepayments.length === 0 ? (
+                  <p className="rounded-lg border border-border px-4 py-6 text-center text-body-md text-muted-foreground">No repayments yet.</p>
+                ) : (
+                  <div className="overflow-hidden rounded-lg border border-border">
+                    <Table className={TABLE_EDGES}>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Date</TableHead>
+                          <TableHead className="num">Amount</TableHead>
+                          <TableHead className="num">Balance after</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {repaymentsPaged.rows.map((row) => (
+                          <TableRow key={row.key}>
+                            <TableCell className="figure">{row.date ? format(parseLocalDate(row.date), settings.dateFormat) : "Before the cut-over"}</TableCell>
+                            <TableCell className="figure num font-semibold text-success">{row.amount.toLocaleString()}</TableCell>
+                            <TableCell className="figure num">{Math.max(0, row.balance).toLocaleString()}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                    <TablePager paged={repaymentsPaged} noun="repayments" />
+                  </div>
+                )}
+              </section>
+              {viewPenalties.length > 0 && (
+                <section className="min-w-0">
+                  <h3 className="mb-2 font-headline text-title-md text-destructive">Late Penalties</h3>
+                  <div className="overflow-hidden rounded-lg border border-border">
+                    <Table className={TABLE_EDGES}>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Month Late</TableHead>
+                          <TableHead>Charged On</TableHead>
+                          <TableHead className="num">Amount</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {penaltiesPaged.rows.map((p) => (
+                          <TableRow key={p.id}>
+                            <TableCell className="figure">{p.penalty_month === 0 ? "From registers" : p.penalty_month}</TableCell>
+                            <TableCell className="figure">{format(parseLocalDate(p.charge_date), settings.dateFormat)}</TableCell>
+                            <TableCell className="figure num text-destructive">{Number(p.amount).toLocaleString()}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                      <TableFooter>
+                        <TableRow>
+                          <TableCell colSpan={2}>Total penalties</TableCell>
+                          <TableCell className="figure num text-destructive">{(Number(viewLoan?.penalty_total) || 0).toLocaleString()}</TableCell>
+                        </TableRow>
+                      </TableFooter>
+                    </Table>
+                    <TablePager paged={penaltiesPaged} noun="penalties" />
+                  </div>
+                </section>
               )}
             </div>
-          )}
+          </div>
         </DialogContent>
       </Dialog>
 
       <AlertDialog open={chargeOpen} onOpenChange={setChargeOpen}>
-        <AlertDialogContent className="rounded-sm">
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Bank charge on this loan's withdrawal</AlertDialogTitle>
             <AlertDialogDescription>
@@ -831,12 +880,12 @@ export default function Loans() {
               interest on it; it is added to the balance owed.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <div className="space-y-1.5">
-            <p className="text-sm font-medium text-foreground">Bank charge</p>
-            <Input id="bankChargeInput" inputMode="decimal" value={chargeText} onChange={(e) => setChargeText(e.target.value)} className="h-9 rounded-sm figure" placeholder="0" />
+          <div className="space-y-1">
+            <label htmlFor="bankChargeInput" className="block text-label-sm text-foreground">Bank charge</label>
+            <Input id="bankChargeInput" inputMode="decimal" value={chargeText} onChange={(e) => setChargeText(e.target.value)} className="figure" placeholder="0" />
           </div>
           <AlertDialogFooter>
-            <AlertDialogCancel className="rounded-sm">Cancel</AlertDialogCancel>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               disabled={chargeSaving}
               onClick={async (e) => {
@@ -847,7 +896,6 @@ export default function Loans() {
                 setChargeSaving(false);
                 if (ok) { setChargeOpen(false); setViewLoan(null); }
               }}
-              className="rounded-sm"
             >
               {chargeSaving ? "Saving…" : "Save"}
             </AlertDialogAction>
@@ -856,14 +904,14 @@ export default function Loans() {
       </AlertDialog>
 
       <AlertDialog open={defaultOpen} onOpenChange={setDefaultOpen}>
-        <AlertDialogContent className="rounded-sm">
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Mark this loan as defaulted?</AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-2">
                 <p>
-                  {viewLoan?.member_name || "This member"}'s loan of {Number(viewLoan?.amount ?? 0).toLocaleString()}, with{" "}
-                  <span className="figure">{Number(viewLoan?.remaining_amount ?? 0).toLocaleString()}</span> still owed.
+                  {viewLoan?.member_name || "This member"}'s loan of <span className="figure">{Number(viewLoan?.amount ?? 0).toLocaleString()}</span>, with{" "}
+                  <span className="figure font-semibold text-destructive">{Number(viewLoan?.remaining_amount ?? 0).toLocaleString()}</span> still owed.
                 </p>
                 <p>
                   No late penalty is added after the date below. Penalties charged up to then stay in the balance, and the accounts
@@ -872,17 +920,17 @@ export default function Loans() {
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <div className="space-y-1.5">
-            <p className="text-sm font-medium text-foreground">Date the committee decided</p>
+          <div className="space-y-1">
+            <p className="text-label-sm text-foreground">Date the committee decided</p>
             <DatePicker date={defaultDate} onDateChange={setDefaultDate} placeholder="Pick a date" disabledThrough={books.cutoverDate} />
             {defaultProblem && defaultDate && <p className="text-xs text-destructive">{defaultProblem}</p>}
           </div>
           <AlertDialogFooter>
-            <AlertDialogCancel className="rounded-sm">Cancel</AlertDialogCancel>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={(e) => { e.preventDefault(); handleMarkDefaulted(); }}
               disabled={!!defaultProblem || defaultSaving}
-              className="rounded-sm bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className={buttonVariants({ variant: "destructive" })}
             >
               {defaultSaving ? "Saving…" : "Mark as defaulted"}
             </AlertDialogAction>
@@ -893,12 +941,72 @@ export default function Loans() {
   );
 }
 
-function CollectionFigure({ label, value, note, tone }: { label: string; value: string; note: string; tone?: "good" | "bad" }) {
+/** A field's label: 11px semibold, above its control. */
+const FIELD_LABEL = "text-label-sm font-semibold leading-[15px]";
+/** The first and last columns line up with the panel header's padding. */
+const TABLE_EDGES = "[&_td:first-child]:pl-4 [&_th:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:last-child]:pr-4";
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+/** A loan's interest: flat, charged once when it was issued. */
+const interestOf = (loan: LoanWithMember) => round2(Number(loan.total_payable) - Number(loan.amount));
+/** Repaid so far: all the loan has owed (payable, bank charge, penalties) less what is still owed. */
+const repaidOf = (loan: LoanWithMember) =>
+  round2(Number(loan.total_payable) + (Number(loan.bank_charge) || 0) + (Number(loan.penalty_total) || 0) - Number(loan.remaining_amount));
+/** The totals row of a list of loans. */
+const totalsOf = (list: LoanWithMember[]) => {
+  const sum = (pick: (l: LoanWithMember) => number) => round2(list.reduce((s, l) => s + pick(l), 0));
+  return {
+    lent: sum((l) => Number(l.amount)),
+    charges: sum((l) => Number(l.bank_charge) || 0),
+    interest: sum(interestOf),
+    penalties: sum((l) => Number(l.penalty_total) || 0),
+    repaid: sum(repaidOf),
+    outstanding: sum((l) => Number(l.remaining_amount)),
+  };
+};
+
+/** The + / − / = before a money column's head: the columns read as the balance, left to right. */
+function Op({ children }: { children: ReactNode }) {
+  return <span className="mr-1 text-muted-foreground/60">{children}</span>;
+}
+
+/** Under a member's name: the bank charge on the loan's cheque, which is in the balance. */
+function BankChargeNote({ loan }: { loan: LoanWithMember }) {
+  if (!(Number(loan.bank_charge) > 0)) return null;
   return (
-    <div className="px-5 py-4">
-      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
-      <p className={cn("figure text-lg font-bold mt-1", tone === "good" ? "text-secondary" : tone === "bad" ? "text-destructive" : "text-foreground")}>{value}</p>
-      <p className="text-xs text-muted-foreground mt-0.5">{note}</p>
+    <span className="figure block text-body-sm text-muted-foreground" title="Bank charge on the withdrawal, repaid with the loan">
+      Incl. {Number(loan.bank_charge).toLocaleString()} bank charge
+    </span>
+  );
+}
+
+/** First cell of a totals row: how many loans, and the bank charges the balances include. */
+function TotalLabel({ count, charges }: { count: number; charges: number }) {
+  return (
+    <TableCell className="whitespace-nowrap">
+      <span className="figure">Total · {count} loan{count === 1 ? "" : "s"}</span>
+      {charges > 0 && <span className="figure block text-body-sm font-normal text-muted-foreground">Incl. {charges.toLocaleString()} bank charges</span>}
+    </TableCell>
+  );
+}
+
+/** A figure in a strip of terms: small muted label, the value in semibold ink. */
+function Term({ label, children, tone }: { label: string; children: ReactNode; tone?: "bad" }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-body-sm text-muted-foreground">{label}</dt>
+      <dd className={cn("figure text-label-lg", tone === "bad" ? "text-destructive" : "text-foreground")}>{children}</dd>
+    </div>
+  );
+}
+
+/** A summary slip of the Interest & Penalties row. */
+function Slip({ label, value, note, tone }: { label: string; value: string; note: string; tone?: "good" | "bad" }) {
+  return (
+    <div className="rounded-lg border border-border bg-card p-3.5">
+      <p className="text-label-sm uppercase tracking-wider text-muted-foreground">{label}</p>
+      <p className={cn("figure mt-1 font-headline text-headline-md", tone === "good" ? "text-success" : tone === "bad" ? "text-destructive" : "text-foreground")}>{value}</p>
+      <p className="mt-0.5 text-xs text-muted-foreground">{note}</p>
     </div>
   );
 }

@@ -1,17 +1,15 @@
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Pagination, PaginationContent, PaginationItem, PaginationLink, PaginationNext, PaginationPrevious } from "@/components/ui/pagination";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Plus, Search, Pencil, Trash2, Eye, Upload, Loader2, Users, Wallet, UserPlus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, Pencil, Trash2, Eye, Upload, Loader2, Users, PiggyBank, UserPlus, X } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { ORGANIZATION_CONFIG } from "@/config/organization";
 import StatCard from "@/components/StatCard";
 import AmountsNote from "@/components/AmountsNote";
@@ -25,6 +23,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { useMembers, memberHasRecords, DbMember } from "@/hooks/useMembers";
 import { PHOTO_ACCEPT, photoFromFile } from "@/lib/memberPhoto";
 import { useToast } from "@/hooks/use-toast";
+import { cn } from "@/lib/utils";
 import MemberDetailsDialog from "@/components/MemberDetailsDialog";
 import ViewReportButton from "@/components/ViewReportButton";
 
@@ -34,7 +33,7 @@ const cnicInput = (v: string) => {
   return [d.slice(0, 5), d.slice(5, 12), d.slice(12)].filter(Boolean).join("-");
 };
 
-// Up to two initials (first and last name) so long names still fit the 40px avatar.
+// Up to two initials (first and last name) so long names still fit the 44px photo square.
 const initials = (name: string) => {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   return (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : (parts[0] ?? "").slice(0, 2)).toUpperCase();
@@ -59,6 +58,26 @@ const formSchema = z.object({
 
 type MemberFormValues = z.infer<typeof formSchema>;
 
+/** A field's label (MSO Ledger): 11px semibold above the control, with "(optional)" in muted text. */
+function FieldLabel({ children, optional }: { children: ReactNode; optional?: boolean }) {
+  return (
+    <FormLabel className="text-label-sm text-foreground">
+      {children}
+      {optional && <span className="ml-1 font-normal text-muted-foreground">(optional)</span>}
+    </FormLabel>
+  );
+}
+
+/** A group of fields in the member form, under a small uppercase caption. */
+function FieldGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2.5">
+      <h3 className="border-b border-border pb-1.5 font-body text-[11px] font-semibold uppercase leading-[15px] tracking-wider text-muted-foreground">{title}</h3>
+      <div className="grid grid-cols-12 gap-3">{children}</div>
+    </section>
+  );
+}
+
 export default function Members() {
   const { members, isLoading, fetchMembers, addMember, updateMember, deleteMember } = useMembers();
   const { isAdmin } = useAuth();
@@ -74,6 +93,7 @@ export default function Members() {
   const [list, setList] = useState<"current" | "left">("current");
   const [profilePicturePreview, setProfilePicturePreview] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
   const { settings } = useSettings();
   const membersPerPage = settings.membersPerPage || ORGANIZATION_CONFIG.MEMBERS_PER_PAGE;
@@ -108,7 +128,7 @@ export default function Members() {
     const message = `Hello ${member.name}, your membership details have been recorded.\n\nName: ${member.name}\nFather: ${member.father_name}\nCNIC: ${member.cnic || "N/A"}\nPhone: ${member.phone}\nAddress: ${member.address || "N/A"}\nJoin Date: ${member.join_date}`;
     const encoded = encodeURIComponent(message);
     const url = `https://api.whatsapp.com/send?phone=${phone}&text=${encoded}`;
-    const api = (window as any).electronAPI;
+    const api = (window as unknown as { electronAPI?: { openExternal?: (url: string) => Promise<unknown> } }).electronAPI;
     if (api?.openExternal) {
       await api.openExternal(url);
       toast({ title: "WhatsApp opened", description: `Member details opened in WhatsApp for ${member.name}.` });
@@ -193,94 +213,85 @@ export default function Members() {
     form.setValue("profilePicture", "", { shouldDirty: true });
   };
 
+  const day = (key: string) => format(new Date(key), settings.dateFormat);
+
   if (isLoading) return <div className="flex items-center justify-center h-64"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>;
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between ledger-head pb-4">
+    <div className="flex flex-col gap-5">
+      {/* Page head */}
+      <div className="ledger-head flex flex-wrap items-end justify-between gap-4 pb-3">
         <div>
-          <h2 className="text-2xl font-bold text-foreground mt-1">Members</h2>
-          <p className="text-sm text-muted-foreground mt-0.5">Manage organisation members</p>
-          <AmountsNote />
+          <h1 className="font-headline text-headline-lg text-foreground">Members</h1>
+          <p className="text-body-md text-muted-foreground">Manage organisation members · <AmountsNote /></p>
         </div>
-        <div className="flex gap-2">
-          <ViewReportButton request={{ kind: "member-register" }} label="Register of Members" size="default" />
+        <div className="flex flex-wrap items-center gap-2">
+          <ViewReportButton request={{ kind: "member-register" }} label="Register of Members (PDF)" size="default" />
           {isAdmin && (
             <Dialog open={open} onOpenChange={handleDialogClose}>
               <DialogTrigger asChild>
-                <Button className="gap-2"><Plus className="w-4 h-4" /> Add Member</Button>
+                <Button><UserPlus /> Add Member</Button>
               </DialogTrigger>
-              <DialogContent className="sm:max-w-[620px] flex flex-col max-h-[90vh] p-0 gap-0 overflow-hidden">
-                {/* Dialog Header */}
-                <div className="flex items-center gap-4 px-6 py-5 border-b bg-muted/30 flex-shrink-0">
-                  <div className="w-10 h-10 rounded-sm border-2 border-primary/40 bg-primary/10 flex items-center justify-center flex-shrink-0">
-                    {editingMember ? <Pencil className="w-5 h-5 text-primary" /> : <Plus className="w-5 h-5 text-primary" />}
-                  </div>
-                  <div>
-                    <DialogTitle className="text-base font-bold text-foreground">{editingMember ? "Edit Member" : "Add New Member"}</DialogTitle>
-                    <p className="text-xs text-muted-foreground">{editingMember ? "Update member information" : "Create a new member profile"}</p>
-                  </div>
+              <DialogContent className="flex max-h-[92vh] max-w-2xl flex-col gap-0 overflow-hidden p-0">
+                <div className="shrink-0 border-b border-border px-5 py-3.5 pr-14">
+                  <DialogTitle>{editingMember ? "Edit Member" : "Add New Member"}</DialogTitle>
+                  <DialogDescription>{editingMember ? "Update member information" : "Create a new member profile"}</DialogDescription>
                 </div>
                 <Form {...form}>
-                  <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col min-h-0 flex-1">
-                    <div className="overflow-y-auto flex-1 px-6 py-5 space-y-5">
-                      {/* Personal Info */}
-                      <div className="space-y-3">
-                        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Personal Information</p>
-                        <div className="grid grid-cols-2 gap-3">
-                          <FormField control={form.control} name="name" render={({ field }) => (
-                            <FormItem><FormLabel className="text-xs font-medium">Full Name</FormLabel><FormControl><Input placeholder="Enter member name" {...field} className="h-9" /></FormControl><FormMessage className="text-xs" /></FormItem>
-                          )} />
-                          <FormField control={form.control} name="fatherName" render={({ field }) => (
-                            <FormItem><FormLabel className="text-xs font-medium">Father Name</FormLabel><FormControl><Input placeholder="Enter father name" {...field} className="h-9" /></FormControl><FormMessage className="text-xs" /></FormItem>
-                          )} />
-                        </div>
-                        <div className="grid grid-cols-2 gap-3">
-                          <FormField control={form.control} name="dob" render={({ field }) => (
-                            <FormItem><FormLabel className="text-xs font-medium">Date of Birth <span className="text-muted-foreground font-normal">(optional)</span></FormLabel><FormControl><DatePicker date={field.value} onDateChange={field.onChange} placeholder="Select DOB" /></FormControl><FormMessage className="text-xs" /></FormItem>
-                          )} />
-                          <FormField control={form.control} name="joinDate" render={({ field }) => (
-                            <FormItem><FormLabel className="text-xs font-medium">Joining Date</FormLabel><FormControl><DatePicker date={field.value} onDateChange={field.onChange} placeholder="Select join date" /></FormControl><FormMessage className="text-xs" /></FormItem>
-                          )} />
-                        </div>
-                      </div>
-                      {/* Contact Info */}
-                      <div className="space-y-3">
-                        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Identity & Contact</p>
-                        <div className="grid grid-cols-2 gap-3">
-                          <FormField control={form.control} name="cnic" render={({ field }) => (
-                            <FormItem><FormLabel className="text-xs font-medium">CNIC Number <span className="text-muted-foreground font-normal">(optional)</span></FormLabel><FormControl><Input placeholder="12345-1234567-1" inputMode="numeric" {...field} onChange={(e) => field.onChange(cnicInput(e.target.value))} className="h-9" /></FormControl><FormMessage className="text-xs" /></FormItem>
-                          )} />
-                          <FormField control={form.control} name="phone" render={({ field }) => (
-                            <FormItem><FormLabel className="text-xs font-medium">Phone</FormLabel><FormControl><Input placeholder="0300 1234567" {...field} className="h-9" /></FormControl><FormMessage className="text-xs" /></FormItem>
-                          )} />
-                        </div>
-                      </div>
-                      {/* Profile Picture */}
-                      <div className="space-y-3">
-                        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Profile Picture</p>
-                        <div className="flex items-center gap-4 p-3 rounded-sm bg-muted/40 border border-border/60">
-                          <Avatar className="h-14 w-14 flex-shrink-0 rounded-sm">
+                  <form onSubmit={form.handleSubmit(onSubmit)} className="flex min-h-0 flex-1 flex-col">
+                    <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-5 [&>*]:shrink-0">
+                      <FieldGroup title="Personal information">
+                        <FormField control={form.control} name="name" render={({ field }) => (
+                          <FormItem className="col-span-12 space-y-1 sm:col-span-6"><FieldLabel>Full Name</FieldLabel><FormControl><Input placeholder="Enter member name" {...field} /></FormControl><FormMessage className="text-xs" /></FormItem>
+                        )} />
+                        <FormField control={form.control} name="fatherName" render={({ field }) => (
+                          <FormItem className="col-span-12 space-y-1 sm:col-span-6"><FieldLabel>Father Name</FieldLabel><FormControl><Input placeholder="Enter father name" {...field} /></FormControl><FormMessage className="text-xs" /></FormItem>
+                        )} />
+                        <FormField control={form.control} name="dob" render={({ field }) => (
+                          <FormItem className="col-span-12 space-y-1 sm:col-span-6"><FieldLabel optional>Date of Birth</FieldLabel><FormControl><DatePicker date={field.value} onDateChange={field.onChange} placeholder="Select DOB" /></FormControl><FormMessage className="text-xs" /></FormItem>
+                        )} />
+                        <FormField control={form.control} name="joinDate" render={({ field }) => (
+                          <FormItem className="col-span-12 space-y-1 sm:col-span-6"><FieldLabel>Joining Date</FieldLabel><FormControl><DatePicker date={field.value} onDateChange={field.onChange} placeholder="Select join date" /></FormControl><FormMessage className="text-xs" /></FormItem>
+                        )} />
+                      </FieldGroup>
+
+                      <FieldGroup title="Identity & contact">
+                        <FormField control={form.control} name="cnic" render={({ field }) => (
+                          <FormItem className="col-span-12 space-y-1 sm:col-span-6"><FieldLabel optional>CNIC Number</FieldLabel><FormControl><Input placeholder="12345-1234567-1" inputMode="numeric" {...field} onChange={(e) => field.onChange(cnicInput(e.target.value))} className="font-mono" /></FormControl><FormMessage className="text-xs" /></FormItem>
+                        )} />
+                        <FormField control={form.control} name="phone" render={({ field }) => (
+                          <FormItem className="col-span-12 space-y-1 sm:col-span-6"><FieldLabel>Phone</FieldLabel><FormControl><Input placeholder="0300 1234567" {...field} className="font-mono" /></FormControl><FormMessage className="text-xs" /></FormItem>
+                        )} />
+                      </FieldGroup>
+
+                      <FieldGroup title="Profile picture">
+                        {/* The photo picker: the square as it will show, and the file chooser. */}
+                        <div className="col-span-12 flex items-center gap-4 rounded-lg border border-border bg-muted/60 p-3">
+                          <Avatar className="h-14 w-14 shrink-0 rounded-sm border border-border">
                             <AvatarImage src={profilePicturePreview || undefined} className="object-cover" />
-                            <AvatarFallback className="rounded-sm bg-primary/10 border border-primary/40"><Upload className="w-5 h-5 text-primary" /></AvatarFallback>
+                            <AvatarFallback className="rounded-sm bg-card"><Upload className="h-5 w-5 text-muted-foreground" /></AvatarFallback>
                           </Avatar>
-                          <div className="flex-1">
-                            <Input type="file" accept={PHOTO_ACCEPT} onChange={handleProfilePictureChange} className="cursor-pointer h-9 text-xs" />
-                            <p className="text-xs text-muted-foreground mt-1">
-                              JPG, PNG, WebP or GIF. Cropped to a square and kept on this computer.
+                          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input ref={photoInput} type="file" accept={PHOTO_ACCEPT} onChange={handleProfilePictureChange} className="sr-only" tabIndex={-1} aria-hidden />
+                              <Button type="button" variant="outline" size="sm" onClick={() => photoInput.current?.click()}>
+                                <Upload /> {profilePicturePreview ? "Choose another photo" : "Choose photo"}
+                              </Button>
                               {profilePicturePreview && (
-                                <button type="button" onClick={removeProfilePicture} className="ml-2 font-medium text-destructive hover:underline">Remove photo</button>
+                                <Button type="button" variant="ghost" size="sm" className="text-destructive hover:bg-destructive-soft" onClick={removeProfilePicture}>
+                                  <X /> Remove photo
+                                </Button>
                               )}
-                            </p>
+                            </div>
+                            <p className="text-body-sm text-muted-foreground">JPG, PNG, WebP or GIF. Cropped to a square and kept on this computer.</p>
                           </div>
                         </div>
-                      </div>
+                      </FieldGroup>
                     </div>
-                    <div className="flex-shrink-0 flex justify-end gap-3 px-6 py-4 border-t bg-muted/20">
-                      <Button type="button" variant="outline" size="sm" onClick={() => handleDialogClose(false)}>Cancel</Button>
-                      <Button type="submit" size="sm" disabled={isSubmitting}>
-                        {isSubmitting ? <><Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />{editingMember ? "Updating…" : "Adding…"}</> : editingMember ? "Update Member" : "Add Member"}
+                    <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-muted/50 px-5 py-3">
+                      <Button type="button" variant="outline" onClick={() => handleDialogClose(false)}>Cancel</Button>
+                      <Button type="submit" disabled={isSubmitting}>
+                        {isSubmitting ? <><Loader2 className="animate-spin" />{editingMember ? "Updating…" : "Adding…"}</> : editingMember ? "Update Member" : "Add Member"}
                       </Button>
                     </div>
                   </form>
@@ -291,110 +302,127 @@ export default function Members() {
         </div>
       </div>
 
-      {/* Stat cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <StatCard title="Total Members" value={activeMembers.length} icon={Users} iconColor="border-primary/40 bg-primary/10 text-primary" />
-        <StatCard title="New This Month" value={newThisMonth} icon={UserPlus} iconColor="border-secondary/40 bg-secondary/10 text-secondary" />
-        <StatCard title="Members' Savings" value={totalContributions.toLocaleString()} icon={Wallet} iconColor="border-accent/60 bg-accent/15 text-accent-foreground dark:text-accent" />
+      {/* Summary slips */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <StatCard title="Total Members" value={activeMembers.length} icon={Users} />
+        <StatCard title="New This Month" value={newThisMonth} icon={UserPlus} />
+        <StatCard title="Members' Savings" value={totalContributions.toLocaleString()} icon={PiggyBank} iconColor="text-success" tone="binding" valueTone="success" />
+      </section>
+
+      {/* Members / Left MSO, and the search. The search filters the cards below as you type; it has
+          no dropdown of its own, so nothing covers the first card's buttons. */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <Tabs value={list} onValueChange={(v) => { setList(v as "current" | "left"); setCurrentPage(1); }}>
+          <TabsList>
+            <TabsTrigger value="current" className="figure">Members ({activeMembers.length})</TabsTrigger>
+            <TabsTrigger value="left" className="figure">Left MSO ({leftMembers.length})</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <div className="relative w-full sm:w-72">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input placeholder="Search members…" aria-label="Search members" className="pl-8" value={searchQuery}
+            onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
+          />
+        </div>
       </div>
 
-      {/* Search + List */}
-      <Card className="shadow-sm rounded-sm ledger-sheet">
-        <CardHeader className="pb-3">
-          {/* The search filters the list below as you type; it has no dropdown of its own, so
-              nothing covers the first row's buttons. */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input placeholder="Search members…" aria-label="Search members" className="pl-10 h-10" value={searchQuery}
-                onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
-              />
-            </div>
-            <Tabs value={list} onValueChange={(v) => { setList(v as "current" | "left"); setCurrentPage(1); }}>
-              <TabsList className="rounded-sm">
-                <TabsTrigger value="current" className="rounded-sm">Members ({activeMembers.length})</TabsTrigger>
-                <TabsTrigger value="left" className="rounded-sm">Left MSO ({leftMembers.length})</TabsTrigger>
-              </TabsList>
-            </Tabs>
-          </div>
-        </CardHeader>
-        <CardContent className="p-0 overflow-hidden rounded-b-sm">
-          {currentMembers.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground text-sm border-t border-border/60">
-              {searchQuery
-                ? "No members found matching your search."
-                : list === "left"
-                  ? "No one has left MSO. When a member leaves, use Leaves MSO in their details: they are settled and listed here."
-                  : "No members yet. Add the first member to get started."}
-            </div>
-          ) : (
-            // A ruled register sheet: each cell draws its own right and bottom rule, and the sheet
-            // runs 1px past the card's right and bottom edges so the outermost rules are clipped.
-            <ul className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 -mr-px -mb-px border-t border-ledger-rule">
-              {currentMembers.map((member) => (
-                <li key={member.id} className="flex items-center gap-3 border-b border-r border-ledger-rule px-3 py-2.5 transition-colors hover:bg-primary/[0.04]">
-                  <Avatar className="h-10 w-10 rounded-sm flex-shrink-0">
-                    <AvatarImage src={member.profile_picture || undefined} />
-                    <AvatarFallback className="rounded-sm border border-primary/20 bg-ledger-wash text-sm font-semibold text-primary">
+      {currentMembers.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-border bg-card px-4 py-10 text-center text-body-md text-muted-foreground">
+          {searchQuery
+            ? "No members found matching your search."
+            : list === "left"
+              ? "No one has left MSO. When a member leaves, use Leaves MSO in their details: they are settled and listed here."
+              : "No members yet. Add the first member to get started."}
+        </p>
+      ) : (
+        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+          {currentMembers.map((member) => {
+            const left = !!member.left_on;
+            return (
+              <li key={member.id} className="flex items-start justify-between gap-3 rounded-lg border border-border bg-card p-4 transition-colors duration-100 hover:border-primary/40">
+                <div className="flex min-w-0 items-start gap-3">
+                  <Avatar className="h-11 w-11 shrink-0 rounded-sm border border-border">
+                    <AvatarImage src={member.profile_picture || undefined} className="object-cover" />
+                    <AvatarFallback className={cn("rounded-sm font-headline text-title-md", left ? "bg-muted text-muted-foreground" : "bg-seal text-white")}>
                       {initials(member.name)}
                     </AvatarFallback>
                   </Avatar>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-semibold text-sm text-foreground truncate" title={member.name}>{member.name}</p>
-                    {member.left_on ? (
-                      <div className="text-xs text-muted-foreground">
-                        <Badge variant="outline" className="mr-1.5 px-1.5 py-0 text-[10px]">Left</Badge>
-                        <span className="figure">{format(new Date(`${member.left_on.slice(0, 10)}T00:00`), settings.dateFormat)}</span>
-                      </div>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">Joined <span className="figure">{format(new Date(member.join_date), settings.dateFormat)}</span></p>
-                    )}
+                  <div className="min-w-0">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <h3 className="truncate text-title-md text-foreground" title={member.name}>{member.name}</h3>
+                      {left && <Badge variant="muted" className="shrink-0">Left</Badge>}
+                    </div>
+                    {member.father_name && <p className="truncate text-body-sm text-muted-foreground" title={`s/o ${member.father_name}`}>s/o {member.father_name}</p>}
+                    <p className="mt-1 text-body-sm text-muted-foreground">
+                      {left && member.left_on
+                        ? <>Left <span className="figure">{format(new Date(`${member.left_on.slice(0, 10)}T00:00`), settings.dateFormat)}</span></>
+                        : <>Joined <span className="figure">{day(member.join_date)}</span></>}
+                    </p>
                   </div>
-                  <div className="flex items-center gap-0.5 flex-shrink-0">
-                    <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" title="View details" aria-label={`View ${member.name}`} onClick={() => handleViewDetails(member)}><Eye className="w-4 h-4" /></Button>
-                    {isAdmin && (
-                      <>
-                        <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" title="Edit member" aria-label={`Edit ${member.name}`} onClick={() => handleEdit(member)}><Pencil className="w-4 h-4" /></Button>
-                        {!member.left_on && (
-                          <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10 focus-visible:text-destructive" title="Delete member" aria-label={`Delete ${member.name}`} onClick={() => handleDeleteClick(member)}><Trash2 className="w-4 h-4" /></Button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button variant="outline" size="icon" className="h-7 w-7 text-primary" title="View details" aria-label={`View ${member.name}`} onClick={() => handleViewDetails(member)}><Eye /></Button>
+                  {isAdmin && (
+                    <>
+                      <Button variant="outline" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" title="Edit member" aria-label={`Edit ${member.name}`} onClick={() => handleEdit(member)}><Pencil /></Button>
+                      {!left && (
+                        <Button variant="outline" size="icon" className="h-7 w-7 text-muted-foreground hover:border-destructive/50 hover:bg-destructive-soft hover:text-destructive focus-visible:text-destructive" title="Delete member" aria-label={`Delete ${member.name}`} onClick={() => handleDeleteClick(member)}><Trash2 /></Button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
       {totalPages > 1 && (
-        <Pagination>
-          <PaginationContent>
-            <PaginationItem><PaginationPrevious onClick={() => currentPage > 1 && setCurrentPage(p => p - 1)} className={currentPage === 1 ? "pointer-events-none opacity-50" : "cursor-pointer"} /></PaginationItem>
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-              <PaginationItem key={page}><PaginationLink onClick={() => setCurrentPage(page)} isActive={currentPage === page} className="cursor-pointer">{page}</PaginationLink></PaginationItem>
-            ))}
-            <PaginationItem><PaginationNext onClick={() => currentPage < totalPages && setCurrentPage(p => p + 1)} className={currentPage === totalPages ? "pointer-events-none opacity-50" : "cursor-pointer"} /></PaginationItem>
-          </PaginationContent>
-        </Pagination>
+        <nav aria-label="Pages of members" className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+          <Button variant="outline" size="sm" className="gap-1 px-2" onClick={() => currentPage > 1 && setCurrentPage((p) => p - 1)} disabled={currentPage === 1}>
+            <ChevronLeft className="!size-3" /> Previous
+          </Button>
+          <div className="flex items-center gap-3">
+            <span className="figure text-body-sm text-muted-foreground" aria-live="polite">Page {currentPage} of {totalPages}</span>
+            <div className="inline-flex overflow-hidden rounded-sm border border-border">
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
+                <button
+                  key={page}
+                  type="button"
+                  onClick={() => setCurrentPage(page)}
+                  aria-label={`Page ${page}`}
+                  aria-current={currentPage === page ? "page" : undefined}
+                  className={cn(
+                    "figure min-w-7 border-l border-border px-2 py-1 text-body-sm first:border-l-0 transition-colors duration-100",
+                    currentPage === page ? "bg-seal font-semibold text-white" : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
+                  )}
+                >
+                  {page}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Button variant="outline" size="sm" className="gap-1 px-2" onClick={() => currentPage < totalPages && setCurrentPage((p) => p + 1)} disabled={currentPage === totalPages}>
+            Next <ChevronRight className="!size-3" />
+          </Button>
+        </nav>
       )}
 
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         {memberToDelete?.hasRecords ? (
-          <AlertDialogContent>
+          <AlertDialogContent className="max-w-md">
             <AlertDialogHeader>
               <AlertDialogTitle>{memberToDelete.name} can't be deleted</AlertDialogTitle>
               <AlertDialogDescription>
                 {memberToDelete.name} has savings, loans or attendance on record, and deleting them would delete those records too. When a member leaves MSO, they are settled instead: open their details and use Leaves MSO. Their savings are paid out after their loans and charges, and they are listed under Left MSO.
               </AlertDialogDescription>
             </AlertDialogHeader>
-            <AlertDialogFooter><AlertDialogCancel>Close</AlertDialogCancel><AlertDialogAction onClick={openLeaving}>Open details</AlertDialogAction></AlertDialogFooter>
+            <AlertDialogFooter><AlertDialogCancel>Close</AlertDialogCancel><AlertDialogAction onClick={openLeaving}><Eye /> Open details</AlertDialogAction></AlertDialogFooter>
           </AlertDialogContent>
         ) : (
-          <AlertDialogContent>
+          <AlertDialogContent className="max-w-md">
             <AlertDialogHeader><AlertDialogTitle>Delete Member</AlertDialogTitle><AlertDialogDescription>Delete {memberToDelete?.name}? Nothing is recorded for them yet, so only the member's details are removed. This can't be undone.</AlertDialogDescription></AlertDialogHeader>
-            <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={handleDeleteConfirm} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">Delete</AlertDialogAction></AlertDialogFooter>
+            <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={handleDeleteConfirm} className={buttonVariants({ variant: "destructive" })}><Trash2 /> Delete</AlertDialogAction></AlertDialogFooter>
           </AlertDialogContent>
         )}
       </AlertDialog>

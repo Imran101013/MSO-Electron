@@ -1,15 +1,12 @@
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Plus, TrendingUp, TrendingDown, PiggyBank, Wallet, ArrowDownCircle } from "lucide-react";
+import { ArrowDownCircle, Plus, TrendingUp, Wallet } from "lucide-react";
 import { useOrganization, type ReserveTransaction } from "@/contexts/OrganizationContext";
 import {
-  Dialog, DialogContent, DialogTitle, DialogTrigger,
+  Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
@@ -27,6 +24,15 @@ import { Table, TableCell, TableFooter, TableHead, TableHeader, TableRow } from 
 import { useSettings } from "@/contexts/SettingsContext";
 
 const yearOfTx = (tx: ReserveTransaction) => yearOfDay(String(tx.date).slice(0, 10));
+
+/** A field's label: 11px semibold, above its control. */
+const fieldLabel = "block text-label-sm font-semibold text-foreground";
+
+/** The two kinds of entry the form records, as a segmented choice. */
+const TYPES = [
+  { value: "donation", label: "Deposit / Donation" },
+  { value: "expense", label: "Expense" },
+] as const;
 
 export default function Reserve() {
   const {
@@ -96,72 +102,69 @@ export default function Reserve() {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  return (
-    <div className="space-y-6">
+  const isDonation = formData.type === "donation";
 
-      {/* Header */}
-      <div className="flex items-center justify-between ledger-head pb-4">
-        <div className="flex items-center gap-4">
-          <div>
-            <h2 className="text-2xl font-bold text-foreground mt-1">Reserve Fund</h2>
-            <p className="text-sm text-muted-foreground mt-0.5">Track donations and fund allocation</p>
-            <AmountsNote />
-          </div>
+  return (
+    <div className="space-y-5">
+
+      {/* Page head */}
+      <div className="ledger-head flex flex-wrap items-end justify-between gap-4 pb-3">
+        <div className="min-w-0">
+          <h1 className="font-headline text-headline-lg text-foreground">Reserve Fund</h1>
+          <p className="text-body-md text-muted-foreground">
+            Receives {settings.reservePercent}% of each year's profit plus donations, and pays the organisation's expenses&nbsp;· <AmountsNote />
+          </p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <ViewReportButton request={{ kind: "reserve-ledger" }} label="Reserve Fund Ledger" size="default" />
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-              <Button className="gap-2 rounded-sm">
-                <Plus className="w-4 h-4" /> Add Transaction
+              <Button>
+                <Plus /> Add Transaction
               </Button>
             </DialogTrigger>
-            <DialogContent className="sm:max-w-[480px] flex flex-col max-h-[90vh] p-0 gap-0 overflow-hidden rounded-sm">
-              {/* Header */}
-              <div className="flex items-center gap-4 px-6 py-5 border-b bg-muted/30 flex-shrink-0">
-                <div className="w-10 h-10 rounded-sm border-2 border-primary/40 bg-primary/10 flex items-center justify-center flex-shrink-0">
-                  <Plus className="w-5 h-5 text-primary" />
-                </div>
-                <div>
-                  <DialogTitle className="text-base font-bold text-foreground">Add Transaction</DialogTitle>
-                  <p className="text-xs text-muted-foreground">Record a deposit or expense</p>
-                </div>
+            <DialogContent className="max-w-lg gap-0 overflow-hidden p-0">
+              <div className="border-b border-border px-5 py-3.5 pr-14">
+                <DialogTitle>Add Transaction</DialogTitle>
+                <DialogDescription>Record a deposit or expense</DialogDescription>
               </div>
-  
-              <form onSubmit={handleSubmit} className="flex flex-col min-h-0 flex-1">
-                <div className="overflow-y-auto flex-1 px-6 py-5 space-y-4">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium">Transaction Type</Label>
-                    <Select value={formData.type} onValueChange={(v) => setFormData((p) => ({ ...p, type: v }))}>
-                      <SelectTrigger className="h-9"><SelectValue placeholder="Select type" /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="donation">Deposit / Donation</SelectItem>
-                        <SelectItem value="expense">Expense</SelectItem>
-                      </SelectContent>
-                    </Select>
+
+              <form onSubmit={handleSubmit} className="flex min-h-0 flex-col">
+                <div className="grid max-h-[70vh] grid-cols-12 gap-x-4 gap-y-4 overflow-y-auto p-5">
+                  <div className="col-span-12 space-y-1">
+                    <span id="reserve-type" className={fieldLabel}>Transaction Type</span>
+                    <div role="radiogroup" aria-labelledby="reserve-type" className="flex w-full overflow-hidden rounded-sm border border-border">
+                      {TYPES.map((t) => {
+                        const chosen = formData.type === t.value;
+                        return (
+                          <button
+                            key={t.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={chosen}
+                            onClick={() => setFormData((p) => ({ ...p, type: t.value }))}
+                            className={cn(
+                              "flex-1 px-3 py-1.5 text-body-md font-semibold transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                              "border-l border-border first:border-l-0",
+                              chosen ? "bg-seal text-white" : "bg-field text-muted-foreground hover:bg-muted hover:text-foreground",
+                            )}
+                          >
+                            {t.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-  
-                  <div className="space-y-1.5">
-                    <Label htmlFor="amount" className="text-xs font-medium">Amount</Label>
-                    <Input id="amount" name="amount" type="number" min="0" step="0.01" placeholder="Enter amount" className="h-9"
+
+                  <div className="col-span-12 space-y-1 sm:col-span-6">
+                    <Label htmlFor="amount" className={fieldLabel}>Amount</Label>
+                    <Input id="amount" name="amount" type="number" min="0" step="0.01" placeholder="Enter amount" className="figure"
                       value={formData.amount} onChange={handleInputChange} required />
                   </div>
 
-                  {needsCharge && (
-                    <div className="space-y-1.5">
-                      <Label htmlFor="bankCharge" className="text-xs font-medium">Bank charge on this withdrawal</Label>
-                      <Input id="bankCharge" name="bankCharge" type="number" min="0" step="0.01" placeholder="From the bank statement" className="h-9"
-                        value={formData.bankCharge} onChange={handleInputChange} />
-                      <p className="text-xs text-muted-foreground">
-                        Expenses above {settings.bankChargeThreshold.toLocaleString()} are paid by a cheque the bank charges for. The reserve fund pays the
-                        charge; it is recorded as a second expense on the same day.
-                      </p>
-                    </div>
-                  )}
-  
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium">Date</Label>
+                  <div className="col-span-12 space-y-1 sm:col-span-6">
+                    <span className={fieldLabel}>Date</span>
                     <DatePicker
                       date={formData.date}
                       onDateChange={(date) => setFormData((p) => ({ ...p, date: date || new Date() }))}
@@ -169,26 +172,41 @@ export default function Reserve() {
                       disabledThrough={books.cutoverDate}
                     />
                   </div>
-  
-                  <div className="space-y-1.5">
-                    <Label htmlFor="donorName" className="text-xs font-medium">
-                      {formData.type === "donation" ? "Source" : "Spent At"}
+
+                  {needsCharge && (
+                    <div className="col-span-12 space-y-1 rounded-lg border border-border bg-muted/60 p-3">
+                      <Label htmlFor="bankCharge" className={fieldLabel}>Bank charge on this withdrawal</Label>
+                      <Input id="bankCharge" name="bankCharge" type="number" min="0" step="0.01" placeholder="From the bank statement" className="figure sm:w-1/2"
+                        value={formData.bankCharge} onChange={handleInputChange} />
+                      <p className="pt-0.5 text-xs text-muted-foreground">
+                        Expenses above <span className="figure">{settings.bankChargeThreshold.toLocaleString()}</span> are paid by a cheque the bank charges
+                        for. The reserve fund pays the charge; it is recorded as a second expense on the same day.
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="col-span-12 space-y-1">
+                    <Label htmlFor="donorName" className={fieldLabel}>
+                      {isDonation ? "Source" : "Spent At"}
                     </Label>
-                    <Input id="donorName" name="donorName" className="h-9"
-                      placeholder={formData.type === "donation" ? "Enter source name" : "Enter expense details"}
+                    <Input id="donorName" name="donorName"
+                      placeholder={isDonation ? "Enter source name" : "Enter expense details"}
                       value={formData.donorName} onChange={handleInputChange} />
                   </div>
-  
-                  <div className="space-y-1.5">
-                    <Label htmlFor="notes" className="text-xs font-medium">Notes</Label>
+
+                  <div className="col-span-12 space-y-1">
+                    <Label htmlFor="notes" className={fieldLabel}>Notes</Label>
                     <Textarea id="notes" name="notes" placeholder="Add any additional notes"
                       value={formData.notes} onChange={handleInputChange} rows={3} className="resize-none" />
                   </div>
                 </div>
-  
-                <div className="flex-shrink-0 flex justify-end gap-3 px-6 py-4 border-t bg-muted/20">
-                  <Button type="button" variant="outline" size="sm" onClick={() => setOpen(false)}>Cancel</Button>
-                  <Button type="submit" size="sm" disabled={isSubmitting}>{isSubmitting ? "Adding…" : "Add Transaction"}</Button>
+
+                <div className="flex items-center justify-between gap-3 border-t border-border bg-muted/50 px-5 py-3">
+                  <span className="text-xs text-muted-foreground">Amounts in {settings.currency} · no date picked means today</span>
+                  <div className="flex gap-2">
+                    <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+                    <Button type="submit" disabled={isSubmitting}>{isSubmitting ? "Adding…" : "Add Transaction"}</Button>
+                  </div>
                 </div>
               </form>
             </DialogContent>
@@ -196,125 +214,103 @@ export default function Reserve() {
         </div>
       </div>
 
-      {/* Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      {/* Summary slips */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard
           icon={Wallet}
           title="Current Balance"
           value={reserveFund.toLocaleString()}
-          iconColor="border-primary/40 bg-primary/10 text-primary"
+          tone="binding"
         />
         <StatCard
           icon={TrendingUp}
           title="Total Deposits"
           value={totalDonations.toLocaleString()}
-          iconColor="border-secondary/40 bg-secondary/10 text-secondary"
+          iconColor="text-success"
+          valueTone="success"
         />
         <StatCard
           icon={ArrowDownCircle}
           title="Total Expenses"
           value={totalExpenses.toLocaleString()}
-          iconColor="border-destructive/40 bg-destructive/10 text-destructive"
+          iconColor="text-destructive"
+          valueTone="danger"
         />
       </div>
 
-      {/* Transactions Table */}
-      <Card className="shadow-sm rounded-sm border ledger-sheet">
-        <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <CardTitle className="flex items-center gap-2 text-base">
-              Transactions
-            </CardTitle>
-            <div className="flex items-center gap-3">
-              {reserveTransactions.length > 0 && (
-                <span className="figure text-xs text-muted-foreground bg-muted px-2.5 py-1 rounded-sm">
-                  {reserveTransactions.length} record{reserveTransactions.length !== 1 ? "s" : ""}
-                </span>
-              )}
-            </div>
-          </div>
-        </CardHeader>
-
-        <CardContent className="p-0">
-          {reserveTransactions.length === 0 ? (
-            <div className="text-center py-16 px-6">
-              <div className="w-14 h-14 rounded-sm border-2 border-border bg-muted flex items-center justify-center mx-auto mb-4">
-                <PiggyBank className="w-7 h-7 text-muted-foreground" />
-              </div>
-              <h3 className="text-sm font-semibold text-foreground mb-1">No transactions yet</h3>
-              <p className="text-xs text-muted-foreground mb-5">
-                Start tracking donations and expenses for the reserve fund
-              </p>
-              <Dialog open={open} onOpenChange={setOpen}>
-                <DialogTrigger asChild>
-                  <Button size="sm" className="gap-2 rounded-sm">
-                    <Plus className="w-3.5 h-3.5" /> Add Transaction
-                  </Button>
-                </DialogTrigger>
-              </Dialog>
-            </div>
-          ) : (
-            <div>
-              <Table className="table-fixed">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-14 pl-5">#</TableHead>
-                    <TableHead className="w-48">Type</TableHead>
-                    <TableHead className="w-[22%]">Source / Spent At</TableHead>
-                    <TableHead>Notes</TableHead>
-                    <TableHead className="w-32">Date</TableHead>
-                    <TableHead className="num w-36 pr-5">Amount</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <YearGroups
-                  rows={reserveTransactions}
-                  yearOf={yearOfTx}
-                  settledYear={settledYear}
-                  noun="transactions"
-                  colSpan={6}
-                  summary={yearSummary}
-                  renderRows={(rows) => rows.map((tx) => {
-                    const isInflow = tx.type !== "expense";
-                    const label = tx.type === "expense" ? "Expense" : tx.type === "profit_allocation" ? "Profit Share" : tx.type === "opening" ? "Brought forward" : "Deposit";
-                    return (
-                      <TableRow key={tx.id}>
-                        <TableCell className="figure pl-5 text-xs text-muted-foreground">
-                          {numberOf.get(tx.id)}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={isInflow ? "secondary" : "destructive"}>
-                            {isInflow
-                              ? <TrendingUp className="w-3 h-3" />
-                              : <TrendingDown className="w-3 h-3" />}
-                            {label}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="break-words text-foreground">
-                          {tx.donorName || <span className="text-muted-foreground">—</span>}
-                        </TableCell>
-                        <TableCell className="break-words text-xs text-muted-foreground">
-                          {tx.notes || "—"}
-                        </TableCell>
-                        <TableCell className="figure text-xs text-muted-foreground">
-                          {format(parseLocalDate(String(tx.date).slice(0, 10)), settings.dateFormat)}
-                        </TableCell>
-                        <TableCell className={cn("num figure pr-5 font-semibold", isInflow ? "text-secondary" : "text-destructive")}>
-                          {isInflow ? "+" : "−"}{tx.amount.toLocaleString()}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                />
-                <TableFooter>
-                  <TableRow>
-                    <TableCell colSpan={5} className="pl-5">Balance</TableCell>
-                    <TableCell className="num figure pr-5 text-foreground">{reserveFund.toLocaleString()}</TableCell>
-                  </TableRow>
-                </TableFooter>
-              </Table>
-            </div>
+      {/* Transactions, by year */}
+      <Card className="overflow-hidden">
+        <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+          <CardTitle>Transactions</CardTitle>
+          {reserveTransactions.length > 0 && (
+            <span className="figure text-body-sm text-muted-foreground">
+              {reserveTransactions.length} record{reserveTransactions.length !== 1 ? "s" : ""}
+            </span>
           )}
-        </CardContent>
+        </div>
+
+        {reserveTransactions.length === 0 ? (
+          <div className="flex flex-col items-center gap-1 px-6 py-12 text-center">
+            <p className="text-label-lg font-semibold text-foreground">No transactions yet</p>
+            <p className="text-body-sm text-muted-foreground">Start tracking donations and expenses for the reserve fund</p>
+            <Button size="sm" className="mt-3" onClick={() => setOpen(true)}>
+              <Plus /> Add Transaction
+            </Button>
+          </div>
+        ) : (
+          <Table className="table-fixed">
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-12 pl-4">#</TableHead>
+                <TableHead className="w-32">Type</TableHead>
+                <TableHead className="w-[22%]">Source / Spent At</TableHead>
+                <TableHead>Notes</TableHead>
+                <TableHead className="w-28">Date</TableHead>
+                <TableHead className="num w-28 pr-4">Amount</TableHead>
+              </TableRow>
+            </TableHeader>
+            <YearGroups
+              rows={reserveTransactions}
+              yearOf={yearOfTx}
+              settledYear={settledYear}
+              noun="transactions"
+              colSpan={6}
+              summary={yearSummary}
+              renderRows={(rows) => rows.map((tx) => {
+                const isInflow = tx.type !== "expense";
+                const label = tx.type === "expense" ? "Expense" : tx.type === "profit_allocation" ? "Profit Share" : tx.type === "opening" ? "Brought forward" : "Deposit";
+                return (
+                  <TableRow key={tx.id}>
+                    <TableCell className="figure pl-4 text-muted-foreground">
+                      {numberOf.get(tx.id)}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={isInflow ? "success" : "destructive"}>{label}</Badge>
+                    </TableCell>
+                    <TableCell className="break-words font-semibold text-foreground">
+                      {tx.donorName || <span className="font-normal text-muted-foreground">—</span>}
+                    </TableCell>
+                    <TableCell className="break-words text-body-sm text-muted-foreground">
+                      {tx.notes || "—"}
+                    </TableCell>
+                    <TableCell className="figure text-foreground">
+                      {format(parseLocalDate(String(tx.date).slice(0, 10)), settings.dateFormat)}
+                    </TableCell>
+                    <TableCell className={cn("num figure pr-4 font-semibold", isInflow ? "text-success" : "text-destructive")}>
+                      {isInflow ? "+" : "−"}{tx.amount.toLocaleString()}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            />
+            <TableFooter>
+              <TableRow>
+                <TableCell colSpan={5} className="pl-4">Current Reserve Fund Balance</TableCell>
+                <TableCell className="num figure pr-4 text-foreground">{reserveFund.toLocaleString()}</TableCell>
+              </TableRow>
+            </TableFooter>
+          </Table>
+        )}
       </Card>
     </div>
   );
