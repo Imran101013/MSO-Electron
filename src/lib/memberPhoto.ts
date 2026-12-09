@@ -1,7 +1,8 @@
 /**
  * Member photos are kept in the member's own record (members.profile_picture) as a small JPEG
  * data URL, so they work offline and travel with every backup. The chosen picture is cropped to a
- * centred square and scaled down to an avatar: a few tens of kilobytes whatever the original size.
+ * square (centred across, from the top down) and scaled down to an avatar: a few tens of kilobytes
+ * whatever the original size. Only the square is kept, so a photo cropped badly must be chosen again.
  */
 export const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 export const PHOTO_ACCEPT = PHOTO_TYPES.join(",");
@@ -29,7 +30,10 @@ export async function photoFromFile(file: File): Promise<string> {
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, SIZE, SIZE);
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, SIZE, SIZE);
+    // A wide picture loses its sides equally. A tall one keeps its top and loses its extra height
+    // from the bottom: in a photo of a person the head is near the top, and a centred square cut
+    // off the forehead.
+    ctx.drawImage(image, (image.width - side) / 2, 0, side, side, 0, 0, SIZE, SIZE);
     return canvas.toDataURL("image/jpeg", 0.85);
   } finally {
     image.close();

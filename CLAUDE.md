@@ -38,7 +38,7 @@ Auth is custom, not Supabase Auth. MSO has **one shared login and no roles or ad
 
 ### History: Lovable / Supabase
 
-This project began as a Lovable-generated Supabase app and has since moved entirely to the local Postgres/Electron-IPC model above. All Supabase code, migrations and keys have been removed (they are in git history before the clean-up commit); `electron/schema.sql` is now the source of the database structure. Member photos are kept in `members.profile_picture` as a small JPEG data URL (`src/lib/memberPhoto.ts`: centre-cropped to 256×256), so they work offline and are in every backup. The `profiles` and `user_roles` tables are leftovers from that era that nothing reads (`user_roles` is still carried in backups).
+This project began as a Lovable-generated Supabase app and has since moved entirely to the local Postgres/Electron-IPC model above. All Supabase code, migrations and keys have been removed (they are in git history before the clean-up commit); `electron/schema.sql` is now the source of the database structure. Member photos are kept in `members.profile_picture` as a small JPEG data URL (`src/lib/memberPhoto.ts`: cropped to a 256×256 square, centred across and from the top down so a tall photo keeps the head), so they work offline and are in every backup. The `profiles` and `user_roles` tables are leftovers from that era that nothing reads (`user_roles` is still carried in backups).
 
 ### Frontend structure
 
