@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { execFile } = require('child_process');
 const { Pool, Client, types } = require('pg');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
@@ -229,6 +230,63 @@ ipcMain.handle('reports-open-folder', async () => {
   if (!reportsSavedIn) return { error: 'No reports have been saved yet.' };
   const problem = await shell.openPath(reportsSavedIn);
   return problem ? { error: problem } : { success: true };
+});
+
+// Members' account statements (Send statements, on the Members page): saved as PDFs in
+// Documents\MSO statements\<day>, then sent one at a time to each member's WhatsApp. The page
+// gives only the file names; the folder is fixed here, and only a statement saved here can be sent.
+const statementFiles = new Set();
+
+ipcMain.handle('statements-save', async (_, { subfolder, files }) => {
+  if (!Array.isArray(files) || files.length === 0) return { error: 'There are no statements to save.' };
+  try {
+    const dir = path.join(app.getPath('documents'), 'MSO statements', safeName(subfolder) || 'Statements');
+    fs.mkdirSync(dir, { recursive: true });
+    const paths = [];
+    for (const f of files) {
+      const name = safeName(path.basename(String(f.name)));
+      if (!name.toLowerCase().endsWith('.pdf')) return { error: `Not a PDF: ${name}` };
+      const file = path.join(dir, name);
+      fs.writeFileSync(file, Buffer.from(f.data));
+      statementFiles.add(file);
+      paths.push(file);
+    }
+    reportsSavedIn = dir;
+    return { folder: dir, paths };
+  } catch (err) {
+    return { error: err.message };
+  }
+});
+
+// Puts a file on the clipboard the way File Explorer's Copy does, so Ctrl+V in a WhatsApp chat
+// attaches it. Electron's clipboard can't hold a file on Windows, so PowerShell's Set-Clipboard
+// does it; the path goes in through an environment variable, never into the command itself.
+function copyFileToClipboard(file) {
+  if (process.platform !== 'win32') return Promise.resolve(false);
+  return new Promise((resolve) => {
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', 'Set-Clipboard -LiteralPath $env:MSO_CLIPBOARD_FILE'],
+      { env: { ...process.env, MSO_CLIPBOARD_FILE: file }, windowsHide: true, timeout: 15000 },
+      (err) => resolve(!err),
+    );
+  });
+}
+
+// A member's statement to their WhatsApp: the file goes on the clipboard and their chat opens with
+// the covering message typed in, so Ctrl+V attaches the statement. If the clipboard can't take it,
+// File Explorer shows the file, to drag into the chat.
+ipcMain.handle('share-whatsapp-file', async (_, { text, phone, file }) => {
+  if (typeof text !== 'string' || !text.trim()) return { error: 'There is nothing to share.' };
+  // A longer message would go on the clipboard in place of the file (see openWhatsApp).
+  if (text.length > MAX_LINK_TEXT) return { error: 'The message is too long to send with a file.' };
+  if (typeof file !== 'string' || !statementFiles.has(file) || !fs.existsSync(file)) {
+    return { error: 'The statement was not found. Prepare it again.' };
+  }
+  const attached = await copyFileToClipboard(file);
+  if (!attached) shell.showItemInFolder(file);
+  const res = await openWhatsApp(text, phone);
+  return res.error ? res : { ...res, attached };
 });
 
 // Each loan has its own duration (term_months), entered when it is issued. Before that, every loan

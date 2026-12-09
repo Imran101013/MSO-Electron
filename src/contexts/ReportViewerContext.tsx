@@ -12,9 +12,19 @@ import { cutoverMessage, fetchBooksConfig, firstBookDay } from "@/lib/books";
 
 export type SavedReports = { canceled: true } | { error: string } | { folder: string; count: number };
 
+/** A report built as a PDF file. */
+export type ReportFile = { name: string; data: Uint8Array };
+/** A report built as a file, or why it couldn't be (`beforeCutover`: its dates are in the paper registers). */
+export type BuiltReport = ReportFile | { error: string; beforeCutover?: boolean };
+
 interface ReportViewerContextType {
   /** Reloads the records, builds the report and shows it, with a Download button. */
   openReport: (request: ReportRequest) => void;
+  /**
+   * Reloads the records and builds each report as a PDF file, in the order asked; one that can't
+   * be made (e.g. dated before the cut-over) comes back as its reason.
+   */
+  buildReportFiles: (requests: ReportRequest[]) => Promise<BuiltReport[]>;
   /**
    * Asks for a folder (the dialog titled `title`), reloads the records, builds the reports and
    * saves them there as PDFs, in `subfolder`. Reports dated before the cut-over are left out.
@@ -104,8 +114,52 @@ export function ReportViewerProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshed]);
 
-  // Saving reports to a folder: built, like a viewed report, from a render after the refresh.
-  const [saveJob, setSaveJob] = useState<{ requests: ReportRequest[]; subfolder: string; resolve: (r: SavedReports) => void } | null>(null);
+  // Reports built as files (to save in a folder, or send): like a viewed report, from a render
+  // after the refresh. Jobs queue, so two asked for at once are both built.
+  const [buildJobs, setBuildJobs] = useState<{ requests: (ReportRequest | string)[]; resolve: (files: BuiltReport[]) => void }[]>([]);
+
+  const buildReportFiles = async (requests: ReportRequest[]): Promise<BuiltReport[]> => {
+    let fitted: (ReportRequest | string)[] = requests;
+    try {
+      const { cutoverDate } = await fetchBooksConfig();
+      fitted = requests.map((r) => fitToBooks(r, cutoverDate, settings.dateFormat));
+    } catch {
+      // No cut-over could be read: report on everything recorded.
+    }
+    if (fitted.every((r) => typeof r === "string")) return fitted.map((error) => ({ error: error as string, beforeCutover: true }));
+    try {
+      await refreshData();
+    } catch {
+      // Build from the records already loaded.
+    }
+    return new Promise((resolve) => setBuildJobs((jobs) => [...jobs, { requests: fitted, resolve }]));
+  };
+
+  useEffect(() => {
+    if (!buildJobs.length) return;
+    const jobs = buildJobs;
+    setBuildJobs([]);
+    const books = buildBooks({ members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit });
+    for (const job of jobs) {
+      (async () => {
+        const files: BuiltReport[] = [];
+        for (const request of job.requests) {
+          if (typeof request === "string") {
+            files.push({ error: request, beforeCutover: true });
+            continue;
+          }
+          try {
+            const { doc, filename } = await buildReport(books, request, settings);
+            files.push({ name: filename, data: new Uint8Array(doc.output("arraybuffer")) });
+          } catch (err: unknown) {
+            files.push({ error: err instanceof Error ? err.message : "The report could not be made." });
+          }
+        }
+        job.resolve(files);
+      })();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [buildJobs]);
 
   const saveReports = async (requests: ReportRequest[], subfolder: string, title: string): Promise<SavedReports> => {
     const api = bridge();
@@ -113,42 +167,19 @@ export function ReportViewerProvider({ children }: { children: ReactNode }) {
     const picked = await api.pickReportsFolder(title);
     if (picked.error) return { error: picked.error };
     if (picked.canceled || !picked.folder) return { canceled: true };
-    let fitted = requests;
     try {
-      const { cutoverDate } = await fetchBooksConfig();
-      fitted = requests.map((r) => fitToBooks(r, cutoverDate, settings.dateFormat)).filter((r): r is ReportRequest => typeof r !== "string");
-    } catch {
-      // No cut-over could be read: report on everything recorded.
+      const built = await buildReportFiles(requests);
+      const failed = built.find((f) => "error" in f && !f.beforeCutover);
+      if (failed && "error" in failed) return { error: failed.error };
+      // Those dated before the cut-over are left out: that year is in the paper registers.
+      const files = built.filter((f): f is ReportFile => "name" in f);
+      if (!files.length) return { error: "These reports are all dated before the cut-over: that year is in the paper registers." };
+      const res = await api.saveReports(subfolder, files);
+      return res.error || !res.folder ? { error: res.error ?? "The reports could not be saved." } : { folder: res.folder, count: files.length };
+    } catch (err: unknown) {
+      return { error: err instanceof Error ? err.message : "The reports could not be saved." };
     }
-    if (!fitted.length) return { error: "These reports are all dated before the cut-over: that year is in the paper registers." };
-    try {
-      await refreshData();
-    } catch {
-      // Build from the records already loaded.
-    }
-    return new Promise((resolve) => setSaveJob({ requests: fitted, subfolder, resolve }));
   };
-
-  useEffect(() => {
-    if (!saveJob) return;
-    const job = saveJob;
-    setSaveJob(null);
-    (async () => {
-      try {
-        const books = buildBooks({ members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit });
-        const files: { name: string; data: Uint8Array }[] = [];
-        for (const request of job.requests) {
-          const { doc, filename } = await buildReport(books, request, settings);
-          files.push({ name: filename, data: new Uint8Array(doc.output("arraybuffer")) });
-        }
-        const res = await bridge()!.saveReports!(job.subfolder, files);
-        job.resolve(res.error || !res.folder ? { error: res.error ?? "The reports could not be saved." } : { folder: res.folder, count: files.length });
-      } catch (err: unknown) {
-        job.resolve({ error: err instanceof Error ? err.message : "The reports could not be saved." });
-      }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [saveJob]);
 
   const openSavedFolder = async () => {
     const res = await bridge()?.openReportsFolder?.();
@@ -174,7 +205,7 @@ export function ReportViewerProvider({ children }: { children: ReactNode }) {
   const title = viewing ? reportTitle(viewing.request.kind) : "";
 
   return (
-    <ReportViewerContext.Provider value={{ openReport, saveReports, openSavedFolder }}>
+    <ReportViewerContext.Provider value={{ openReport, buildReportFiles, saveReports, openSavedFolder }}>
       {children}
       <Dialog open={!!viewing} onOpenChange={(o) => { if (!o) close(); }}>
         <DialogContent className="flex h-[92vh] w-[96vw] max-w-[1200px] flex-col gap-0 overflow-hidden p-0">

@@ -8,9 +8,9 @@
 // Nothing is written with hand-made SQL. This starts the app itself (electron/main.cjs, on its own
 // Vite dev server, in a hidden window), signs in, and enters everything through the app's own code:
 // the cut-over date, the opening-balances Excel import (the filled file is saved next to this script),
-// the hooks behind the Members, Meetings, Loans and Reserve pages, and the year-end distribution as the
-// Profit Distribution page works it out. Penalties, balances and the AGM figures are therefore exactly
-// what the app produces. It follows the money rules saved in the app on this computer (Settings:
+// the hooks behind the Members, Meetings, Loans and Reserve pages, and (when an AGM in data.cjs is marked
+// `distribute`) the year-end distribution as the Profit Distribution page works it out. Penalties,
+// balances and the AGM figures are therefore exactly what the app produces. It follows the money rules saved in the app on this computer (Settings:
 // late penalty, absence charge, reserve share), read from a copy of the app's profile. Each loan's
 // interest rate and duration are in ./data.cjs, as the committee enters them when issuing it.
 const path = require('path');
@@ -115,7 +115,7 @@ async function writeOpeningFile(settings) {
     row.getCell(4).value = m.address;
     row.getCell(5).value = day(m.joinDate);
     row.getCell(6).value = m.savings;
-    row.getCell(7).value = m.absences2024;
+    row.getCell(7).value = m.absences;
     row.commit();
   });
 
@@ -381,7 +381,7 @@ async function seedInApp(D) {
     };
 
     // ── Everything after the cut-over, meeting by meeting
-    const arrears = {};
+    const arrears = { ...(D.openingArrears || {}) };
     const payments = [
       ...Object.entries(D.openingLoanPayments).flatMap(([key, list]) => list.map(([date, amount]) => ({ key, date, amount }))),
       ...D.appLoans.flatMap((l) => l.pay.map(([date, amount]) => ({ key: l.key, date, amount }))),
@@ -449,7 +449,7 @@ async function seedInApp(D) {
       for (const l of D.appLoans.filter((x) => x.bankChargeLater?.on === mt.date)) {
         await act(`Bank charge on ${l.key}`, (L) => L.loans.setBankCharge(loanId[l.key], l.bankChargeLater.amount));
       }
-      for (const l of D.appLoans.filter((x) => x.defaultedOn === mt.date)) {
+      for (const l of [...D.openingLoans, ...D.appLoans].filter((x) => x.defaultedOn === mt.date)) {
         await act(`Marking ${l.key} defaulted`, (L) => L.loans.markDefaulted(loanId[l.key], l.defaultedOn));
       }
 
@@ -481,10 +481,11 @@ async function seedInApp(D) {
         log(`${lv.date} ${facts.name} left MSO: cheque ${money(plan.chequeAmount)} after ${money(plan.absenceCharge)} absence charges and ${money(plan.loanOffset)} of loans${plan.loansLeft > 0 ? `, ${money(plan.loansLeft)} still owing` : ''}`);
       }
 
-      // The AGM in July shares out the previous year's profit, when it came from the registers
-      // (the year after is left for you to distribute on the Profit Distribution page).
+      // An AGM marked `distribute` in data.cjs shares out the profit of the year in the registers, as
+      // the Profit Distribution page works it out. Otherwise it is left for you to distribute there.
       const op = live.org.openingProfit;
-      if (op && mt.date.startsWith(`${op.year + 1}-07`)) {
+      if (mt.distribute) {
+        if (!op || mt.date.slice(0, 4) !== String(op.year + 1)) throw new Error(`The AGM on ${mt.date} has no profit from the registers to share`);
         await live.org.refreshData();
         await tick(100);
         const o = live.org;
@@ -544,13 +545,15 @@ async function seedInApp(D) {
     await tick();
     const stats = live.loans.getLoanStats();
     const lastYear = Number(today.slice(0, 4)) - 1;
+    const op = o.openingProfit;
     const pending = planYearEnd(bk, {
       year: lastYear,
       bankProfit: r2(o.bankProfits.filter((b) => b.profitYear === lastYear).reduce((s, b) => s + b.amount, 0)),
       reservePercent: live.settings.reservePercent,
       absenceFine: live.settings.absencePenaltyPerMeeting,
-      registers: null,
+      registers: op && op.year === lastYear ? { interest: op.interest, penalties: op.penalties, absences: op.absences } : null,
     });
+    const lastYearShared = o.profitDistributions.some((d) => d.profitYear === lastYear);
     root.unmount();
     return [
       ['Members (of whom left MSO)', `${counts.members} (${counts.left_members})`],
@@ -563,7 +566,9 @@ async function seedInApp(D) {
       ['Audit log entries', counts.audit],
       ['Total Budget (bank) today', money(bk.balancesAt(today).cash)],
       ["Members' savings", money(counts.savings)],
-      [`${lastYear} profit waiting to be distributed`, `${money(pending.totalProfit)} (${money(pending.reserve)} reserve, ${money(pending.dividends)} to ${pending.rows.length} members)`],
+      lastYearShared
+        ? [`${lastYear} profit`, 'distributed']
+        : [`${lastYear} profit waiting to be distributed`, `${money(pending.totalProfit)} (${money(pending.reserve)} reserve, ${money(pending.dividends)} to ${pending.rows.length} members)`],
     ];
   } catch (err) {
     root.unmount();

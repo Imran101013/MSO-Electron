@@ -22,6 +22,7 @@ import { yearOfDay } from "@/lib/openYears";
 import { PHOTO_ACCEPT, photoFromFile } from "@/lib/memberPhoto";
 import { ageFrom, durationSince, formatMemberSummary, getMemberRecord, type LoanState, type MemberLoan, type MemberRecord, type SavingsEntry } from "@/utils/memberRecord";
 import SettleMemberDialog from "@/components/SettleMemberDialog";
+import SendStatementsDialog from "@/components/SendStatementsDialog";
 
 type ShareResult = { opened?: "app" | "web"; copied?: boolean; error?: string };
 type Bridge = { shareWhatsApp?: (text: string, phone?: string) => Promise<ShareResult> };
@@ -44,6 +45,7 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
   const [loadError, setLoadError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [sendingStatement, setSendingStatement] = useState(false);
   // Leaves MSO, or settling a balance after they left.
   const [settle, setSettle] = useState<"leaving" | "balance" | null>(null);
   const loansPaged = usePaged(record?.loans ?? NO_LOANS, memberId ?? null);
@@ -158,6 +160,9 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                   <ViewReportButton request={{ kind: "member-statement", memberId: record.member.id }} label="Statement (PDF)" className="h-8 gap-1.5" />
                   <Button variant="outline" size="sm" className="h-8 text-success hover:text-success" onClick={sendSummary} disabled={sharing}>
                     {sharing ? <Loader2 className="animate-spin" /> : <MessageCircle />} WhatsApp summary
+                  </Button>
+                  <Button variant="outline" size="sm" className="h-8 text-success hover:text-success" onClick={() => setSendingStatement(true)}>
+                    <MessageCircle /> WhatsApp statement
                   </Button>
                   <Button variant="outline" size="sm" className="h-8" onClick={updatePhoto} disabled={uploading}>
                     {uploading ? <Loader2 className="animate-spin" /> : <Upload />} Update photo
@@ -311,6 +316,9 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
           onOpenChange={(o) => !o && setSettle(null)}
           onSettled={() => { load(record.member.id); onChanged?.(); }}
         />
+      )}
+      {ready && (
+        <SendStatementsDialog memberId={record.member.id} open={sendingStatement} onOpenChange={setSendingStatement} />
       )}
     </Dialog>
   );

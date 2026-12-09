@@ -1,6 +1,6 @@
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ChevronLeft, ChevronRight, Search, Pencil, Trash2, Eye, Upload, Loader2, Users, PiggyBank, UserPlus, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, Pencil, Trash2, Eye, Upload, Loader2, Users, PiggyBank, UserPlus, X, MessageCircle } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -25,6 +25,7 @@ import { PHOTO_ACCEPT, photoFromFile } from "@/lib/memberPhoto";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import MemberDetailsDialog from "@/components/MemberDetailsDialog";
+import SendStatementsDialog from "@/components/SendStatementsDialog";
 import ViewReportButton from "@/components/ViewReportButton";
 
 // A CNIC as it is typed or pasted, written 12345-1234567-1: digits only, dashes put in.
@@ -86,6 +87,7 @@ export default function Members() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [memberToDelete, setMemberToDelete] = useState<(DbMember & { hasRecords: boolean }) | null>(null);
   const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
+  const [statementsOpen, setStatementsOpen] = useState(false);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [searchQuery, setSearchQuery] = useState("");
@@ -227,6 +229,11 @@ export default function Members() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <ViewReportButton request={{ kind: "member-register" }} label="Register of Members (PDF)" size="default" />
+          {isAdmin && (
+            <Button variant="outline" className="text-success hover:text-success" onClick={() => setStatementsOpen(true)}>
+              <MessageCircle /> Send statements
+            </Button>
+          )}
           {isAdmin && (
             <Dialog open={open} onOpenChange={handleDialogClose}>
               <DialogTrigger asChild>
@@ -434,6 +441,7 @@ export default function Members() {
         onChanged={fetchMembers}
       />
 
+      <SendStatementsDialog open={statementsOpen} onOpenChange={setStatementsOpen} />
     </div>
   );
 }

@@ -596,7 +596,8 @@ function register({ ipcMain, dialog, pool }) {
   ipcMain.handle('records-clear', async (_, { actor }) =>
     inTransaction(actor, async (client) => {
       await client.query(`TRUNCATE TABLE ${RECORD_TABLES.map((t) => `public.${t}`).join(', ')} CASCADE`);
-      await client.query("DELETE FROM public.app_config WHERE key IN ('opening_summary', 'opening_profit')");
+      // The import's summary and the leavers' final-statement marks go with the records they describe.
+      await client.query("DELETE FROM public.app_config WHERE key IN ('opening_summary', 'opening_profit') OR key LIKE 'final\\_statement:%'");
       await client.query(
         "INSERT INTO public.audit_log (table_name, action, changed_by, new_data) VALUES ('all_records', 'delete', $1, $2)",
         [actor || 'unknown', JSON.stringify({ note: 'All records cleared from Settings' })],

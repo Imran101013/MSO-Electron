@@ -1,9 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { endOfMonth, format, startOfMonth, subMonths } from "date-fns";
+import { format } from "date-fns";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { badgeVariants } from "@/components/ui/badge";
-import { DatePicker } from "@/components/ui/date-picker";
 import {
   Select,
   SelectTrigger,
@@ -13,7 +12,7 @@ import {
 } from "@/components/ui/select";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { useSettings } from "@/contexts/SettingsContext";
-import { buildBooks, parseDay, todayKey, type ReportPeriod } from "@/utils/accounting";
+import { buildBooks, parseDay } from "@/utils/accounting";
 import { type ReportKind, type ReportRequest } from "@/utils/pdfReports";
 import { useReportViewer } from "@/contexts/ReportViewerContext";
 import { toast } from "sonner";
@@ -34,53 +33,9 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import AmountsNote from "@/components/AmountsNote";
-import { openYearsFrom, settledYearOf } from "@/lib/openYears";
-
-type PeriodPreset = "open" | "all" | "this-year" | "last-year" | "this-month" | "last-month" | "custom";
-
-const PRESETS: { value: PeriodPreset; label: string }[] = [
-  { value: "open", label: "Open years" },
-  { value: "all", label: "Since inception" },
-  { value: "this-year", label: "This year to date" },
-  { value: "last-year", label: "Last financial year" },
-  { value: "this-month", label: "This month to date" },
-  { value: "last-month", label: "Last month" },
-  { value: "custom", label: "Custom period" },
-];
-
-const iso = (d: Date) => format(d, "yyyy-MM-dd");
-
-/**
- * "open": the years not yet shared out at an AGM, from 1 January after the last year distributed
- * (lib/openYears.ts); earlier years come in as the balances brought forward. Since inception
- * while no year has been distributed.
- */
-function resolvePeriod(preset: PeriodPreset, settledYear: number | null, from?: Date, to?: Date): ReportPeriod {
-  const today = todayKey();
-  const now = new Date();
-  const y = now.getFullYear();
-  switch (preset) {
-    case "open": {
-      const start = openYearsFrom(settledYear);
-      // This year distributed early: nothing is open, so the year itself.
-      return { from: start && start > today ? `${y}-01-01` : start, to: today };
-    }
-    case "this-year":
-      return { from: `${y}-01-01`, to: today };
-    case "last-year":
-      return { from: `${y - 1}-01-01`, to: `${y - 1}-12-31` };
-    case "this-month":
-      return { from: iso(startOfMonth(now)), to: today };
-    case "last-month": {
-      const prev = subMonths(now, 1);
-      return { from: iso(startOfMonth(prev)), to: iso(endOfMonth(prev)) };
-    }
-    case "custom":
-      return { from: from ? iso(from) : null, to: to ? iso(to) : today };
-    default:
-      return { from: null, to: today };
-  }
-}
+import { settledYearOf } from "@/lib/openYears";
+import { periodText as rangeOf, resolvePeriod, type PeriodPreset } from "@/lib/reportPeriods";
+import PeriodPicker from "@/components/PeriodPicker";
 
 type Scope = "period" | "as-at" | "distribution";
 
@@ -123,10 +78,7 @@ export default function ReportsPage() {
   const period = resolvePeriod(preset, settledYear, customFrom, customTo);
   const periodInvalid = !!period.from && period.from > period.to;
   const fmt = (key: string) => format(parseDay(key), settings.dateFormat || "dd/MM/yyyy");
-  const periodText = period.from ? `${fmt(period.from)} – ${fmt(period.to)}` : `Inception – ${fmt(period.to)}`;
-  // Shown after the preset's name in the period control: "Open years (01/01/2026 – 08/12/2026)".
-  const presetRange = preset === "all" ? `to ${fmt(period.to)}` : periodText;
-  const presetLabel = PRESETS.find((p) => p.value === preset)?.label ?? "";
+  const periodText = rangeOf(period, fmt);
   const scopeText = (scope: Scope) =>
     scope === "period" ? `Period · ${periodText}` : scope === "as-at" ? `As at · ${fmt(period.to)}` : "Per distribution";
 
@@ -164,37 +116,17 @@ export default function ReportsPage() {
           <label htmlFor="report-period" className="text-label-sm text-foreground">
             Reporting period
           </label>
-          <Select value={preset} onValueChange={(v) => setPreset(v as PeriodPreset)}>
-            <SelectTrigger id="report-period" className="w-auto min-w-[17rem] gap-3">
-              <SelectValue>
-                {presetLabel} <span className={cn("figure", periodInvalid ? "text-destructive" : "text-muted-foreground")}>({presetRange})</span>
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {PRESETS.map((p) => (
-                <SelectItem key={p.value} value={p.value}>
-                  {p.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {preset === "custom" && (
-            // From and To wrap together, under the period when the head is narrow.
-            <div className="flex flex-wrap items-center gap-2">
-              <DatePicker
-                date={customFrom}
-                onDateChange={setCustomFrom}
-                placeholder="From (inception)"
-                className="w-auto min-w-[10.5rem]"
-              />
-              <DatePicker
-                date={customTo}
-                onDateChange={setCustomTo}
-                placeholder="To (today)"
-                className="w-auto min-w-[10.5rem]"
-              />
-            </div>
-          )}
+          <PeriodPicker
+            id="report-period"
+            preset={preset}
+            onPresetChange={setPreset}
+            customFrom={customFrom}
+            customTo={customTo}
+            onCustomFromChange={setCustomFrom}
+            onCustomToChange={setCustomTo}
+            period={period}
+            fmt={fmt}
+          />
         </div>
       </div>
 
