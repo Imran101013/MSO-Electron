@@ -30,7 +30,7 @@ import { useMembers } from "@/hooks/useMembers";
 import { parseLocalDate } from "@/hooks/useLoans";
 import { ATTENDANCE_LABEL, attendanceLockedYear, attendanceStatus, saveMeetingAttendance, useAttendance, type AttendanceStatus } from "@/hooks/useAttendance";
 import { useContributions } from "@/hooks/useContributions";
-import { buildMeetingShareMessage, getMeetingRecord, formatAmount, formatDay, formatTime, reserveLabel, type AmountRow, type MeetingRecord } from "@/utils/meetingShare";
+import { buildMeetingShareMessage, formatMeetingMessage, getMeetingRecord, formatAmount, formatDay, formatTime, reserveLabel, type AmountRow, type MeetingRecord } from "@/utils/meetingShare";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 import { useBooksConfig } from "@/lib/books";
@@ -96,7 +96,8 @@ export default function Meetings() {
   const [meetingToDelete, setMeetingToDelete] = useState<DbMeeting | null>(null);
   const [upcomingToDelete, setUpcomingToDelete] = useState<DbUpcomingMeeting | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isSharing, setIsSharing] = useState(false);
+  // Which WhatsApp share is being prepared: Share Latest Meeting, or the one in Meeting Details.
+  const [sharing, setSharing] = useState<"latest" | "details" | null>(null);
   const [memberContributions, setMemberContributions] = useState<MemberContribution[]>([]);
   const [viewRecord, setViewRecord] = useState<MeetingRecord | null>(null);
   // Attendance of the meeting being viewed, while it is being edited (null when not editing).
@@ -290,28 +291,32 @@ export default function Meetings() {
     }
   };
 
-  // Opens WhatsApp with the latest meeting's record typed in; the admin chooses who to send it to.
-  const shareLatestMeeting = async () => {
-    if (meetings.length === 0) {
-      toast.error("No meetings", { description: "There is no meeting to share yet." });
-      return;
-    }
+  // Opens WhatsApp with a meeting's record typed in; the admin chooses who to send it to. From
+  // Meeting Details the record already on screen is sent, so the message matches the dialog.
+  const shareMeeting = async (from: "latest" | "details", meeting: DbMeeting, record?: MeetingRecord) => {
     const api = (window as unknown as { electronAPI?: WhatsAppBridge }).electronAPI;
     if (!api?.shareWhatsApp) {
       toast.error("Unable to open WhatsApp", { description: "Sharing is available in the desktop app." });
       return;
     }
-    const latest = meetings.reduce((a, b) => (b.meeting_date > a.meeting_date ? b : a), meetings[0]);
-    setIsSharing(true);
+    setSharing(from);
     try {
-      const res = await api.shareWhatsApp(await buildMeetingShareMessage(latest, settings));
+      const res = await api.shareWhatsApp(record ? formatMeetingMessage(record, settings) : await buildMeetingShareMessage(meeting, settings));
       if (res.error) toast.error("Unable to open WhatsApp", { description: res.error });
       else if (res.copied) toast.success("Meeting record copied", { description: "Press Ctrl+V in WhatsApp to paste it.", duration: 15000 });
     } catch (err) {
       toast.error("Unable to prepare the meeting record", { description: err instanceof Error ? err.message : String(err) });
     } finally {
-      setIsSharing(false);
+      setSharing(null);
     }
+  };
+
+  const shareLatestMeeting = () => {
+    if (meetings.length === 0) {
+      toast.error("No meetings", { description: "There is no meeting to share yet." });
+      return;
+    }
+    shareMeeting("latest", meetings.reduce((a, b) => (b.meeting_date > a.meeting_date ? b : a), meetings[0]));
   };
 
   const viewedMeeting = meetings.find(m => m.id === viewMeetingId);
@@ -592,8 +597,8 @@ export default function Meetings() {
               title="Meetings & Attendance Register (PDF)"
               size="default"
             />
-            <Button variant="outline" className="text-success" onClick={shareLatestMeeting} disabled={isSharing}>
-              {isSharing ? <Loader2 className="animate-spin" /> : <MessageCircle />}
+            <Button variant="outline" className="text-success" onClick={shareLatestMeeting} disabled={sharing !== null}>
+              {sharing === "latest" ? <Loader2 className="animate-spin" /> : <MessageCircle />}
               Share Latest Meeting
             </Button>
 
@@ -1060,19 +1065,35 @@ export default function Meetings() {
                                 </Button>
                               </DialogTrigger>
                               <DialogContent className="flex max-h-[92vh] w-[calc(100vw-3rem)] max-w-5xl flex-col gap-0 overflow-hidden p-0">
-                                <div className="shrink-0 border-b border-border px-5 py-3.5 pr-14">
-                                  <DialogTitle>Meeting Details</DialogTitle>
-                                  <DialogDescription className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                    <span className="figure">{formatDay(meeting.meeting_date, settings)}</span>
-                                    {viewRecord?.meeting.id === meeting.id && viewRecord.venue && (
-                                      <span className="inline-flex items-center gap-1">
-                                        <MapPin className="h-3 w-3" />
-                                        {viewRecord.venue}
-                                      </span>
-                                    )}
-                                    <span aria-hidden>·</span>
-                                    <AmountsNote />
-                                  </DialogDescription>
+                                <div className="flex shrink-0 flex-wrap items-start justify-between gap-x-4 gap-y-3 border-b border-border px-5 py-3.5 pr-14">
+                                  <div className="min-w-0">
+                                    <DialogTitle>Meeting Details</DialogTitle>
+                                    <DialogDescription className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                      <span className="figure">{formatDay(meeting.meeting_date, settings)}</span>
+                                      {viewRecord?.meeting.id === meeting.id && viewRecord.venue && (
+                                        <span className="inline-flex items-center gap-1">
+                                          <MapPin className="h-3 w-3" />
+                                          {viewRecord.venue}
+                                        </span>
+                                      )}
+                                      <span aria-hidden>·</span>
+                                      <AmountsNote />
+                                    </DialogDescription>
+                                  </div>
+                                  {isAdmin && (
+                                    // Sends the record on screen; not while attendance is being
+                                    // edited, as the unsaved marks wouldn't be in it.
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-8 shrink-0 text-success hover:text-success disabled:pointer-events-auto disabled:cursor-not-allowed"
+                                      disabled={viewRecord?.meeting.id !== meeting.id || !!attendanceEdit || sharing !== null}
+                                      title={attendanceEdit ? "Save or cancel the attendance first" : undefined}
+                                      onClick={() => viewRecord && shareMeeting("details", meeting, viewRecord)}
+                                    >
+                                      {sharing === "details" ? <Loader2 className="animate-spin" /> : <MessageCircle />} Share on WhatsApp
+                                    </Button>
+                                  )}
                                 </div>
                                 {renderDetails(meeting)}
                               </DialogContent>

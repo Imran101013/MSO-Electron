@@ -100,9 +100,13 @@ export async function getMeetingRecord(meeting: DbMeeting): Promise<MeetingRecor
       `SELECT venue FROM public.upcoming_meetings WHERE meeting_date = $1::date AND COALESCE(venue, '') <> '' ORDER BY created_at DESC LIMIT 1`,
       [day],
     ),
+    // The next scheduled meeting, only for the latest meeting recorded: an earlier one's next
+    // meeting has already been held.
     dbQuery<{ meeting_date: string; meeting_time: string | null; venue: string | null }>(
       `SELECT meeting_date, meeting_time, venue FROM public.upcoming_meetings
-       WHERE meeting_date > $1::date AND meeting_date >= CURRENT_DATE ORDER BY meeting_date, meeting_time LIMIT 1`,
+       WHERE meeting_date > $1::date AND meeting_date >= CURRENT_DATE
+         AND NOT EXISTS (SELECT 1 FROM public.meetings WHERE meeting_date > $1::date)
+       ORDER BY meeting_date, meeting_time LIMIT 1`,
       [day],
     ),
     dbQuery<{ amount: number; credited_on: string; profit_year: number }>(
