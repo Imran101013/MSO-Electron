@@ -56,25 +56,28 @@ export default function Login() {
   const switchTheme = () => updateSettings({ theme: isDark ? "light" : "dark" });
 
   return (
-    <div className="grid min-h-screen bg-background md:grid-cols-2">
+    // Exactly one window tall, never scrolled: the cover's spacing, seal and ribbons shrink with the
+    // window's height (full size from 800px tall), and in a window too short for the form only the
+    // form's side scrolls.
+    <div className="grid h-screen overflow-hidden bg-background md:grid-cols-2">
       {/* The register's navy cover. It is a dark surface in either theme, so `dark` gives it the
           dark theme's bright area colours, which read on navy. */}
-      <section className="dark relative hidden flex-col items-center overflow-hidden bg-seal bg-[radial-gradient(120%_75%_at_50%_40%,hsl(217_44%_36%),hsl(217_52%_29.4%)_58%,hsl(218_60%_20%))] px-10 pb-10 text-center text-white md:flex lg:px-12">
+      <section className="dark relative hidden flex-col items-center overflow-hidden bg-seal bg-[radial-gradient(120%_75%_at_50%_40%,hsl(217_44%_36%),hsl(217_52%_29.4%)_58%,hsl(218_60%_20%))] px-10 pb-[min(2.5rem,5vh)] text-center text-white md:flex lg:px-12">
         {/* Ribbon bookmarks, one per part of the register, hanging from the top edge. */}
         <div aria-hidden className="flex items-start justify-center gap-3">
           {AREAS.map((a, i) => (
             <span
               key={a.name}
               className={cn("login-ribbon bg-tone", toneClass(a.tone))}
-              style={{ height: a.ribbon, animationDelay: `${120 + i * 70}ms` }}
+              style={{ height: `min(${a.ribbon}px, ${a.ribbon / 8}vh)`, animationDelay: `${120 + i * 70}ms` }}
             />
           ))}
         </div>
 
-        <div className="flex flex-1 flex-col items-center justify-center gap-5 py-10">
-          <Seal className="h-28 w-28" ring="ring-[3px]" />
+        <div className="flex flex-1 flex-col items-center justify-center gap-[min(1.25rem,2.5vh)] py-[min(2.5rem,5vh)]">
+          <Seal className="h-[min(7rem,14vh)] w-[min(7rem,14vh)]" ring="ring-[3px]" />
           <div className="flex flex-col items-center gap-2">
-            <h1 className="text-balance font-headline text-display-lg text-white">Mogh Students Organisation</h1>
+            <h1 className="text-balance font-headline text-headline-lg text-white lg:text-display-lg">Mogh Students Organisation</h1>
             <p className="text-body-md text-white/75">
               Savings &amp; Loan Register · Est. <span className="figure">2008</span>
             </p>
@@ -91,7 +94,7 @@ export default function Login() {
         </div>
 
         {/* The contents of the register, in the colours they have in the app. */}
-        <ul className="flex w-full max-w-lg flex-wrap justify-center gap-2 border-t border-white/15 pt-6">
+        <ul className="flex w-full max-w-lg flex-wrap justify-center gap-2 border-t border-white/15 pt-[min(1.5rem,3vh)]">
           {AREAS.map((a) => (
             <li
               key={a.name}
@@ -108,8 +111,8 @@ export default function Login() {
       </section>
 
       {/* Sign in: a ledger sheet bound in seal navy, laid out like the app's dialogs. */}
-      <main className="flex items-center justify-center p-6 sm:p-10 lg:p-12">
-        <div className="flex w-full max-w-[400px] flex-col items-center gap-6">
+      <main className="flex overflow-y-auto p-6 sm:px-10 lg:px-12">
+        <div className="m-auto flex w-full max-w-[400px] flex-col items-center gap-6">
           {/* Narrow windows: the cover is hidden, so the seal and name head the form. */}
           <div className="flex flex-col items-center gap-2 text-center md:hidden">
             <Seal className="h-16 w-16" />
