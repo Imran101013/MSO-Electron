@@ -16,7 +16,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Architecture
 
-This is an **Electron desktop app** (product name "MSO", formerly "Hilal Connect": the localStorage keys `hc_settings_v1` and `Mso_connect_token` and the package name `Mso-connect` keep the old naming, and renaming the keys would lose saved settings and sessions) wrapping a Vite + React 18 + TypeScript SPA. It manages a savings/microfinance organization's members, budgets, loans, reserve fund, meetings, and profit distribution.
+This is an **Electron desktop app** (product name "MSO",: the localStorage keys `hc_settings_v1` and `Mso_connect_token` and the package name `Mso-connect` keep the old naming, and renaming the keys would lose saved settings and sessions) wrapping a Vite + React 18 + TypeScript SPA. It manages a savings/microfinance organization's members, savings, loans, reserve fund, meetings, and profit distribution.
 
 ### Two-process split and the data layer
 
