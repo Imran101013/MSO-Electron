@@ -1072,7 +1072,7 @@ export default function ProfitDistribution() {
                   credited on{" "}
                   <span className="figure">{fmt(removing.creditedOn)}</span>{" "}
                   will be taken out of the {selectedYear} profit and out of
-                  Total Budget.
+                  Total Savings.
                 </>
               )}
             </AlertDialogDescription>

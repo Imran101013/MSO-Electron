@@ -340,10 +340,30 @@
       animation: none;
     }
   }
+  /* Login: the cover's ribbon bookmarks, one per part of the register in its colour (the element
+     sets the colour with `bg-tone`). A cloth ribbon with a notched end and a soft fold at each
+     edge; they drop in once as the page opens, and simply hang there with motion off. */
+  .login-ribbon {
+    display: block;
+    width: 16px;
+    background-image: linear-gradient(90deg, rgb(0 0 0 / 0.18), transparent 28%, rgb(255 255 255 / 0.12) 50%, transparent 72%, rgb(0 0 0 / 0.18));
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 8px), 0 100%);
+    animation: ribbon-drop 760ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .login-ribbon {
+      animation: none;
+    }
+  }
   /* Kept for older markup: slips no longer lift; a hairline darkens instead. */
   .card-hover {
     @apply transition-colors duration-100;
   }
+}
+
+@keyframes ribbon-drop {
+  from { transform: translateY(-100%); }
+  to { transform: none; }
 }
 
 @keyframes page-enter {
@@ -353,7 +373,7 @@
 
 /* ── Colours by area (2026-12-10) ──────────────────────────────────────────────────────────
    Each part of MSO has its own colour (src/lib/tones.ts): Meetings violet, Loans teal, Members
-   sky blue, Reserve Fund gold, Budget emerald, Profit Distribution plum, Reports indigo, Audit
+   sky blue, Reserve Fund gold, Savings emerald, Profit Distribution plum, Reports indigo, Audit
    Log cyan, the Dashboard and Settings seal navy; rose is overdue and loss. The page's colour is
    set on <html data-tone> (Layout), so dialogs and menus opened from it share it; a `tone-…`
    class puts one element in another colour. Inside either, --t… name the colour in force.

@@ -46,7 +46,7 @@ export function useReserveTransactions() {
       const block = await cutoverBlock(formData.transaction_date, settings.dateFormat);
       if (block) { toast({ title: "Date is before the cut-over", description: block, variant: "destructive" }); return null; }
       // The bank's charge on an expense's cheque is a second expense the same day, so the reserve
-      // fund (and Total Budget, the bank balance) go down by both, as the bank statement does.
+      // fund (and Total savings, the bank balance) go down by both, as the bank statement does.
       const charge = formData.transaction_type === 'expense' ? Math.round(Math.max(0, Number(formData.bank_charge) || 0) * 100) / 100 : 0;
       if (formData.transaction_type === 'expense') {
         const balance = getReserveFundTotal();

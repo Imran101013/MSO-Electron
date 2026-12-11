@@ -211,7 +211,7 @@ export interface Member {
   monthlyContributions: MonthlyContribution[];
   attendance: Attendance[];
   loans: Loan[];
-  totalBudget: number;
+  totalSavings: number;
   /** yyyy-MM-dd the member left MSO (null while a member). */
   leftOn: string | null;
   /** Their settlement on leaving, and any balance paid out after; oldest first. */
@@ -390,7 +390,7 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
           monthlyContributions: memberContributions,
           attendance: memberAttendance,
           loans: memberLoans,
-          totalBudget: dbMember.total_budget,
+          totalSavings: dbMember.total_budget,
           leftOn: dbMember.left_on ? String(dbMember.left_on).slice(0, 10) : null,
           payouts: dbPayouts.filter((p) => p.member_id === dbMember.id).map(toMemberPayout),
         };

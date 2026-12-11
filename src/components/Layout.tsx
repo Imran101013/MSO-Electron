@@ -41,7 +41,7 @@ const navSections: { label: string; entry?: boolean; items: NavItem[] }[] = [
     label: "Reports & settings",
     items: [
       { name: "Profit Distribution", href: "/profit-distribution", icon: PieChart },
-      { name: "Budget", href: "/budget", icon: Wallet },
+      { name: "Savings", href: "/savings", icon: Wallet },
       { name: "Reports", href: "/reports", icon: FileText },
       { name: "Audit Log", href: "/audit-log", icon: History },
       { name: "Settings", href: "/settings", icon: Settings },

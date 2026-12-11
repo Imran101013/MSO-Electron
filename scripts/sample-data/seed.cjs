@@ -564,7 +564,7 @@ async function seedInApp(D) {
       ['Repayments / late penalties charged', `${counts.repayments} / ${counts.penalties}`],
       ['Reserve fund entries', counts.reserve],
       ['Audit log entries', counts.audit],
-      ['Total Budget (bank) today', money(bk.balancesAt(today).cash)],
+      ['Total savings (bank) today', money(bk.balancesAt(today).cash)],
       ["Members' savings", money(counts.savings)],
       lastYearShared
         ? [`${lastYear} profit`, 'distributed']

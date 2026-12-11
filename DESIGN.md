@@ -85,7 +85,7 @@ All colours are CSS custom properties in `src/index.css` with light and dark val
 
 - **Seal navy** (#244272, `primary`, `seal`): the main action colour. Every primary button stays navy on every page, as do links and focus rings. In dark mode, text and buttons use the light seal blue #ABC7FF with dark text on it.
 - **Colours by area** (2026-12-10, at the user's request: "colour per area, plus other related colours, a different background for every card"). There are ten tones, each with seven values: strong, `-ink`, `-sub`, `-soft`, `-wash`, `-zebra` and `-fill`. They live in `src/index.css` (`--tone-<name>-…`), with `-fill` the same in light and dark. The tones are navy, sky, teal, emerald, gold, violet, plum, indigo, cyan and rose.
-  - Each page has its own tone (`areaTone` in `src/lib/tones.ts`; `Layout` sets `data-tone` on `<html>`, so dialogs and menus follow it too): Dashboard navy, Meetings violet, Loans teal, Members sky, Reserve Fund gold, Profit Distribution plum, Budget emerald, Reports indigo, Audit Log cyan, Settings navy.
+  - Each page has its own tone (`areaTone` in `src/lib/tones.ts`; `Layout` sets `data-tone` on `<html>`, so dialogs and menus follow it too): Dashboard navy, Meetings violet, Loans teal, Members sky, Reserve Fund gold, Profit Distribution plum, Savings emerald, Reports indigo, Audit Log cyan, Settings navy.
   - The tone in force is exposed as `--t`, `--t-ink`, `--t-sub`, `--t-soft`, `--t-wash`, `--t-zebra` and `--t-fill` (Tailwind `tone`, `tone-ink`, `tone-sub`, `tone-soft`, `tone-wash`, `tone-fill`, `tone-line`). A `.tone-<name>` class sets it for one element, and `muted`, `ledger-wash`, `ledger-zebra` and `binding` follow it.
   - **Tinted cards**: `<Card tone="…">`, `<StatCard color="…">` and `tinted(tone)` give a card the tone's soft background, a matching border and, with `ledger-sheet`, a 3px binding in the tone. Neighbouring cards take different tones. Each card is chosen by what it holds: savings emerald, loans teal, reserve gold, meetings violet, members sky, profit plum, history and records indigo or cyan, owing and loss rose. Member cards take a colour from the member (`memberTone`).
   - Inside a tinted card, boxes use the wash, table heads and totals the wash with `-ink` text, and table rows stay on white (`bg-card` on `tbody`) with the zebra in the tone.
@@ -102,7 +102,7 @@ Bundled from `@fontsource` (imported in `src/main.tsx`) so the app looks the sam
 - **Encode Sans** (400–700): everything else; body text is 13px.
 - **Source Code Pro** (500, `font-mono`): CNIC, phone and cheque numbers, the signed-in username, template fields.
 
-The mockups' named sizes are Tailwind font sizes that carry their weight: `text-display-lg` (the Total Budget figure), `text-headline-lg` (page titles, slip figures), `text-headline-md` (panel and dialog titles), `text-title-md`, `text-body-md`, `text-body-sm`, `text-label-lg` (buttons, names in tables), `text-label-sm` (11px: field labels, uppercase column heads and slip captions, chips) and `text-mono-sm`. `cn()` (`src/lib/utils.ts`) is taught these names so tailwind-merge doesn't drop them as colours. Every amount, count and date-as-number uses tabular figures (`.figure` or `tabular-nums`).
+The mockups' named sizes are Tailwind font sizes that carry their weight: `text-display-lg` (the Total Savings figure), `text-headline-lg` (page titles, slip figures), `text-headline-md` (panel and dialog titles), `text-title-md`, `text-body-md`, `text-body-sm`, `text-label-lg` (buttons, names in tables), `text-label-sm` (11px: field labels, uppercase column heads and slip captions, chips) and `text-mono-sm`. `cn()` (`src/lib/utils.ts`) is taught these names so tailwind-merge doesn't drop them as colours. Every amount, count and date-as-number uses tabular figures (`.figure` or `tabular-nums`).
 
 ## Layout
 
@@ -131,10 +131,11 @@ Flat: tonal layers and 1px hairlines, no light and shade. Only what floats over 
 - **Segmented control**: a hairline box of 4px segments; the chosen one filled (attendance marks in their meaning colours, with Out of station in sky; any other choice in the tone's fill via `ui/toggle.tsx`).
 - **Dialogs**: white, with the binding in the page's tone; 32px bordered close button; a header (title and one-line description), a scrolling body padded 20px, and a footer on the wash with a note on the left and Cancel / the action on the right. Large dialogs (Add New Meeting, Member Details, Meeting Details, Loan Account) are up to 1024px wide.
 - **Attention strip** (`BackupReminder`): a seal-gold hairline on a pale amber wash, the reason in semibold, Back up now and Reminder settings.
+- **Login** (2026-12-11, `src/pages/Login.tsx`): both halves centred. On the left the register's navy cover, a dark surface in either theme (it carries the `dark` class, so the area colours are the bright ones that read on navy), with a soft radial light: six ribbon bookmarks hang from its top edge in the colours of Members (sky), Savings (emerald), Meetings (violet), Loans (teal), Reserve Fund (gold) and Profit Distribution (plum); below, the 112px seal in its gold ring, the organisation's name as the heading, the register line, a short gold rule and the description; at the foot the same six parts as chips with their icons in those colours. On the right, on the slate ground, a ledger sheet bound in seal navy and laid out like a dialog: the title and line centred, the fields with their labels above, the navy Sign in, and a footer on the wash (offline note, Switch theme).
 
 ## Motion
 
-Restrained: hover and focus changes in 100ms; a page fades in over 180ms as it opens (`.page-turn`); dialogs enter in about 180ms. Nothing loops or bounces. Everything stops under reduced motion and when Settings turns animations off (spinners keep turning).
+Restrained: hover and focus changes in 100ms; a page fades in over 180ms as it opens (`.page-turn`); dialogs enter in about 180ms; the Login ribbons drop in once (760ms, ease-out, a little apart). Nothing loops or bounces. Everything stops under reduced motion and when Settings turns animations off (spinners keep turning).
 
 ## Do's and Don'ts
 
@@ -142,7 +143,7 @@ Restrained: hover and focus changes in 100ms; a page fades in over 180ms as it o
 - **Do** give each card its own tone, chosen by what it holds, and keep green, amber and rose figures and chips for money meaning inside any card. Gold attention strips stay as they are (never small gold text).
 - **Do** keep the primary button seal navy on every page; the page's tone goes on icons, the nav, tabs, table heads and tinted cards, not on the main action.
 - **Do** use the MSO seal (`MsoMark`) as the only mark: sidebar, header, Login. Never redraw or replace it.
-- **Do** label the Dashboard's big figure as Total Budget, the money in the bank account.
+- **Do** label the Dashboard's big figure as Total Savings (bank balance), the money in the bank account.
 - **Don't** bring back neumorphic shadows, blur or glass, or give primary buttons a page's tone.
 - **Don't** put two cards of the same tone side by side, or use a grey caption on a tinted card (use the tone's `-ink` or `-sub`).
 - **Don't** show member registration or member numbers anywhere. Members have none.

@@ -12,7 +12,7 @@ Primary user: a single organization admin (treasurer/secretary role) for "Mogh S
 
 ## Product Purpose
 
-MSO is an offline desktop record-keeping system for a small savings/microfinance student organization. It tracks members, member budget contributions, loans issued/repaid, a reserve fund, meetings/attendance, profit distribution among members, and generates PDF reports — replacing manual ledgers/spreadsheets for these workflows.
+MSO is an offline desktop record-keeping system for a small savings/microfinance student organization. It tracks members, member savings contributions, loans issued/repaid, a reserve fund, meetings/attendance, profit distribution among members, and generates PDF reports — replacing manual ledgers/spreadsheets for these workflows.
 
 ## Positioning
 
@@ -24,7 +24,7 @@ Purpose-built, offline-only microfinance/savings-circle ledger for one small org
 - **Must remain fully offline** — no network-dependent features unless explicitly requested (existing project-level constraint).
 - Data scale is small: tens of members, a handful of active loans/meetings at a time — lists do not need heavy virtualization, but should stay comfortable if an org grows into the low hundreds.
 - Currency is PKR; dates default to `dd/MM/yyyy`; phone numbers follow Pakistani formats (`+92...` / `0...`).
-- Core entities/workflows: Members, Budget (contributions), Loans (issue/repay/interest), Reserve Fund (transactions), Meetings (schedule + attendance), Profit Distribution, PDF report generation, Audit Log, Settings.
+- Core entities/workflows: Members, Savings (contributions), Loans (issue/repay/interest), Reserve Fund (transactions), Meetings (schedule + attendance), Profit Distribution, PDF report generation, Audit Log, Settings.
 - No third-party services: member photos are stored in the database, and the fonts are bundled with the app.
 
 ## Capabilities and Constraints
@@ -42,7 +42,7 @@ Purpose-built, offline-only microfinance/savings-circle ledger for one small org
 ## Evidence on Hand
 
 - Existing token-based theme (`src/index.css`, `tailwind.config.ts`): blue/teal palette, "Plus Jakarta Sans" font, 1rem base radius, custom shadow/gradient tokens, dark mode via `.dark` class — this is prior visual work, being replaced by this redesign, not preserved.
-- Existing page inventory to redesign: Dashboard, Members, Budget, Loans, Reserve, Meetings, PDFs, ProfitDistribution, AuditLog, Settings, Login, ChangePassword, ForgetPassword (Signup is dead code, do not invest in it).
+- Existing page inventory to redesign: Dashboard, Members, Savings, Loans, Reserve, Meetings, PDFs, ProfitDistribution, AuditLog, Settings, Login, ChangePassword, ForgetPassword (Signup is dead code, do not invest in it).
 - No real customer testimonials/case studies/press — internal single-org tool, none needed.
 
 ## Product Principles

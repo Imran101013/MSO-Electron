@@ -489,7 +489,7 @@ export function buildBooks(input: AccountingInput): Books {
       email: m.email || "",
       address: m.address || "",
       joinDate: join,
-      masterBalance: r2(Number(m.totalBudget) || 0),
+      masterBalance: r2(Number(m.totalSavings) || 0),
       leftOn: m.leftOn ? dayKey(m.leftOn) : null,
       source: m,
     }));

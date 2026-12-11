@@ -14,7 +14,7 @@ const AREA: Record<string, Tone> = {
   "/members": "sky",
   "/reserve": "gold",
   "/profit-distribution": "plum",
-  "/budget": "emerald",
+  "/savings": "emerald",
   "/reports": "indigo",
   "/audit-log": "cyan",
 };

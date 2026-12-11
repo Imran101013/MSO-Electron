@@ -37,7 +37,7 @@ import { useMeetings } from "@/hooks/useMeetings";
 import { parseLocalDate, useLoans } from "@/hooks/useLoans";
 import { useContributions } from "@/hooks/useContributions";
 import { useReserveTransactions } from "@/hooks/useReserveTransactions";
-import { useTotalBudget } from "@/hooks/useTotalBudget";
+import { useTotalSavings } from "@/hooks/useTotalSavings";
 import { loanDueDate } from "@/utils/loanPenalty";
 import { getMeetingRecord, type MeetingRecord } from "@/utils/meetingShare";
 import { Link, useNavigate } from "react-router-dom";
@@ -138,8 +138,8 @@ export default function Dashboard() {
   const totalMembers = useMemo(() => members.filter((m) => !m.left_on).length, [members]);
   const leftCount = members.length - totalMembers;
 
-  // Total Budget: the money in the bank account (see hooks/useTotalBudget.ts).
-  const { totalBudget, isLoading: budgetLoading } = useTotalBudget();
+  // Total savings: the money in the bank account (see hooks/useTotalSavings.ts).
+  const { totalSavings, isLoading: savingsLoading } = useTotalSavings();
 
   // Calculate active loans (remaining amount)
   const activeLoans = useMemo(() => {
@@ -169,8 +169,8 @@ export default function Dashboard() {
     }))
     .sort((a, b) => (a.overdue === b.overdue ? a.due.localeCompare(b.due) : a.overdue ? -1 : 1));
 
-  // Aggregate budget contributions by month-year
-  const budgetData = useMemo(() => {
+  // Aggregate savings contributions by month-year
+  const savingsData = useMemo(() => {
     const monthlyData: { [key: string]: number } = {};
     // Balances brought forward from the paper registers are not a month's contributions.
     contributions.filter((c) => !c.is_opening).forEach((contribution) => {
@@ -179,10 +179,10 @@ export default function Dashboard() {
       monthlyData[monthKey] = (monthlyData[monthKey] || 0) + contribution.amount;
     });
     return Object.entries(monthlyData)
-      .map(([key, budget]) => ({
+      .map(([key, savings]) => ({
         key,
         month: format(new Date(key + "-01"), "MMM yy"),
-        budget,
+        savings,
       }))
       .sort((a, b) => a.key.localeCompare(b.key));
   }, [contributions]);
@@ -227,7 +227,7 @@ export default function Dashboard() {
       .sort((a, b) => a.key.localeCompare(b.key));
   }, [loanIssuedData, loanRecoveredData]);
 
-  const budgetTicks = niceTicks(Math.max(0, ...budgetData.map(d => d.budget)));
+  const savingsTicks = niceTicks(Math.max(0, ...savingsData.map(d => d.savings)));
   const loansTicks = niceTicks(Math.max(0, ...loansData.map(d => Math.max(d.issued, d.recovered))));
 
   const isLoading = membersLoading || meetingsLoading || loansLoading || contributionsLoading || reserveLoading;
@@ -270,7 +270,7 @@ export default function Dashboard() {
         <article className={cn("ledger-sheet col-span-12 flex flex-col justify-between gap-4 rounded-lg border p-5 text-card-foreground lg:col-span-5", tinted("navy"))}>
           <div className="flex items-start justify-between gap-2">
             <div>
-              <p className="text-label-sm uppercase tracking-wider text-tone-ink">Total Budget (bank balance)</p>
+              <p className="text-label-sm uppercase tracking-wider text-tone-ink">Total Savings (bank balance)</p>
             </div>
             <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-tone/15">
               <Landmark className="h-5 w-5 text-tone" />
@@ -278,13 +278,13 @@ export default function Dashboard() {
           </div>
           <div>
             <p className="figure font-display text-display-lg text-foreground">
-              {isLoading || budgetLoading ? "—" : totalBudget.toLocaleString()}
+              {isLoading || savingsLoading ? "—" : totalSavings.toLocaleString()}
             </p>
             <p className="figure mt-1 text-body-sm text-muted-foreground">As at {today}</p>
           </div>
           <div className="flex items-center justify-end border-t border-border/60 pt-3">
-            <Link to="/budget" className={panelLink}>
-              Monthly Budget →
+            <Link to="/savings" className={panelLink}>
+              Monthly Savings →
             </Link>
           </div>
         </article>
@@ -589,9 +589,9 @@ export default function Dashboard() {
             <h2 className="font-headline text-headline-md text-foreground">Monthly Contributions</h2>
             <p className="text-body-sm text-muted-foreground">Contributions collected each month</p>
           </div>
-          {budgetData.length > 0 ? (
+          {savingsData.length > 0 ? (
             <ResponsiveContainer width="100%" height={200}>
-              <BarChart data={budgetData} margin={{ top: 6, right: 4, bottom: 0, left: 0 }}>
+              <BarChart data={savingsData} margin={{ top: 6, right: 4, bottom: 0, left: 0 }}>
                 <CartesianGrid vertical={false} stroke="hsl(var(--ledger-rule))" />
                 <XAxis
                   dataKey="month"
@@ -602,8 +602,8 @@ export default function Dashboard() {
                   minTickGap={18}
                 />
                 <YAxis
-                  ticks={budgetTicks}
-                  domain={[0, budgetTicks[budgetTicks.length - 1] || 1]}
+                  ticks={savingsTicks}
+                  domain={[0, savingsTicks[savingsTicks.length - 1] || 1]}
                   tickFormatter={(v: number) => compact.format(v)}
                   tick={axisTick}
                   tickLine={false}
@@ -611,10 +611,10 @@ export default function Dashboard() {
                   width={44}
                 />
                 <Tooltip cursor={{ fill: "hsl(var(--muted))", fillOpacity: 0.6 }} content={<ChartTooltip />} />
-                <Bar dataKey="budget" fill="hsl(var(--tone-emerald))" name="Contributions" radius={[3, 3, 0, 0]} maxBarSize={28}>
+                <Bar dataKey="savings" fill="hsl(var(--tone-emerald))" name="Contributions" radius={[3, 3, 0, 0]} maxBarSize={28}>
                   {/* The latest month in full emerald; the months before it a shade lighter. */}
-                  {budgetData.map((d, i) => (
-                    <Cell key={d.key} fillOpacity={i === budgetData.length - 1 ? 1 : 0.85} />
+                  {savingsData.map((d, i) => (
+                    <Cell key={d.key} fillOpacity={i === savingsData.length - 1 ? 1 : 0.85} />
                   ))}
                 </Bar>
               </BarChart>

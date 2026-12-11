@@ -20,7 +20,7 @@ import AwayTag from "@/components/AwayTag";
 import { awayMarks } from "@/lib/awayMarks";
 import { useLoans } from "@/hooks/useLoans";
 import { onMeetingSaved } from "@/lib/events";
-import { useTotalBudget } from "@/hooks/useTotalBudget";
+import { useTotalSavings } from "@/hooks/useTotalSavings";
 import { useLocation } from "react-router-dom";
 import { useSettledYear } from "@/lib/openYears";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -30,7 +30,7 @@ const axisTick = { fontSize: 11, fontFamily: "Encode Sans", fill: "hsl(var(--mut
 // Month names under the bars are small labels (label-sm), as in the ledger's column heads.
 const monthTick = { ...axisTick, fontWeight: 600 };
 
-export default function Budget() {
+export default function Savings() {
   const { members, isLoading: membersLoading } = useMembers();
   const { contributions, isLoading: contributionsLoading, fetchContributions } = useContributions();
   const { meetings, isLoading: meetingsLoading, fetchMeetings } = useMeetings();
@@ -56,8 +56,8 @@ export default function Budget() {
     });
   }, []);
 
-  // Total Budget: the money in the bank account (see hooks/useTotalBudget.ts).
-  const { totalBudget, isLoading: budgetLoading } = useTotalBudget();
+  // Total savings: the money in the bank account (see hooks/useTotalSavings.ts).
+  const { totalSavings, isLoading: savingsLoading } = useTotalSavings();
 
   // Always the most recent meeting by date — every "latest meeting" figure below tracks it.
   const latestMeeting = useMemo(() => {
@@ -128,9 +128,9 @@ export default function Budget() {
       {/* Page head */}
       <div className="ledger-head flex flex-wrap items-end justify-between gap-4 pb-3">
         <div>
-          <h1 className="font-headline text-headline-lg text-foreground">Monthly Budget</h1>
+          <h1 className="font-headline text-headline-lg text-foreground">Monthly Savings</h1>
           <p className="text-body-md text-muted-foreground">
-            Total budget's running total and the latest meeting's collection · <AmountsNote />
+            Total savings' running total and the latest meeting's collection · <AmountsNote />
           </p>
         </div>
         <ViewReportButton
@@ -143,12 +143,12 @@ export default function Budget() {
       {/* Summary slips */}
       <section className="grid gap-4 md:grid-cols-3" aria-label="Balances">
         <StatCard
-          title="Total Budget"
+          title="Total Savings"
           color="navy"
           value={
-            isLoading || budgetLoading
+            isLoading || savingsLoading
               ? "—"
-              : totalBudget.toLocaleString()
+              : totalSavings.toLocaleString()
           }
           note="(In the bank account)"
           icon={Landmark}

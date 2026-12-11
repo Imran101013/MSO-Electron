@@ -4,7 +4,7 @@ import { cutoverBlock } from "@/lib/books";
 
 /**
  * The bank's profit on the account. It is recorded with the meeting at which it is reported, dated
- * the day the bank credited it, so Total Budget (the bank balance) counts it from then. It is shared
+ * the day the bank credited it, so Total savings (the bank balance) counts it from then. It is shared
  * out at the July AGM for its profit year, which takes the year's total from these rows. An opening
  * row (is_opening) is the paper registers' bank profit for the year not yet shared at the cut-over.
  */

@@ -12,7 +12,7 @@ import Login from "./pages/Login";
 import ChangePassword from "./pages/ChangePassword";
 import Dashboard from "./pages/Dashboard";
 import Members from "./pages/Members";
-import Budget from "./pages/Budget";
+import Savings from "./pages/Savings";
 import Loans from "./pages/Loans";
 import Reserve from "./pages/Reserve";
 import Meetings from "./pages/Meetings";
@@ -79,10 +79,10 @@ const AppRoutes = () => {
               }
             />
             <Route
-              path="/budget"
+              path="/savings"
               element={
                 <ProtectedRoute>
-                  <Budget />
+                  <Savings />
                 </ProtectedRoute>
               }
             />
