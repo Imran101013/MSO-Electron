@@ -232,27 +232,46 @@ ipcMain.handle('reports-open-folder', async () => {
   return problem ? { error: problem } : { success: true };
 });
 
-// Members' account statements (Send statements, on the Members page): saved as PDFs in
-// Documents\MSO statements\<day>, then sent one at a time to each member's WhatsApp. The page
-// gives only the file names; the folder is fixed here, and only a statement saved here can be sent.
+// Members' account statements (Send statements, on the Members page), sent one at a time to each
+// member's WhatsApp. Nothing is kept: a statement can be made again at any time from the records.
+// The PDF is written to a temporary folder only because the clipboard can hold a file, not bytes;
+// statements left there from an hour ago or more are removed when the next one is made. The page
+// gives only the file name; the folder is fixed here, and only a statement made here can be sent.
+const statementsDir = () => path.join(app.getPath('temp'), 'MSO statements');
 const statementFiles = new Set();
+const STATEMENT_KEEP_MS = 60 * 60 * 1000;
 
-ipcMain.handle('statements-save', async (_, { subfolder, files }) => {
-  if (!Array.isArray(files) || files.length === 0) return { error: 'There are no statements to save.' };
+function clearOldStatements() {
+  let names = [];
   try {
-    const dir = path.join(app.getPath('documents'), 'MSO statements', safeName(subfolder) || 'Statements');
-    fs.mkdirSync(dir, { recursive: true });
-    const paths = [];
-    for (const f of files) {
-      const name = safeName(path.basename(String(f.name)));
-      if (!name.toLowerCase().endsWith('.pdf')) return { error: `Not a PDF: ${name}` };
-      const file = path.join(dir, name);
-      fs.writeFileSync(file, Buffer.from(f.data));
-      statementFiles.add(file);
-      paths.push(file);
+    names = fs.readdirSync(statementsDir());
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const file = path.join(statementsDir(), name);
+    try {
+      if (Date.now() - fs.statSync(file).mtimeMs >= STATEMENT_KEEP_MS) {
+        fs.rmSync(file, { force: true });
+        statementFiles.delete(file);
+      }
+    } catch {
+      // In use or already gone: left for next time.
     }
-    reportsSavedIn = dir;
-    return { folder: dir, paths };
+  }
+}
+
+ipcMain.handle('statement-prepare', async (_, { file: f }) => {
+  if (!f || !f.data) return { error: 'There is no statement to send.' };
+  try {
+    clearOldStatements();
+    const name = safeName(path.basename(String(f.name)));
+    if (!name.toLowerCase().endsWith('.pdf')) return { error: `Not a PDF: ${name}` };
+    fs.mkdirSync(statementsDir(), { recursive: true });
+    const file = path.join(statementsDir(), name);
+    fs.writeFileSync(file, Buffer.from(f.data));
+    statementFiles.add(file);
+    return { path: file };
   } catch (err) {
     return { error: err.message };
   }
@@ -281,7 +300,7 @@ ipcMain.handle('share-whatsapp-file', async (_, { text, phone, file }) => {
   // A longer message would go on the clipboard in place of the file (see openWhatsApp).
   if (text.length > MAX_LINK_TEXT) return { error: 'The message is too long to send with a file.' };
   if (typeof file !== 'string' || !statementFiles.has(file) || !fs.existsSync(file)) {
-    return { error: 'The statement was not found. Prepare it again.' };
+    return { error: 'The statement was not found. Send it again.' };
   }
   const attached = await copyFileToClipboard(file);
   if (!attached) shell.showItemInFolder(file);

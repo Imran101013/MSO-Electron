@@ -144,7 +144,7 @@ export default function Budget() {
       <section className="grid gap-4 md:grid-cols-3" aria-label="Balances">
         <StatCard
           title="Total Budget"
-          tone="binding"
+          color="navy"
           value={
             isLoading || budgetLoading
               ? "—"
@@ -165,7 +165,7 @@ export default function Budget() {
               : latestMeetingTotal.toLocaleString()
           }
           icon={PiggyBank}
-          iconColor="text-success"
+          color="emerald"
           valueTone="success"
           note={latestDate ? `Savings collected on ${latestDate}` : "No meeting yet"}
         />
@@ -177,7 +177,7 @@ export default function Budget() {
               : latestMeetingLoanCollected.toLocaleString()
           }
           icon={HandCoins}
-          iconColor="text-success"
+          color="teal"
           valueTone="success"
           note={latestDate ? `Loans collected on ${latestDate}` : "No meeting yet"}
         />
@@ -186,7 +186,7 @@ export default function Budget() {
       {/* The latest meeting's contributions beside the monthly trend. Both panels take the row's
           height; the chart fills its panel. */}
       <section className="grid grid-cols-12 gap-4">
-        <Card className="col-span-12 flex flex-col overflow-hidden lg:col-span-6">
+        <Card tone="sky" className="ledger-sheet col-span-12 flex flex-col overflow-hidden lg:col-span-6">
           <div className="border-b border-border px-4 py-3">
             <CardTitle>
               Members Contributions
@@ -242,7 +242,7 @@ export default function Budget() {
         </Card>
 
         {/* Monthly trend */}
-        <Card className="col-span-12 flex flex-col gap-3 p-4 lg:col-span-6">
+        <Card tone="cyan" className="ledger-sheet col-span-12 flex flex-col gap-3 p-4 lg:col-span-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <h2 className="font-headline text-headline-md text-foreground">Monthly Contributions</h2>
@@ -289,8 +289,8 @@ export default function Budget() {
                       width={44}
                     />
                     <Tooltip cursor={{ fill: "hsl(var(--muted))", fillOpacity: 0.6 }} content={<TrendTooltip />} />
-                    <Bar dataKey="total" fill="hsl(var(--chart-issued))" name="Collected" radius={[3, 3, 0, 0]} maxBarSize={28}>
-                      {/* The latest month in full navy; the months before it a shade lighter. */}
+                    <Bar dataKey="total" fill="hsl(var(--tone-cyan))" name="Collected" radius={[3, 3, 0, 0]} maxBarSize={28}>
+                      {/* The latest month in full cyan; the months before it a shade lighter. */}
                       {monthlyTrend.map((d, i) => (
                         <Cell key={d.key} fillOpacity={i === monthlyTrend.length - 1 ? 1 : 0.85} />
                       ))}

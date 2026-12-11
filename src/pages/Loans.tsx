@@ -24,6 +24,7 @@ import { loanIncome } from "@/utils/loanInterest";
 import { useMembers } from "@/hooks/useMembers";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
+import { tinted } from "@/lib/tones";
 import { useBooksConfig } from "@/lib/books";
 import { TablePager, usePaged } from "@/components/TablePager";
 
@@ -266,7 +267,7 @@ export default function Loans() {
   const defaultedTotals = totalsOf(defaultedLoans);
   const viewOverdue = viewLoan ? isOverdue(viewLoan) : false;
 
-  if (isLoading || membersLoading) return <div className="flex items-center justify-center h-64"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>;
+  if (isLoading || membersLoading) return <div className="flex items-center justify-center h-64"><Loader2 className="w-8 h-8 animate-spin text-tone" /></div>;
 
   return (
     <div className="space-y-5">
@@ -540,7 +541,7 @@ export default function Loans() {
       </section>
 
       {/* Active Loans */}
-      <Card className="ledger-sheet overflow-hidden">
+      <Card tone="teal" className="ledger-sheet overflow-hidden">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-1 border-b border-border px-4 py-3">
           <div>
             <CardTitle className="figure">Active Loans ({loanStats.activeLoansCount})</CardTitle>
@@ -636,7 +637,7 @@ export default function Loans() {
       {/* Defaulted Loans: marked defaulted by the committee, so no longer in the active list above.
           Penalties stop on the day a loan was marked; the balance is still owed. */}
       {defaultedLoans.length > 0 && (
-        <Card className="overflow-hidden">
+        <Card tone="rose" className="ledger-sheet overflow-hidden">
           <div className="border-b border-border px-4 py-3">
             <CardTitle className="figure">Defaulted Loans ({defaultedLoans.length})</CardTitle>
             <CardDescription>
@@ -757,15 +758,15 @@ export default function Loans() {
               <>
                 {/* Where the balance stands */}
                 <div className="grid grid-cols-3 gap-3">
-                  {[
-                    { label: "Owed in all", value: Number(viewLoan.total_payable) + (Number(viewLoan.bank_charge) || 0) + (Number(viewLoan.penalty_total) || 0) },
-                    { label: "Repaid", value: Number(viewLoan.total_payable) + (Number(viewLoan.bank_charge) || 0) + (Number(viewLoan.penalty_total) || 0) - Number(viewLoan.remaining_amount) },
-                    { label: "Outstanding", value: Number(viewLoan.remaining_amount) },
-                  ].map((f) => {
+                  {([
+                    { label: "Owed in all", tone: "teal", value: Number(viewLoan.total_payable) + (Number(viewLoan.bank_charge) || 0) + (Number(viewLoan.penalty_total) || 0) },
+                    { label: "Repaid", tone: "emerald", value: Number(viewLoan.total_payable) + (Number(viewLoan.bank_charge) || 0) + (Number(viewLoan.penalty_total) || 0) - Number(viewLoan.remaining_amount) },
+                    { label: "Outstanding", tone: "cyan", value: Number(viewLoan.remaining_amount) },
+                  ] as const).map((f) => {
                     const owing = f.label === "Outstanding" && f.value > 0.005;
                     return (
-                      <div key={f.label} className={cn("rounded-lg border p-3", owing ? "border-destructive/40 bg-destructive-soft/20" : "border-border bg-muted/50")}>
-                        <p className={cn("text-label-sm uppercase tracking-wider", owing ? "text-destructive" : "text-muted-foreground")}>{f.label}</p>
+                      <div key={f.label} className={cn("rounded-lg border p-3", tinted(owing ? "rose" : f.tone))}>
+                        <p className="text-label-sm uppercase tracking-wider text-tone-ink">{f.label}</p>
                         <p className={cn("figure mt-0.5 font-headline text-headline-md", owing ? "text-destructive" : f.label === "Repaid" ? "text-success" : "text-foreground")}>
                           {round2(f.value).toLocaleString()}
                         </p>
@@ -1000,11 +1001,14 @@ function Term({ label, children, tone }: { label: string; children: ReactNode; t
   );
 }
 
-/** A summary slip of the Interest & Penalties row. */
+/**
+ * A summary slip of the Interest & Penalties row, tinted by what it counts: emerald collected,
+ * cyan still to collect, rose on defaulted loans.
+ */
 function Slip({ label, value, note, tone }: { label: string; value: string; note: string; tone?: "good" | "bad" }) {
   return (
-    <div className="rounded-lg border border-border bg-card p-3.5">
-      <p className="text-label-sm uppercase tracking-wider text-muted-foreground">{label}</p>
+    <div className={cn("ledger-sheet rounded-lg border p-3.5", tinted(tone === "good" ? "emerald" : tone === "bad" ? "rose" : "cyan"))}>
+      <p className="text-label-sm uppercase tracking-wider text-tone-ink">{label}</p>
       <p className={cn("figure mt-1 font-headline text-headline-md", tone === "good" ? "text-success" : tone === "bad" ? "text-destructive" : "text-foreground")}>{value}</p>
       <p className="mt-0.5 text-xs text-muted-foreground">{note}</p>
     </div>

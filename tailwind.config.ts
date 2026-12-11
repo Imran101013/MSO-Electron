@@ -63,6 +63,19 @@ export default {
           DEFAULT: "hsl(217 52% 29.4%)",
           gold: "hsl(36 79.9% 53.1%)",
         },
+        // The colour in force (index.css "Colours by area"): the page's, or the card's when a
+        // `tone-…` class sets one. `text-tone` icons and accents, `text-tone-ink` text on its
+        // tints, `bg-tone-soft` / `bg-tone-wash` tints, `bg-tone-fill` a solid fill with white
+        // text, `border-tone-line` a hairline in the colour.
+        tone: {
+          DEFAULT: "hsl(var(--t))",
+          ink: "hsl(var(--t-ink))",
+          sub: "hsl(var(--t-sub))",
+          soft: "hsl(var(--t-soft))",
+          wash: "hsl(var(--t-wash))",
+          fill: "hsl(var(--t-fill))",
+          line: "hsl(var(--t) / 0.32)",
+        },
         // The inside of a text field.
         field: "hsl(var(--field))",
         muted: {

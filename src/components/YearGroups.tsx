@@ -49,15 +49,16 @@ function YearSection<T>({ group, settledYear, noun, summary, renderRows, colSpan
       type="button"
       onClick={() => setFlipped((f) => !f)}
       aria-expanded={open}
-      // The year bar (MSO Ledger): "2026 (Open year)" on the wash, its figures on the right.
+      // The year bar (MSO Ledger): "2026 (Open year)" on the wash of the colour it is in, its
+      // figures on the right.
       className={cn(
-        "flex w-full flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2.5 text-left transition-colors duration-100 hover:bg-primary/5",
+        "flex w-full flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2.5 text-left transition-colors duration-100 hover:bg-tone/15",
         "bg-ledger-wash",
       )}
     >
-      {open ? <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
+      {open ? <ChevronDown className="h-4 w-4 shrink-0 text-tone" /> : <ChevronRight className="h-4 w-4 shrink-0 text-tone" />}
       <span className="figure text-[13px] font-semibold text-foreground">{group.year}</span>
-      <span className={cn("text-[13px] font-semibold", closed ? "text-muted-foreground" : "text-primary")}>({state})</span>
+      <span className={cn("text-[13px] font-semibold", closed ? "text-muted-foreground" : "text-tone-ink")}>({state})</span>
       <span className="figure ml-auto text-xs text-muted-foreground">
         {summary ? summary(group.rows, group.year) : `${group.rows.length} ${noun}`}
       </span>

@@ -372,7 +372,7 @@ export default function ProfitDistribution() {
         className="grid grid-cols-12 gap-4 lg:items-start"
         aria-label={`Profit for ${selectedYear}`}
       >
-        <Card className="ledger-sheet col-span-12 flex flex-col overflow-hidden lg:col-span-7">
+        <Card tone="plum" className="ledger-sheet col-span-12 flex flex-col overflow-hidden lg:col-span-7">
           <div className="border-b border-border px-4 py-3">
             <CardTitle>{selectedYear} Profit Breakdown</CardTitle>
             <CardDescription>
@@ -418,7 +418,7 @@ export default function ProfitDistribution() {
                         >
                           <Landmark
                             aria-hidden
-                            className="h-3.5 w-3.5 shrink-0 text-primary"
+                            className="h-3.5 w-3.5 shrink-0 text-tone"
                           />
                           <span className="min-w-0 flex-1 text-muted-foreground">
                             Credited{" "}
@@ -523,7 +523,7 @@ export default function ProfitDistribution() {
                 onClick={() => setShowDetails((v) => !v)}
                 aria-expanded={showDetails}
                 aria-controls="pd-loans-repaid"
-                className="flex w-full items-center gap-1.5 px-4 py-2.5 text-left text-label-sm text-muted-foreground transition-colors duration-100 hover:bg-primary/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                className="flex w-full items-center gap-1.5 px-4 py-2.5 text-left text-label-sm text-muted-foreground transition-colors duration-100 hover:bg-tone/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
                 {showDetails ? (
                   <ChevronDown aria-hidden className="h-4 w-4" />
@@ -555,7 +555,7 @@ export default function ProfitDistribution() {
           )}
         </Card>
 
-        <Card className="col-span-12 flex flex-col overflow-hidden lg:col-span-5">
+        <Card tone="gold" className="ledger-sheet col-span-12 flex flex-col overflow-hidden lg:col-span-5">
           <div className="border-b border-border px-4 py-3">
             <CardTitle>
               AGM Split ({view.reservePercent}% / {membersPct}%)
@@ -719,7 +719,7 @@ export default function ProfitDistribution() {
 
       {/* Distribution history: every part of each year's total, one row per year */}
       {history.length > 0 && (
-        <Card className="overflow-hidden">
+        <Card tone="indigo" className="ledger-sheet overflow-hidden">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border px-4 py-3">
             <CardTitle>Distribution History</CardTitle>
             <CardDescription>
@@ -758,7 +758,7 @@ export default function ProfitDistribution() {
                     className={cn(
                       "cursor-pointer",
                       active &&
-                        "bg-primary/5 hover:bg-primary/10 [&>td:first-child]:shadow-[inset_3px_0_0_hsl(var(--primary))]",
+                        "bg-tone/10 hover:bg-tone/15 [&>td:first-child]:shadow-[inset_3px_0_0_hsl(var(--t))]",
                     )}
                   >
                     <TableCell className="pl-4">
@@ -791,7 +791,7 @@ export default function ProfitDistribution() {
                     <TableCell className="figure num font-semibold text-foreground">
                       {amount(total)}
                     </TableCell>
-                    <TableCell className="figure num text-primary">
+                    <TableCell className="figure num text-tone-ink">
                       {amount(reserve)}
                       <span className="block text-xs text-muted-foreground">
                         {total > 0
@@ -817,7 +817,7 @@ export default function ProfitDistribution() {
       {/* Members' dividends: the preview, or the saved figures for a distributed year. Folded by
           default so the page stays short as members and years are added; the head still gives the
           totals. */}
-      <Card className="overflow-hidden">
+      <Card tone="emerald" className="ledger-sheet overflow-hidden">
         <div
           className={cn(
             "flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3",
@@ -1003,7 +1003,7 @@ export default function ProfitDistribution() {
                 <dt className="text-muted-foreground">
                   To the reserve fund ({plan.reservePercent}%)
                 </dt>
-                <dd className="figure font-semibold text-primary">
+                <dd className="figure font-semibold text-tone-ink">
                   {amount(plan.reserve)}
                 </dd>
               </div>
@@ -1105,7 +1105,7 @@ function Line({ label, note, value, tone, children }: { label: string; note?: Re
         <p
           className={cn(
             "figure shrink-0 font-semibold",
-            tone === "primary" ? "text-primary" : tone === "success" ? "text-success" : tone === "danger" ? "text-destructive" : "text-foreground",
+            tone === "primary" ? "text-tone-ink" : tone === "success" ? "text-success" : tone === "danger" ? "text-destructive" : "text-foreground",
           )}
         >
           {value}

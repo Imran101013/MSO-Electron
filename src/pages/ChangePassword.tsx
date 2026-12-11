@@ -62,7 +62,7 @@ export default function ChangePassword() {
         <p className="text-body-md text-muted-foreground">The username and password that open MSO on this computer</p>
       </div>
 
-      <Card className="ledger-sheet overflow-hidden">
+      <Card tone="navy" className="ledger-sheet overflow-hidden">
         <div className="border-b border-border px-5 py-3">
           <CardTitle className="text-foreground">One shared login</CardTitle>
           <CardDescription className="mt-0.5 text-body-sm">

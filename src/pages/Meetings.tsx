@@ -33,6 +33,7 @@ import { useContributions } from "@/hooks/useContributions";
 import { buildMeetingShareMessage, formatMeetingMessage, getMeetingRecord, formatAmount, formatDay, formatTime, reserveLabel, type AmountRow, type MeetingRecord } from "@/utils/meetingShare";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
+import { tinted, type Tone } from "@/lib/tones";
 import { useBooksConfig } from "@/lib/books";
 import { emitMeetingSaved, onMeetingSaved } from "@/lib/events";
 import { TablePager, usePaged } from "@/components/TablePager";
@@ -321,7 +322,7 @@ export default function Meetings() {
 
   const viewedMeeting = meetings.find(m => m.id === viewMeetingId);
 
-  if (isLoading || membersLoading) return <div className="flex items-center justify-center h-64"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>;
+  if (isLoading || membersLoading) return <div className="flex items-center justify-center h-64"><Loader2 className="w-8 h-8 animate-spin text-tone" /></div>;
 
   // The savings the Add New Meeting table will record (an absent member's amount is never taken).
   const addTotal = memberContributions.reduce((s, mc) => s + (mc.status === "absent" ? 0 : mc.amount), 0);
@@ -334,7 +335,7 @@ export default function Meetings() {
     if (!record || record.meeting.id !== meeting.id) {
       return (
         <div className="flex items-center justify-center py-16">
-          <Loader2 className="h-6 w-6 animate-spin text-primary" />
+          <Loader2 className="h-6 w-6 animate-spin text-tone" />
         </div>
       );
     }
@@ -444,10 +445,10 @@ export default function Meetings() {
           ) : (
             <>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <MarkSlip label="Present" value={record.presentCount} tone="text-success" />
-                <MarkSlip label="Absent" value={record.absent.length} tone="text-destructive" />
-                <MarkSlip label="On leave" value={record.onLeave.length} tone="text-warning" />
-                <MarkSlip label="Out of station" value={record.outOfStation.length} tone="text-primary" />
+                <MarkSlip label="Present" value={record.presentCount} tone="emerald" />
+                <MarkSlip label="Absent" value={record.absent.length} tone="rose" />
+                <MarkSlip label="On leave" value={record.onLeave.length} tone="gold" />
+                <MarkSlip label="Out of station" value={record.outOfStation.length} tone="sky" />
               </div>
               <div>
                 <p className="mb-1.5 text-label-sm text-muted-foreground">
@@ -493,7 +494,7 @@ export default function Meetings() {
           </section>
         </div>
 
-        <div className="flex items-center justify-between gap-4 rounded-lg border border-border bg-muted/60 px-4 py-3">
+        <div className={cn("flex items-center justify-between gap-4 rounded-lg border px-4 py-3", tinted("emerald"))}>
           <span className="text-label-lg text-foreground">Total collected (savings + loans)</span>
           <span className="figure font-headline text-headline-md text-success">{formatAmount(record.totals.totalCollected)}</span>
         </div>
@@ -568,7 +569,7 @@ export default function Meetings() {
           <section>
             <SectionTitle>Next meeting</SectionTitle>
             <div className="flex items-center gap-3 rounded-lg border border-border bg-field px-4 py-3">
-              <CalendarDays className="h-4 w-4 shrink-0 text-primary" />
+              <CalendarDays className="h-4 w-4 shrink-0 text-tone" />
               <span className="figure text-body-md text-foreground">
                 {[formatDay(record.next.meeting_date, settings), formatTime(record.next.meeting_time, settings), record.next.venue].filter(Boolean).join(" · ")}
               </span>
@@ -928,7 +929,7 @@ export default function Meetings() {
       </div>
 
       {/* Upcoming Meetings */}
-      <Card className="ledger-sheet overflow-hidden">
+      <Card tone="violet" className="ledger-sheet overflow-hidden">
         <div className="flex items-baseline justify-between gap-3 px-4 pt-3">
           <h2 className="font-headline text-headline-md text-foreground">Upcoming Meetings</h2>
           {upcomingMeetings.length > 0 && <span className="figure text-xs text-muted-foreground">{upcomingMeetings.length} scheduled</span>}
@@ -989,7 +990,7 @@ export default function Meetings() {
       </Card>
 
       {/* All Meetings, by year */}
-      <Card className="overflow-hidden">
+      <Card tone="indigo" className="ledger-sheet overflow-hidden">
         <div className="flex items-baseline justify-between gap-3 border-b border-border px-4 py-3">
           <h2 className="font-headline text-headline-md text-foreground">All Meetings</h2>
           {meetings.length > 0 && (
@@ -1237,7 +1238,7 @@ const MARKS: Array<{ value: AttendanceStatus; label: string; on: string; hint?: 
   { value: "present", label: "Present", on: "data-[state=on]:bg-success data-[state=on]:text-success-foreground data-[state=on]:hover:bg-success" },
   { value: "absent", label: "Absent", on: "data-[state=on]:bg-destructive data-[state=on]:text-destructive-foreground data-[state=on]:hover:bg-destructive" },
   { value: "leave", label: "On leave", on: "data-[state=on]:bg-warning data-[state=on]:text-warning-foreground data-[state=on]:hover:bg-warning", hint: "Asked the committee beforehand: excused, never an absence" },
-  { value: "out", label: "Out of station", on: "data-[state=on]:bg-seal data-[state=on]:text-white data-[state=on]:hover:bg-seal", hint: "Out of station: never counted as absent" },
+  { value: "out", label: "Out of station", on: "data-[state=on]:bg-[hsl(var(--tone-sky-fill))] data-[state=on]:text-white data-[state=on]:hover:bg-[hsl(var(--tone-sky-fill))]", hint: "Out of station: never counted as absent" },
 ];
 
 /**
@@ -1272,12 +1273,12 @@ function AttendanceToggle({ value, onChange, memberName, paid = false }: { value
   );
 }
 
-/** One mark's count at a meeting (Meeting Details), its figure in the mark's colour. */
-function MarkSlip({ label, value, tone }: { label: string; value: number; tone: string }) {
+/** One mark's count at a meeting (Meeting Details), tinted in the mark's colour. */
+function MarkSlip({ label, value, tone }: { label: string; value: number; tone: Tone }) {
   return (
-    <div className="rounded-lg border border-border bg-card px-3 py-2">
-      <p className="text-label-sm text-muted-foreground">{label}</p>
-      <p className={cn("figure font-headline text-headline-md", value > 0 ? tone : "text-muted-foreground")}>{value}</p>
+    <div className={cn("rounded-lg border px-3 py-2", tinted(tone))}>
+      <p className="text-label-sm text-tone-ink">{label}</p>
+      <p className={cn("figure font-headline text-headline-md", value > 0 ? "text-tone" : "text-muted-foreground")}>{value}</p>
     </div>
   );
 }

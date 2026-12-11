@@ -29,11 +29,12 @@
     --primary-foreground: 0 0% 100%;
 
     /* Money coming in, paid, present (the old name for success; kept so both read the same) */
-    --secondary: 142 71.8% 29.2%;
+    --secondary: 142 72% 26.5%;
     --secondary-foreground: 0 0% 100%;
 
-    /* Tonal wash: table heads, year bars, dialog footers, tinted strips */
-    --muted: 221 100% 96.9%;
+    /* The tonal wash (--muted: table heads, year bars, dialog footers, tinted strips), the
+       ledger's wash, zebra and binding follow the colour they sit in: see "Colours by area"
+       at the end of this file. */
     --muted-foreground: 220 8.2% 28.6%;
 
     /* Seal gold: attention borders, washes and fills (ink text on it, never small text in it) */
@@ -46,13 +47,14 @@
     --destructive-soft: 356 100% 94.7%;
     --destructive-soft-foreground: 342 75.5% 30.4%;
 
-    --success: 142 71.8% 29.2%;
+    /* A shade darker than the mockups' green and amber, so they stay readable on the tinted cards. */
+    --success: 142 72% 26.5%;
     --success-foreground: 0 0% 100%;
     --success-soft: 141 84.2% 92.5%;
     --success-soft-foreground: 144 61.2% 20.2%;
 
     /* Amber: pending, on leave, "in 5 days", previews not yet saved */
-    --warning: 26 90.5% 37.1%;
+    --warning: 26 90% 34%;
     --warning-foreground: 0 0% 100%;
     --warning-soft: 48 96.5% 88.8%;
     --warning-soft-foreground: 22 77.8% 26.5%;
@@ -65,18 +67,31 @@
 
     --radius: 6px;
 
-    /* The ledger: the navy binding, the row rules, the money-column rule, the head wash and the
-       alternate-row tint. */
-    --binding: 217 52% 29.4%;
+    /* The ledger: the row rules and the money-column rule. (The binding, the head wash and the
+       alternate-row tint take the colour they sit in.) */
     --binding-foreground: 0 0% 100%;
     --ledger-rule: 231 11% 87.6%;
     --ledger-margin: 230 11.3% 79.2%;
-    --ledger-wash: 221 100% 96.9%;
-    --ledger-zebra: 218 100% 98.4%;
 
     /* Dashboard loans chart: navy against green. */
     --chart-issued: 217 52% 29.4%;
-    --chart-recovered: 142 71.8% 29.2%;
+    --chart-recovered: 142 72% 26.5%;
+
+    /* Colours by area (2026-12-10). Each colour: the colour itself (icons, edges, the 3px
+       binding), -ink (text on its tints), -sub (secondary text on its tints, in place of grey),
+       -soft (a tinted card), -wash (table heads, year bars, boxes inside a tinted card), -zebra
+       (every other table row) and -fill (a solid fill with white text: the open page in the
+       sidebar, a chosen segment). Contrast checked: ink and sub ≥ 7:1 on soft and wash. */
+    --tone-navy: 217 52% 32%; --tone-navy-ink: 217 60% 24%; --tone-navy-sub: 217 22% 30%; --tone-navy-soft: 218 75% 96%; --tone-navy-wash: 219 68% 91.5%; --tone-navy-zebra: 218 80% 98.4%; --tone-navy-fill: 217 52% 29.4%;
+    --tone-sky: 200 85% 34%; --tone-sky-ink: 203 82% 23%; --tone-sky-sub: 203 30% 29%; --tone-sky-soft: 198 88% 95.5%; --tone-sky-wash: 199 78% 89.5%; --tone-sky-zebra: 199 85% 98.3%; --tone-sky-fill: 201 82% 32%;
+    --tone-teal: 177 75% 26%; --tone-teal-ink: 179 75% 17%; --tone-teal-sub: 178 30% 25%; --tone-teal-soft: 170 58% 94%; --tone-teal-wash: 171 50% 87.5%; --tone-teal-zebra: 170 55% 98%; --tone-teal-fill: 178 78% 24%;
+    --tone-emerald: 150 68% 27%; --tone-emerald-ink: 153 72% 17%; --tone-emerald-sub: 152 28% 25%; --tone-emerald-soft: 145 58% 94%; --tone-emerald-wash: 146 48% 87.5%; --tone-emerald-zebra: 145 55% 98%; --tone-emerald-fill: 151 70% 25%;
+    --tone-gold: 36 90% 34%; --tone-gold-ink: 28 85% 22%; --tone-gold-sub: 32 35% 26%; --tone-gold-soft: 45 92% 93%; --tone-gold-wash: 43 85% 85%; --tone-gold-zebra: 45 90% 97.6%; --tone-gold-fill: 33 88% 31%;
+    --tone-violet: 262 55% 50%; --tone-violet-ink: 262 55% 32%; --tone-violet-sub: 262 22% 34%; --tone-violet-soft: 258 88% 96.5%; --tone-violet-wash: 257 78% 92%; --tone-violet-zebra: 258 85% 98.6%; --tone-violet-fill: 262 52% 45%;
+    --tone-plum: 318 55% 40%; --tone-plum-ink: 318 58% 27%; --tone-plum-sub: 318 22% 31%; --tone-plum-soft: 316 70% 96%; --tone-plum-wash: 316 58% 91%; --tone-plum-zebra: 316 65% 98.5%; --tone-plum-fill: 318 55% 37%;
+    --tone-indigo: 234 60% 48%; --tone-indigo-ink: 234 58% 30%; --tone-indigo-sub: 234 22% 33%; --tone-indigo-soft: 230 88% 96.5%; --tone-indigo-wash: 230 78% 92%; --tone-indigo-zebra: 230 85% 98.6%; --tone-indigo-fill: 234 56% 43%;
+    --tone-cyan: 191 88% 29%; --tone-cyan-ink: 193 85% 19%; --tone-cyan-sub: 192 30% 26%; --tone-cyan-soft: 188 72% 94%; --tone-cyan-wash: 189 62% 87.5%; --tone-cyan-zebra: 188 70% 98%; --tone-cyan-fill: 192 85% 27%;
+    --tone-rose: 345 80% 41%; --tone-rose-ink: 343 78% 27%; --tone-rose-sub: 345 25% 31%; --tone-rose-soft: 352 100% 96.5%; --tone-rose-wash: 352 88% 92%; --tone-rose-zebra: 352 100% 98.6%; --tone-rose-fill: 345 78% 39%;
 
     /* Flat: no light and shade on sheets, buttons or fields. Only things that float over the
        page (menus, popovers, the member search results, dialogs, toasts) cast one crisp shadow.
@@ -127,7 +142,6 @@
     --secondary: 142 55% 55%;
     --secondary-foreground: 212 62.7% 8%;
 
-    --muted: 213 52.9% 13.3%;
     --muted-foreground: 230 11.3% 79.2%;
 
     --accent: 36 82% 58%;
@@ -153,16 +167,25 @@
     --field: 212 85.7% 8.2%;
     --ring: 220 100% 83.5%;
 
-    /* The seal navy itself barely shows on the dark sheets, so the binding is a lighter navy. */
-    --binding: 218 37% 46%;
     --binding-foreground: 0 0% 100%;
     --ledger-rule: 213 36% 19%;
     --ledger-margin: 215 26.8% 24.1%;
-    --ledger-wash: 213 52.9% 13.3%;
-    --ledger-zebra: 212 59% 12.4%;
 
     --chart-issued: 220 100% 78%;
     --chart-recovered: 142 55% 55%;
+
+    /* Colours by area, dark: each colour is light for icons, edges and text, and its tints are
+       deep shades of it. The -fill colours keep their light-theme values (white text on them). */
+    --tone-navy: 220 100% 80%; --tone-navy-ink: 218 100% 88%; --tone-navy-sub: 216 40% 80%; --tone-navy-soft: 214 52% 15%; --tone-navy-wash: 215 46% 20.5%; --tone-navy-zebra: 213 56% 13.2%;
+    --tone-sky: 198 85% 66%; --tone-sky-ink: 198 90% 84%; --tone-sky-sub: 200 40% 80%; --tone-sky-soft: 203 62% 14%; --tone-sky-wash: 203 52% 19.5%; --tone-sky-zebra: 205 60% 12.6%;
+    --tone-teal: 172 62% 56%; --tone-teal-ink: 170 65% 80%; --tone-teal-sub: 175 35% 78%; --tone-teal-soft: 182 58% 12.5%; --tone-teal-wash: 181 46% 17.5%; --tone-teal-zebra: 190 56% 12%;
+    --tone-emerald: 148 55% 58%; --tone-emerald-ink: 145 60% 80%; --tone-emerald-sub: 148 30% 78%; --tone-emerald-soft: 158 46% 12.5%; --tone-emerald-wash: 157 38% 17.5%; --tone-emerald-zebra: 170 45% 12%;
+    --tone-gold: 40 92% 60%; --tone-gold-ink: 43 92% 80%; --tone-gold-sub: 40 35% 78%; --tone-gold-soft: 34 52% 13%; --tone-gold-wash: 34 44% 18%; --tone-gold-zebra: 209 36% 13.6%;
+    --tone-violet: 258 92% 79%; --tone-violet-ink: 258 100% 89%; --tone-violet-sub: 258 40% 82%; --tone-violet-soft: 258 40% 17%; --tone-violet-wash: 258 35% 22.5%; --tone-violet-zebra: 245 45% 13.6%;
+    --tone-plum: 316 72% 76%; --tone-plum-ink: 316 82% 88%; --tone-plum-sub: 316 30% 82%; --tone-plum-soft: 316 36% 15.5%; --tone-plum-wash: 316 31% 21%; --tone-plum-zebra: 219 43% 13.8%;
+    --tone-indigo: 230 92% 79%; --tone-indigo-ink: 230 100% 89%; --tone-indigo-sub: 230 40% 82%; --tone-indigo-soft: 232 46% 17%; --tone-indigo-wash: 232 41% 22.5%; --tone-indigo-zebra: 225 50% 13.6%;
+    --tone-cyan: 189 82% 60%; --tone-cyan-ink: 188 85% 82%; --tone-cyan-sub: 190 35% 78%; --tone-cyan-soft: 195 62% 12.5%; --tone-cyan-wash: 194 52% 18%; --tone-cyan-zebra: 200 60% 12%;
+    --tone-rose: 355 95% 78%; --tone-rose-ink: 355 100% 88%; --tone-rose-sub: 350 35% 82%; --tone-rose-soft: 348 45% 15.5%; --tone-rose-wash: 348 40% 20.5%; --tone-rose-zebra: 218 40% 13.6%;
 
     --shadow-md: 0 8px 24px -4px rgb(0 0 0 / 0.5);
     --shadow-lg: 0 8px 24px -4px rgb(0 0 0 / 0.5);
@@ -193,13 +216,13 @@
   }
 
   ::selection {
-    background-color: hsl(var(--primary) / 0.22);
+    background-color: hsl(var(--t) / 0.22);
     color: hsl(var(--foreground));
   }
 
   input,
   textarea {
-    caret-color: hsl(var(--primary));
+    caret-color: hsl(var(--t));
   }
 
   ::-webkit-scrollbar {
@@ -257,11 +280,16 @@
   /* The ledger table (components/ui/table.tsx). Alternate rows are tinted so a row can be followed
      across wide money columns; :where() keeps these weaker than a row's own background, so a
      highlighted or totals row keeps its colour. */
+  /* The rows are a white sheet even inside a tinted card, so figures read on white; the head,
+     the zebra and the totals take the card's (or the page's) colour. */
+  .ledger-table > tbody {
+    background-color: hsl(var(--card));
+  }
   .ledger-table :where(tbody > tr:nth-child(even)) {
     background-color: hsl(var(--ledger-zebra));
   }
   .ledger-table :where(tbody > tr:hover) {
-    background-color: hsl(var(--primary) / 0.05);
+    background-color: hsl(var(--t) / 0.07);
   }
   /* A totals row: on the wash, in semibold, with a hairline in ink above and a 2px ink rule below. */
   .ledger-table tbody tr.ledger-total,
@@ -299,13 +327,9 @@
     letter-spacing: 0.06em;
     font-weight: 600;
   }
-  /* The page head: title, description and actions, closed by a 2px hairline rule. */
+  /* The page head: title, description and actions, closed by a 2px rule in the page's colour. */
   .ledger-head {
-    border-bottom: 2px solid hsl(var(--border));
-  }
-  /* A ledger panel bound at its top edge by the 3px seal-navy line. */
-  .ledger-sheet {
-    border-top: 3px solid hsl(var(--binding));
+    border-bottom: 2px solid hsl(var(--t) / 0.4);
   }
   /* A page settles in when it opens: a short, plain fade (surface-enter, 180ms). */
   .page-turn {
@@ -325,4 +349,46 @@
 @keyframes page-enter {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
+}
+
+/* ── Colours by area (2026-12-10) ──────────────────────────────────────────────────────────
+   Each part of MSO has its own colour (src/lib/tones.ts): Meetings violet, Loans teal, Members
+   sky blue, Reserve Fund gold, Budget emerald, Profit Distribution plum, Reports indigo, Audit
+   Log cyan, the Dashboard and Settings seal navy; rose is overdue and loss. The page's colour is
+   set on <html data-tone> (Layout), so dialogs and menus opened from it share it; a `tone-…`
+   class puts one element in another colour. Inside either, --t… name the colour in force.
+   Outside any @layer so Tailwind never drops these classes (the pages build their names). */
+:root, .tone-navy, [data-tone="navy"] { --t: var(--tone-navy); --t-ink: var(--tone-navy-ink); --t-sub: var(--tone-navy-sub); --t-soft: var(--tone-navy-soft); --t-wash: var(--tone-navy-wash); --t-zebra: var(--tone-navy-zebra); --t-fill: var(--tone-navy-fill); }
+.tone-sky, [data-tone="sky"] { --t: var(--tone-sky); --t-ink: var(--tone-sky-ink); --t-sub: var(--tone-sky-sub); --t-soft: var(--tone-sky-soft); --t-wash: var(--tone-sky-wash); --t-zebra: var(--tone-sky-zebra); --t-fill: var(--tone-sky-fill); }
+.tone-teal, [data-tone="teal"] { --t: var(--tone-teal); --t-ink: var(--tone-teal-ink); --t-sub: var(--tone-teal-sub); --t-soft: var(--tone-teal-soft); --t-wash: var(--tone-teal-wash); --t-zebra: var(--tone-teal-zebra); --t-fill: var(--tone-teal-fill); }
+.tone-emerald, [data-tone="emerald"] { --t: var(--tone-emerald); --t-ink: var(--tone-emerald-ink); --t-sub: var(--tone-emerald-sub); --t-soft: var(--tone-emerald-soft); --t-wash: var(--tone-emerald-wash); --t-zebra: var(--tone-emerald-zebra); --t-fill: var(--tone-emerald-fill); }
+.tone-gold, [data-tone="gold"] { --t: var(--tone-gold); --t-ink: var(--tone-gold-ink); --t-sub: var(--tone-gold-sub); --t-soft: var(--tone-gold-soft); --t-wash: var(--tone-gold-wash); --t-zebra: var(--tone-gold-zebra); --t-fill: var(--tone-gold-fill); }
+.tone-violet, [data-tone="violet"] { --t: var(--tone-violet); --t-ink: var(--tone-violet-ink); --t-sub: var(--tone-violet-sub); --t-soft: var(--tone-violet-soft); --t-wash: var(--tone-violet-wash); --t-zebra: var(--tone-violet-zebra); --t-fill: var(--tone-violet-fill); }
+.tone-plum, [data-tone="plum"] { --t: var(--tone-plum); --t-ink: var(--tone-plum-ink); --t-sub: var(--tone-plum-sub); --t-soft: var(--tone-plum-soft); --t-wash: var(--tone-plum-wash); --t-zebra: var(--tone-plum-zebra); --t-fill: var(--tone-plum-fill); }
+.tone-indigo, [data-tone="indigo"] { --t: var(--tone-indigo); --t-ink: var(--tone-indigo-ink); --t-sub: var(--tone-indigo-sub); --t-soft: var(--tone-indigo-soft); --t-wash: var(--tone-indigo-wash); --t-zebra: var(--tone-indigo-zebra); --t-fill: var(--tone-indigo-fill); }
+.tone-cyan, [data-tone="cyan"] { --t: var(--tone-cyan); --t-ink: var(--tone-cyan-ink); --t-sub: var(--tone-cyan-sub); --t-soft: var(--tone-cyan-soft); --t-wash: var(--tone-cyan-wash); --t-zebra: var(--tone-cyan-zebra); --t-fill: var(--tone-cyan-fill); }
+.tone-rose, [data-tone="rose"] { --t: var(--tone-rose); --t-ink: var(--tone-rose-ink); --t-sub: var(--tone-rose-sub); --t-soft: var(--tone-rose-soft); --t-wash: var(--tone-rose-wash); --t-zebra: var(--tone-rose-zebra); --t-fill: var(--tone-rose-fill); }
+
+/* What was drawn on the navy wash takes the colour in force: the tonal wash (bg-muted: hovers,
+   tinted boxes, dialog footers), table heads and totals, the zebra rows and the 3px binding. */
+:root, [data-tone], .tone-navy, .tone-sky, .tone-teal, .tone-emerald, .tone-gold, .tone-violet, .tone-plum, .tone-indigo, .tone-cyan, .tone-rose {
+  --muted: var(--t-soft);
+  --ledger-wash: var(--t-wash);
+  --ledger-zebra: var(--t-zebra);
+  --binding: var(--t);
+}
+
+/* A tinted card: the colour's pale background and a hairline of it. Inside, boxes and table
+   heads go one step deeper (the wash), and secondary text is a shade of the colour, not grey. */
+.tinted {
+  background-color: hsl(var(--t-soft));
+  border-color: hsl(var(--t) / 0.32);
+  --muted: var(--t-wash);
+  --muted-foreground: var(--t-sub);
+}
+
+/* A ledger panel bound at its top edge by a 3px line in its colour (after .tinted, which sets
+   the other edges). */
+.ledger-sheet {
+  border-top: 3px solid hsl(var(--binding));
 }

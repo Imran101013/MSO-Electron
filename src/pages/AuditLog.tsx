@@ -186,12 +186,12 @@ export default function AuditLog() {
         </Select>
       </div>
 
-      <Card className="ledger-sheet overflow-hidden">
+      <Card tone="cyan" className="ledger-sheet overflow-hidden">
         <div className="border-b border-border px-4 py-3">
           <CardTitle>Change History</CardTitle>
         </div>
         {isLoading ? (
-          <div className="flex items-center justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>
+          <div className="flex items-center justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-tone" /></div>
         ) : entries.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <History className="h-6 w-6 text-muted-foreground" aria-hidden="true" />

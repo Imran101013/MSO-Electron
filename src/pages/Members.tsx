@@ -24,6 +24,7 @@ import { useMembers, memberHasRecords, DbMember } from "@/hooks/useMembers";
 import { PHOTO_ACCEPT, photoFromFile } from "@/lib/memberPhoto";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { memberTone, tinted } from "@/lib/tones";
 import MemberDetailsDialog from "@/components/MemberDetailsDialog";
 import SendStatementsDialog from "@/components/SendStatementsDialog";
 import ViewReportButton from "@/components/ViewReportButton";
@@ -217,7 +218,7 @@ export default function Members() {
 
   const day = (key: string) => format(new Date(key), settings.dateFormat);
 
-  if (isLoading) return <div className="flex items-center justify-center h-64"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>;
+  if (isLoading) return <div className="flex items-center justify-center h-64"><Loader2 className="w-8 h-8 animate-spin text-tone" /></div>;
 
   return (
     <div className="flex flex-col gap-5">
@@ -311,9 +312,9 @@ export default function Members() {
 
       {/* Summary slips */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatCard title="Total Members" value={activeMembers.length} icon={Users} />
-        <StatCard title="New This Month" value={newThisMonth} icon={UserPlus} />
-        <StatCard title="Members' Savings" value={totalContributions.toLocaleString()} icon={PiggyBank} iconColor="text-success" tone="binding" valueTone="success" />
+        <StatCard title="Total Members" color="sky" value={activeMembers.length} icon={Users} />
+        <StatCard title="New This Month" color="violet" value={newThisMonth} icon={UserPlus} />
+        <StatCard title="Members' Savings" color="emerald" value={totalContributions.toLocaleString()} icon={PiggyBank} valueTone="success" />
       </section>
 
       {/* Members / Left MSO, and the search. The search filters the cards below as you type; it has
@@ -346,11 +347,12 @@ export default function Members() {
           {currentMembers.map((member) => {
             const left = !!member.left_on;
             return (
-              <li key={member.id} className="flex items-start justify-between gap-3 rounded-lg border border-border bg-card p-4 transition-colors duration-100 hover:border-primary/40">
+              // Each member in their own colour (the same in their details); one who has left is a plain sheet.
+              <li key={member.id} className={cn("flex items-start justify-between gap-3 rounded-lg border border-border bg-card p-4 transition-colors duration-100", left ? "hover:border-foreground/30" : cn(tinted(memberTone(member.id)), "hover:border-tone"))}>
                 <div className="flex min-w-0 items-start gap-3">
                   <Avatar className="h-11 w-11 shrink-0 rounded-sm border border-border">
                     <AvatarImage src={member.profile_picture || undefined} className="object-cover" />
-                    <AvatarFallback className={cn("rounded-sm font-headline text-title-md", left ? "bg-muted text-muted-foreground" : "bg-seal text-white")}>
+                    <AvatarFallback className={cn("rounded-sm font-headline text-title-md", left ? "bg-muted text-muted-foreground" : "bg-tone-fill text-white")}>
                       {initials(member.name)}
                     </AvatarFallback>
                   </Avatar>
@@ -368,7 +370,7 @@ export default function Members() {
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
-                  <Button variant="outline" size="icon" className="h-7 w-7 text-primary" title="View details" aria-label={`View ${member.name}`} onClick={() => handleViewDetails(member)}><Eye /></Button>
+                  <Button variant="outline" size="icon" className="h-7 w-7" title="View details" aria-label={`View ${member.name}`} onClick={() => handleViewDetails(member)}><Eye /></Button>
                   {isAdmin && (
                     <>
                       <Button variant="outline" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" title="Edit member" aria-label={`Edit ${member.name}`} onClick={() => handleEdit(member)}><Pencil /></Button>
@@ -401,7 +403,7 @@ export default function Members() {
                   aria-current={currentPage === page ? "page" : undefined}
                   className={cn(
                     "figure min-w-7 border-l border-border px-2 py-1 text-body-sm first:border-l-0 transition-colors duration-100",
-                    currentPage === page ? "bg-seal font-semibold text-white" : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
+                    currentPage === page ? "bg-tone-fill font-semibold text-white" : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
                   )}
                 >
                   {page}

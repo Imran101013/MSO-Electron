@@ -19,6 +19,7 @@ import {
 import { useSettings } from "@/contexts/SettingsContext";
 import { format, differenceInCalendarDays } from "date-fns";
 import { cn, formatTime } from "@/lib/utils";
+import { tinted } from "@/lib/tones";
 import { useEffect, useMemo, useState } from "react";
 import {
   BarChart,
@@ -60,7 +61,7 @@ const axisTick = { fontSize: 11, fontFamily: "Encode Sans", fill: "hsl(var(--mut
 const monthTick = { ...axisTick, fontWeight: 600 };
 
 /** A link in a panel's head or foot ("View all →"). */
-const panelLink = "whitespace-nowrap rounded-sm text-[11px] font-semibold text-primary hover:underline";
+const panelLink = "whitespace-nowrap rounded-sm text-[11px] font-semibold text-tone-ink hover:underline";
 /** The inline link in an empty state or a note. */
 const textLink = "text-primary underline underline-offset-4 hover:text-primary/80 transition-colors";
 
@@ -266,12 +267,14 @@ export default function Dashboard() {
 
       {/* Top band: the balance the khata is kept for (the money in the bank) beside the four slips. */}
       <section className="grid grid-cols-12 items-stretch gap-4" aria-label="Key balances">
-        <article className="ledger-sheet col-span-12 flex flex-col justify-between gap-4 rounded-lg border border-border bg-card p-5 text-card-foreground lg:col-span-5">
+        <article className={cn("ledger-sheet col-span-12 flex flex-col justify-between gap-4 rounded-lg border p-5 text-card-foreground lg:col-span-5", tinted("navy"))}>
           <div className="flex items-start justify-between gap-2">
             <div>
-              <p className="text-label-sm uppercase tracking-wider text-muted-foreground">Total Budget (bank balance)</p>
+              <p className="text-label-sm uppercase tracking-wider text-tone-ink">Total Budget (bank balance)</p>
             </div>
-            <Landmark className="h-[22px] w-[22px] shrink-0 text-primary" aria-hidden />
+            <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-tone/15">
+              <Landmark className="h-5 w-5 text-tone" />
+            </span>
           </div>
           <div>
             <p className="figure font-display text-display-lg text-foreground">
@@ -289,12 +292,14 @@ export default function Dashboard() {
         <div className="col-span-12 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-7">
           <StatCard
             title="Total Members"
+            color="sky"
             value={isLoading ? "—" : totalMembers.toString()}
             icon={Users}
             note={isLoading ? undefined : leftCount > 0 ? `Active members · ${leftCount} left MSO` : "Active members"}
           />
           <StatCard
             title="Loans Outstanding"
+            color="teal"
             value={isLoading ? "—" : activeLoans.toLocaleString()}
             icon={Banknote}
             note={
@@ -307,7 +312,7 @@ export default function Dashboard() {
             title="Reserve Fund"
             value={isLoading ? "—" : reserveFund.toLocaleString()}
             icon={PiggyBank}
-            iconColor="text-success"
+            color="gold"
             note={`${settings.reservePercent}% AGM profit share each year + donations`}
           />
           <StatCard
@@ -326,7 +331,7 @@ export default function Dashboard() {
 
       {/* The active loan book beside the meeting calendar */}
       <section className="grid grid-cols-12 items-start gap-4">
-        <Card className="ledger-sheet col-span-12 flex flex-col overflow-hidden lg:col-span-8">
+        <Card tone="teal" className="ledger-sheet col-span-12 flex flex-col overflow-hidden lg:col-span-8">
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
             <div>
               <CardTitle className="flex items-baseline gap-2">
@@ -442,7 +447,7 @@ export default function Dashboard() {
 
         <div className="col-span-12 grid items-start gap-4 md:grid-cols-2 lg:col-span-4 lg:grid-cols-1">
           {/* The next meeting, with its circular for the WhatsApp group. */}
-          <Card className="ledger-sheet flex flex-col gap-3 p-4">
+          <Card tone="violet" className="ledger-sheet flex flex-col gap-3 p-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-headline text-headline-md text-foreground">Upcoming Meeting</h2>
               {!meetingsLoading && nextMeeting && (
@@ -457,7 +462,7 @@ export default function Dashboard() {
                 return (
                   <div className="flex flex-col gap-1.5">
                     <p className="flex items-center gap-2">
-                      <CalendarDays className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+                      <CalendarDays className="h-4 w-4 shrink-0 text-tone" aria-hidden />
                       <span className="figure text-label-lg text-foreground">
                         {format(d, "EEEE")}, {format(d, settings.dateFormat)}
                         {nextMeeting.time && <> · {formatTime(nextMeeting.time, settings.timeFormat)}</>}
@@ -506,7 +511,7 @@ export default function Dashboard() {
               // venue it was scheduled with); until the record loads, the meeting's own.
               const venue = (last?.venue ?? lastMeeting.venue)?.trim();
               return (
-                <Card className="flex flex-col gap-3 p-4">
+                <Card tone="indigo" className="ledger-sheet flex flex-col gap-3 p-4">
                   <div>
                     <div className="flex items-baseline justify-between gap-3">
                       <h2 className="font-headline text-headline-md text-foreground">Last Meeting</h2>
@@ -540,7 +545,7 @@ export default function Dashboard() {
                           <AttendanceTile label="Present" count={last.presentCount} className="bg-success-soft/60 text-success-soft-foreground" />
                           <AttendanceTile label="Absent" count={last.absent.length} className="bg-destructive-soft/60 text-destructive-soft-foreground" />
                           <AttendanceTile label="On leave" count={last.onLeave.length} className="bg-warning-soft/60 text-warning-soft-foreground" />
-                          <AttendanceTile label="Out of station" count={last.outOfStation.length} className="bg-muted text-foreground" />
+                          <AttendanceTile label="Out of station" count={last.outOfStation.length} className="tone-sky bg-tone-wash/70 text-tone-ink" />
                         </dl>
                       ) : (
                         <p className="text-body-sm text-muted-foreground">No attendance recorded.</p>
@@ -579,7 +584,7 @@ export default function Dashboard() {
 
       {/* Trend charts */}
       <section className="grid grid-cols-12 gap-4">
-        <Card className="col-span-12 flex flex-col gap-3 p-4 lg:col-span-6">
+        <Card tone="emerald" className="ledger-sheet col-span-12 flex flex-col gap-3 p-4 lg:col-span-6">
           <div>
             <h2 className="font-headline text-headline-md text-foreground">Monthly Contributions</h2>
             <p className="text-body-sm text-muted-foreground">Contributions collected each month</p>
@@ -606,8 +611,8 @@ export default function Dashboard() {
                   width={44}
                 />
                 <Tooltip cursor={{ fill: "hsl(var(--muted))", fillOpacity: 0.6 }} content={<ChartTooltip />} />
-                <Bar dataKey="budget" fill="hsl(var(--chart-issued))" name="Contributions" radius={[3, 3, 0, 0]} maxBarSize={28}>
-                  {/* The latest month in full navy; the months before it a shade lighter. */}
+                <Bar dataKey="budget" fill="hsl(var(--tone-emerald))" name="Contributions" radius={[3, 3, 0, 0]} maxBarSize={28}>
+                  {/* The latest month in full emerald; the months before it a shade lighter. */}
                   {budgetData.map((d, i) => (
                     <Cell key={d.key} fillOpacity={i === budgetData.length - 1 ? 1 : 0.85} />
                   ))}
@@ -626,7 +631,7 @@ export default function Dashboard() {
           )}
         </Card>
 
-        <Card className="col-span-12 flex flex-col gap-3 p-4 lg:col-span-6">
+        <Card tone="cyan" className="ledger-sheet col-span-12 flex flex-col gap-3 p-4 lg:col-span-6">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="font-headline text-headline-md text-foreground">Monthly Loans</h2>

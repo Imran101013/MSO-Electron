@@ -210,7 +210,7 @@ export function ReportViewerProvider({ children }: { children: ReactNode }) {
       <Dialog open={!!viewing} onOpenChange={(o) => { if (!o) close(); }}>
         <DialogContent className="flex h-[92vh] w-[96vw] max-w-[1200px] flex-col gap-0 overflow-hidden p-0">
           <div className="flex shrink-0 items-center gap-3 border-b border-border px-5 py-3 pr-14">
-            <FileText className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+            <FileText className="h-5 w-5 shrink-0 text-tone" aria-hidden="true" />
             <div className="min-w-0 flex-1">
               <DialogTitle className="truncate">{title}</DialogTitle>
               <DialogDescription className="figure truncate">
@@ -231,7 +231,7 @@ export function ReportViewerProvider({ children }: { children: ReactNode }) {
               </div>
             ) : (
               <div className="flex h-full flex-col items-center justify-center gap-2">
-                <Loader2 className="h-6 w-6 animate-spin text-primary" aria-hidden="true" />
+                <Loader2 className="h-6 w-6 animate-spin text-tone" aria-hidden="true" />
                 <p className="text-body-md text-muted-foreground">Preparing report…</p>
               </div>
             )}

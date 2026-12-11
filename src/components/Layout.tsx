@@ -1,6 +1,7 @@
-import { ReactNode } from "react";
+import { ReactNode, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
+import { areaTone, toneClass } from "@/lib/tones";
 import { useAuth } from "@/contexts/AuthContext";
 import { useSettings } from "@/contexts/SettingsContext";
 import {
@@ -72,6 +73,15 @@ export default function Layout({ children }: LayoutProps) {
   const displayName = user?.fullName || user?.email || "User";
   const dark = settings.theme === "dark";
 
+  // The open page's colour, on <html> so its dialogs, menus and toasts (drawn outside the page)
+  // share it (index.css "Colours by area").
+  useEffect(() => {
+    document.documentElement.dataset.tone = areaTone(location.pathname);
+    return () => {
+      delete document.documentElement.dataset.tone;
+    };
+  }, [location.pathname]);
+
   return (
     <SidebarProvider>
       <Sidebar className="border-r border-sidebar-border">
@@ -90,7 +100,7 @@ export default function Layout({ children }: LayoutProps) {
               key={section.label}
               className={cn(
                 "gap-1 p-0",
-                section.entry && "rounded-lg border border-sidebar-border/80 bg-muted/70 p-2",
+                section.entry && "tone-navy rounded-lg border border-sidebar-border/80 bg-muted/70 p-2",
               )}
             >
               <SidebarGroupLabel
@@ -106,27 +116,22 @@ export default function Layout({ children }: LayoutProps) {
                   {section.items.map((item) => {
                     const isActive = location.pathname === item.href;
                     return (
-                      <SidebarMenuItem key={item.name}>
+                      // Each page in its own colour: its icon, its hover tint, and the open page
+                      // as a solid row of the colour with white text.
+                      <SidebarMenuItem key={item.name} className={toneClass(areaTone(item.href))}>
                         <SidebarMenuButton
                           asChild
                           isActive={isActive}
                           className={cn(
                             "h-auto gap-2.5 rounded-sm py-1.5 text-[13px] leading-[18px] transition-colors duration-100",
                             section.entry ? "px-2 font-semibold" : "px-2.5 font-normal",
-                            "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                            // The open page: a solid seal-navy row with white text.
-                            "data-[active=true]:bg-seal data-[active=true]:font-semibold data-[active=true]:text-white",
-                            "data-[active=true]:hover:bg-seal data-[active=true]:hover:text-white",
+                            "text-sidebar-foreground hover:bg-tone-wash hover:text-tone-ink",
+                            "data-[active=true]:bg-tone-fill data-[active=true]:font-semibold data-[active=true]:text-white",
+                            "data-[active=true]:hover:bg-tone-fill data-[active=true]:hover:text-white",
                           )}
                         >
                           <Link to={item.href} aria-current={isActive ? "page" : undefined}>
-                            <item.icon
-                              aria-hidden
-                              className={cn(
-                                "!size-[18px] shrink-0",
-                                isActive ? "text-white" : section.entry ? "text-primary" : "text-muted-foreground",
-                              )}
-                            />
+                            <item.icon aria-hidden className={cn("!size-[18px] shrink-0", isActive ? "text-white" : "text-tone")} />
                             <span>{item.name}</span>
                           </Link>
                         </SidebarMenuButton>

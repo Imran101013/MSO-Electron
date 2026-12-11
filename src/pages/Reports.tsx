@@ -32,6 +32,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import type { Tone } from "@/lib/tones";
 import AmountsNote from "@/components/AmountsNote";
 import { settledYearOf } from "@/lib/openYears";
 import { periodText as rangeOf, resolvePeriod, type PeriodPreset } from "@/lib/reportPeriods";
@@ -155,7 +156,7 @@ export default function ReportsPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-4">
-        <Section title="Financial Statements" bound>
+        <Section title="Financial Statements" tone="navy">
           {report("financial-statements", "period", {
             icon: Landmark,
             title: "Financial Statements",
@@ -176,7 +177,7 @@ export default function ReportsPage() {
           })}
         </Section>
 
-        <Section title="Member Accounts">
+        <Section title="Member Accounts" tone="sky">
           {report(
             "member-statement",
             "period",
@@ -222,7 +223,7 @@ export default function ReportsPage() {
           })}
         </Section>
 
-        <Section title="Loans">
+        <Section title="Loans" tone="teal">
           {report("loan-portfolio", "as-at", {
             icon: HandCoins,
             title: "Loan Portfolio",
@@ -278,7 +279,7 @@ export default function ReportsPage() {
           )}
         </Section>
 
-        <Section title="Funds & Collections">
+        <Section title="Funds & Collections" tone="emerald">
           {report("contribution-register", "period", {
             icon: ClipboardList,
             title: "Contribution Register",
@@ -335,7 +336,7 @@ export default function ReportsPage() {
           )}
         </Section>
 
-        <Section title="Governance">
+        <Section title="Governance" tone="violet">
           {report("meetings-register", "period", {
             icon: CalendarDays,
             title: "Meetings & Attendance Register",
@@ -350,14 +351,14 @@ export default function ReportsPage() {
 
 /* ── Sub-components ── */
 
-/** One group of reports: a panel with its name on the wash, a row per report. */
-function Section({ title, bound, children }: { title: string; bound?: boolean; children: React.ReactNode }) {
+/** One group of reports: a panel in its colour, its name on the colour's wash, a row per report on white. */
+function Section({ title, tone, children }: { title: string; tone: Tone; children: React.ReactNode }) {
   return (
-    <Card className={cn("overflow-hidden", bound && "ledger-sheet")}>
+    <Card tone={tone} className="ledger-sheet overflow-hidden">
       <h2 className="border-b border-border bg-ledger-wash px-4 py-2.5 font-headline text-title-md text-foreground">
         {title}
       </h2>
-      <div className="divide-y divide-ledger-rule">{children}</div>
+      <div className="divide-y divide-ledger-rule bg-card">{children}</div>
     </Card>
   );
 }
@@ -383,7 +384,7 @@ function ReportRow({ icon: Icon, title, description, scope, scopeTitle, picker, 
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5">
       <div className="flex min-w-0 flex-1 basis-[22rem] items-center gap-3">
-        <Icon className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+        <Icon className="h-5 w-5 shrink-0 text-tone" aria-hidden="true" />
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <h3 className="font-sans text-label-lg tracking-normal text-foreground">{title}</h3>

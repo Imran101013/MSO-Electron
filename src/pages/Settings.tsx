@@ -29,6 +29,7 @@ import AmountsNote from "@/components/AmountsNote";
 import { DEFAULT_SETTINGS, useSettings, type Settings as AppSettings } from "@/contexts/SettingsContext";
 import { backupAge, backupDatabase, restoreDatabase, useBackupStatus } from "@/lib/backup";
 import { cn, timePattern } from "@/lib/utils";
+import type { Tone } from "@/lib/tones";
 import { ClearRecordsStrip, PaperRegistersCard } from "@/components/PaperRegisters";
 import CircularShareDialog from "@/components/CircularShareDialog";
 import { CIRCULAR_FIELDS, circularValues, type CircularMeeting } from "@/lib/circular";
@@ -250,7 +251,7 @@ export default function SettingsPage() {
 
         {/* Money rules */}
         <Panel
-          binding
+          tone="emerald"
           title="Money Rules"
           description={
             <>
@@ -325,7 +326,7 @@ export default function SettingsPage() {
         </Panel>
 
         {/* Display & lists */}
-        <Panel title="Display & Lists" description="How dates, times, amounts and lists appear in the app and in reports. No records change.">
+        <Panel tone="indigo" title="Display & Lists" description="How dates, times, amounts and lists appear in the app and in reports. No records change.">
           <SettingRow label="Theme" help="Follow Windows, or always use light or dark.">
             <Controller
               control={control}
@@ -433,6 +434,7 @@ export default function SettingsPage() {
 
         {/* Meeting circular */}
         <Panel
+          tone="violet"
           title="Meeting Circular"
           description="The notice sent to the WhatsApp group before each meeting. Fields in braces are filled in from the next scheduled meeting when you share it, and the circular can still be changed before it is sent."
           action={
@@ -454,7 +456,7 @@ export default function SettingsPage() {
                     type="button"
                     onClick={() => insertCircularField(f.token)}
                     title={`Insert ${f.label.toLowerCase()}`}
-                    className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-border bg-field px-2 transition-colors duration-100 hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-border bg-field px-2 transition-colors duration-100 hover:border-tone hover:bg-tone-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span className="urdu text-sm leading-none text-foreground">{f.token}</span>
                     <span className="text-label-sm text-muted-foreground">{f.label}</span>
@@ -512,6 +514,7 @@ export default function SettingsPage() {
 
         {/* Data safety */}
         <Panel
+          tone="cyan"
           title="Data Safety"
           description="Every record lives in the database on this computer. A backup copies it all into one file you can keep on a USB drive or another disk."
           className="[container-type:inline-size]"
@@ -637,25 +640,27 @@ export default function SettingsPage() {
 
 /* ── Building blocks ── */
 
-/** A settings section: a white sheet with its title and description on a ruled head. */
+/**
+ * A settings section in its colour: the title and description on a tinted head with the colour's
+ * 3px binding, the settings themselves on white.
+ */
 function Panel({
   title,
   description,
   action,
-  binding,
+  tone,
   className,
   children,
 }: {
   title: string;
   description: ReactNode;
   action?: ReactNode;
-  /** The 3px navy binding of the main ledger panel (Money rules). */
-  binding?: boolean;
+  tone: Tone;
   className?: string;
   children: ReactNode;
 }) {
   return (
-    <Card className={cn("overflow-hidden", binding && "ledger-sheet", className)}>
+    <Card tone={tone} className={cn("ledger-sheet overflow-hidden", className)}>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-border px-4 py-3">
         <div className="min-w-0">
           <CardTitle className="text-foreground">{title}</CardTitle>
@@ -663,7 +668,7 @@ function Panel({
         </div>
         {action}
       </div>
-      {children}
+      <div className="bg-card">{children}</div>
     </Card>
   );
 }

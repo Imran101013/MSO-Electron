@@ -170,7 +170,7 @@ export default function SettleMemberDialog({ memberId, memberName, kind, open, o
 
             {!plan ? (
               <div className="flex items-center justify-center py-10 text-body-md text-muted-foreground">
-                {loadError ? <span className="text-destructive">{loadError}</span> : <Loader2 className="w-5 h-5 animate-spin text-primary" />}
+                {loadError ? <span className="text-destructive">{loadError}</span> : <Loader2 className="w-5 h-5 animate-spin text-tone" />}
               </div>
             ) : (
               <>

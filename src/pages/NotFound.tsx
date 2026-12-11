@@ -12,7 +12,7 @@ const NotFound = () => {
 
   return (
     <div className="flex flex-1 items-center justify-center py-16">
-      <Card className="ledger-sheet w-full max-w-sm overflow-hidden text-center">
+      <Card tone="navy" className="ledger-sheet w-full max-w-sm overflow-hidden text-center">
         <div className="flex flex-col items-center gap-1 px-6 py-8">
           <span className="figure font-display text-display-lg text-primary">404</span>
           <h1 className="font-headline text-headline-md text-foreground">Page not found</h1>

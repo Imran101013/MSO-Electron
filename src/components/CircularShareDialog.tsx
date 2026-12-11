@@ -99,7 +99,7 @@ export default function CircularShareDialog({ open, onOpenChange, template }: { 
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
           {scheduled === null ? (
-            <div className="flex items-center justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-primary" /></div>
+            <div className="flex items-center justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-tone" /></div>
           ) : (
             <>
               <div className="flex flex-col gap-1">

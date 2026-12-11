@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   pickReportsFolder: (title) => ipcRenderer.invoke('reports-pick-folder', { title }),
   saveReports: (subfolder, files) => ipcRenderer.invoke('reports-save', { subfolder, files }),
   openReportsFolder: () => ipcRenderer.invoke('reports-open-folder'),
-  saveStatements: (subfolder, files) => ipcRenderer.invoke('statements-save', { subfolder, files }),
+  prepareStatement: (file) => ipcRenderer.invoke('statement-prepare', { file }),
   shareWhatsAppFile: (text, phone, file) => ipcRenderer.invoke('share-whatsapp-file', { text, phone, file }),
   openingTemplate: (cutoverDate, currency, absenceFine) => ipcRenderer.invoke('opening-template', { cutoverDate, currency, absenceFine }),
   openingRead: () => ipcRenderer.invoke('opening-read'),

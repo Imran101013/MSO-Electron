@@ -7,17 +7,17 @@ import { footer, letterhead } from "@/utils/whatsappFormat";
 /**
  * Members' account statements sent to their own WhatsApp (components/SendStatementsDialog.tsx):
  * the Member Account Statement PDF, with a short covering message. Statements can be sent whenever
- * the committee likes, for any period; a member who has left MSO gets one final statement of their
- * whole account, and is offered it again only if a settlement is recorded after it was sent (their
- * dividend paid out after they left).
+ * the committee likes, for any period, and are not kept: any statement can be made again from the
+ * records. A member who has left MSO gets one final statement of their whole account; it is due
+ * again only if a settlement is recorded after it was sent (their dividend paid out after they left).
  */
 
 export type ShareFileResult = { opened?: "app" | "web"; attached?: boolean; error?: string };
 
 export type StatementsBridge = {
-  saveStatements?: (subfolder: string, files: { name: string; data: Uint8Array }[]) => Promise<{ folder?: string; paths?: string[]; error?: string }>;
+  /** Writes one statement to a temporary file for sending (nothing is kept); returns its path. */
+  prepareStatement?: (file: { name: string; data: Uint8Array }) => Promise<{ path?: string; error?: string }>;
   shareWhatsAppFile?: (text: string, phone: string, file: string) => Promise<ShareFileResult>;
-  openReportsFolder?: () => Promise<{ success?: boolean; error?: string }>;
 };
 
 export const statementsBridge = () => (window as unknown as { electronAPI?: StatementsBridge }).electronAPI;

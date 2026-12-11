@@ -9,8 +9,9 @@ const buttonVariants = cva(
     variants: {
       variant: {
         // MSO Ledger: flat. The one filled action is seal navy; everything else is a white
-        // button with a hairline that tints on hover. Destructive actions inside a page use
-        // "danger" (rose outline); "destructive" (rose fill) is for the confirm in a dialog.
+        // button with a hairline that takes the colour it sits in (the page's or the card's) on
+        // hover, its icon in that colour. Destructive actions inside a page use "danger" (rose
+        // outline); "destructive" (rose fill) is for the confirm in a dialog.
         default:
           "bg-primary text-primary-foreground hover:bg-primary/90",
         destructive:
@@ -18,7 +19,7 @@ const buttonVariants = cva(
         danger:
           "border border-destructive/50 bg-card text-destructive hover:bg-destructive-soft",
         outline:
-          "border border-border bg-card text-foreground hover:bg-muted",
+          "border border-border bg-card text-foreground hover:border-tone-line hover:bg-tone-soft",
         secondary:
           "bg-success text-success-foreground hover:bg-success/90",
         ghost:
@@ -46,12 +47,17 @@ export interface ButtonProps
   asChild?: boolean;
 }
 
+// A class that gives a button its own text colour (the green of a WhatsApp action, the rose of a
+// delete): its icon then keeps that colour instead of taking the page's.
+const OWN_COLOUR = /(^|\s)(hover:)?text-(primary|success|destructive|warning|foreground|muted-foreground|seal|tone|white)\b/;
+
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant, size, asChild = false, ...props }, ref) => {
     const Comp = asChild ? Slot : "button";
+    const toneIcon = (variant === "outline" || variant === "ghost") && !OWN_COLOUR.test(className ?? "");
     return (
       <Comp
-        className={cn(buttonVariants({ variant, size, className }))}
+        className={cn(buttonVariants({ variant, size, className }), toneIcon && "[&_svg]:text-tone")}
         ref={ref}
         {...props}
       />

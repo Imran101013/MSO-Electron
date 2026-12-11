@@ -8,9 +8,10 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        // Tinted chips (MSO Ledger): navy for neutral facts, green for in / paid / present,
-        // amber for pending / on leave / coming up, rose for overdue / defaulted / absent.
-        default: "bg-primary/10 text-primary dark:bg-primary/15",
+        // Tinted chips (MSO Ledger): the colour in force (the page's or the card's) for neutral
+        // facts, green for in / paid / present, amber for pending / on leave / coming up, rose
+        // for overdue / defaulted / absent.
+        default: "bg-tone/10 text-tone-ink dark:bg-tone/15",
         secondary: "bg-success-soft text-success-soft-foreground",
         success: "bg-success-soft text-success-soft-foreground",
         warning: "bg-warning-soft text-warning-soft-foreground",

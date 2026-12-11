@@ -156,8 +156,9 @@ export function PaperRegistersCard() {
   if (config.registersHidden) return null;
 
   return (
-    <Card className="overflow-hidden">
-      <div className="border-b border-border px-4 py-3">
+    // Gold, like the paper registers' pages: a tinted head over white rows, as the Settings panels.
+    <Card className="tone-gold ledger-sheet overflow-hidden border-tone-line">
+      <div className="border-b border-border bg-tone-soft px-4 py-3">
         <CardTitle className="text-foreground">Moving from Paper Registers</CardTitle>
         <CardDescription className="mt-0.5 max-w-[90ch] text-body-sm">
           The cut-over date is the last day kept in the paper registers. The balances on that day are brought in once from an Excel file;

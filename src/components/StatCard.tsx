@@ -1,7 +1,11 @@
 import { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { tinted, type Tone } from "@/lib/tones";
 
 interface StatCardProps {
+  /** The slip's colour (src/lib/tones.ts): its tint, top edge, icon tile and caption. Without
+   * one it takes the page's colour. */
+  color?: Tone;
   title: string;
   value: string | number;
   icon: LucideIcon;
@@ -11,9 +15,10 @@ interface StatCardProps {
   note?: string;
   /** Extra classes for the slip itself. */
   bgColor?: string;
-  /** The icon's colour. Only its text colour classes are used (e.g. "text-success"). */
+  /** The icon's colour, if not the slip's. Only its text colour classes are used (e.g. "text-success"). */
   iconColor?: string;
-  /** "danger" tints the whole slip rose (overdue loans); "binding" adds the navy top edge. */
+  /** "danger" makes the slip rose (overdue loans), with its caption and figure in rose. ("binding"
+   * is kept for older markup: every slip now has its coloured top edge.) */
   tone?: "default" | "danger" | "binding";
   /** The figure's money meaning: green for money collected, rose for money owed or lost. */
   valueTone?: "default" | "success" | "danger";
@@ -28,25 +33,26 @@ const textOnly = (classes?: string) =>
     .join(" ");
 
 /**
- * A summary slip (MSO Ledger): a small uppercase caption with its icon on the right, the figure in
- * Hanken Grotesk, and an optional note underneath.
+ * A summary slip (MSO Ledger, coloured 2026-12-10): tinted in its colour with a 3px top edge of
+ * it, a small uppercase caption in the colour's ink with the icon in a tile on the right, the
+ * figure in Hanken Grotesk, and an optional note underneath.
  */
-export default function StatCard({ title, value, icon: Icon, trend, trendUp, note, bgColor, iconColor, tone = "default", valueTone = "default" }: StatCardProps) {
+export default function StatCard({ title, value, icon: Icon, trend, trendUp, note, bgColor, color, iconColor, tone = "default", valueTone = "default" }: StatCardProps) {
   const danger = tone === "danger";
   return (
     <article
       className={cn(
-        "flex h-full flex-col justify-between gap-2 rounded-lg border bg-card p-4 text-card-foreground",
-        danger ? "border-destructive/40 bg-destructive-soft/25 dark:bg-card" : "border-border",
-        tone === "binding" && "ledger-sheet",
+        "ledger-sheet flex h-full flex-col justify-between gap-2 rounded-lg border p-4 text-card-foreground",
+        tinted(danger ? "rose" : color),
         bgColor,
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className={cn("text-[11px] font-semibold uppercase leading-[15px] tracking-wider", danger ? "text-destructive" : "text-muted-foreground")}>
-          {title}
+        <span className="text-[11px] font-semibold uppercase leading-[15px] tracking-wider text-tone-ink">{title}</span>
+        {/* The tile stands out of the caption's line without making it taller. */}
+        <span aria-hidden className="-my-1.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-tone/15">
+          <Icon className={cn("h-4 w-4", (!danger && textOnly(iconColor)) || "text-tone")} />
         </span>
-        <Icon aria-hidden className={cn("h-[18px] w-[18px] shrink-0", danger ? "text-destructive" : textOnly(iconColor) || "text-primary")} />
       </div>
       <p
         className={cn(

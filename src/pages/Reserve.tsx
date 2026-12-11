@@ -147,7 +147,7 @@ export default function Reserve() {
                             className={cn(
                               "flex-1 px-3 py-1.5 text-body-md font-semibold transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                               "border-l border-border first:border-l-0",
-                              chosen ? "bg-seal text-white" : "bg-field text-muted-foreground hover:bg-muted hover:text-foreground",
+                              chosen ? "bg-tone-fill text-white" : "bg-field text-muted-foreground hover:bg-muted hover:text-foreground",
                             )}
                           >
                             {t.label}
@@ -220,26 +220,26 @@ export default function Reserve() {
           icon={Wallet}
           title="Current Balance"
           value={reserveFund.toLocaleString()}
-          tone="binding"
+          color="gold"
         />
         <StatCard
           icon={TrendingUp}
           title="Total Deposits"
           value={totalDonations.toLocaleString()}
-          iconColor="text-success"
+          color="emerald"
           valueTone="success"
         />
         <StatCard
           icon={ArrowDownCircle}
           title="Total Expenses"
           value={totalExpenses.toLocaleString()}
-          iconColor="text-destructive"
+          color="rose"
           valueTone="danger"
         />
       </div>
 
       {/* Transactions, by year */}
-      <Card className="overflow-hidden">
+      <Card tone="gold" className="ledger-sheet overflow-hidden">
         <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
           <CardTitle>Transactions</CardTitle>
           {reserveTransactions.length > 0 && (

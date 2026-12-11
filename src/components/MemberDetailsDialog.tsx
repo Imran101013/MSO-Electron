@@ -11,6 +11,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useSettings } from "@/contexts/SettingsContext";
 import { dbQuery } from "@/lib/db";
 import { cn } from "@/lib/utils";
+import { memberTone, tinted, toneClass, type Tone } from "@/lib/tones";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { parseLocalDate } from "@/hooks/useLoans";
 import { ATTENDANCE_LABEL, type AttendanceStatus } from "@/hooks/useAttendance";
@@ -22,7 +23,6 @@ import { yearOfDay } from "@/lib/openYears";
 import { PHOTO_ACCEPT, photoFromFile } from "@/lib/memberPhoto";
 import { ageFrom, durationSince, formatMemberSummary, getMemberRecord, type LoanState, type MemberLoan, type MemberRecord, type SavingsEntry } from "@/utils/memberRecord";
 import SettleMemberDialog from "@/components/SettleMemberDialog";
-import SendStatementsDialog from "@/components/SendStatementsDialog";
 
 type ShareResult = { opened?: "app" | "web"; copied?: boolean; error?: string };
 type Bridge = { shareWhatsApp?: (text: string, phone?: string) => Promise<ShareResult> };
@@ -45,7 +45,6 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
   const [loadError, setLoadError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [sharing, setSharing] = useState(false);
-  const [sendingStatement, setSendingStatement] = useState(false);
   // Leaves MSO, or settling a balance after they left.
   const [settle, setSettle] = useState<"leaving" | "balance" | null>(null);
   const loansPaged = usePaged(record?.loans ?? NO_LOANS, memberId ?? null);
@@ -124,7 +123,7 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
             <DialogTitle className="sr-only">Member Details</DialogTitle>
             <DialogDescription className="sr-only">Loading member details</DialogDescription>
             <div className="flex items-center justify-center py-20 text-body-md text-muted-foreground">
-              {loadError ? <span className="text-destructive">{loadError}</span> : <Loader2 className="w-6 h-6 animate-spin text-primary" />}
+              {loadError ? <span className="text-destructive">{loadError}</span> : <Loader2 className="w-6 h-6 animate-spin text-tone" />}
             </div>
           </>
         ) : (
@@ -135,7 +134,7 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
               <div className="flex min-w-[18rem] flex-1 items-center gap-3.5">
                 <Avatar className="h-12 w-12 shrink-0 rounded-sm border border-border">
                   <AvatarImage src={record.member.profile_picture || undefined} className="object-cover" />
-                  <AvatarFallback className={cn("rounded-sm font-headline text-title-md", record.leftOn ? "bg-muted text-muted-foreground" : "bg-seal text-white")}>
+                  <AvatarFallback className={cn("rounded-sm font-headline text-title-md", record.leftOn ? "bg-muted text-muted-foreground" : cn(toneClass(memberTone(record.member.id)), "bg-tone-fill text-white"))}>
                     {record.member.name.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase()}
                   </AvatarFallback>
                 </Avatar>
@@ -144,13 +143,8 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                     <DialogTitle className="truncate">{record.member.name}</DialogTitle>
                     {record.leftOn ? <Badge variant="muted">Left MSO</Badge> : <Badge variant="success">Active member</Badge>}
                   </div>
+                  {/* Father's name, joining date and address are in Personal details below (and the leaving date in the Left MSO notice). */}
                   <DialogDescription className="text-body-sm">
-                    {[
-                      record.member.father_name ? `s/o ${record.member.father_name}` : "",
-                      record.leftOn ? `Member from ${day(record.member.join_date)} to ${day(record.leftOn)}` : `Joined ${day(record.member.join_date)}`,
-                      record.member.address || "",
-                    ].filter(Boolean).join(" · ")}
-                    {" · "}
                     <AmountsNote />
                   </DialogDescription>
                 </div>
@@ -160,9 +154,6 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                   <ViewReportButton request={{ kind: "member-statement", memberId: record.member.id }} label="Statement (PDF)" className="h-8 gap-1.5" />
                   <Button variant="outline" size="sm" className="h-8 text-success hover:text-success" onClick={sendSummary} disabled={sharing}>
                     {sharing ? <Loader2 className="animate-spin" /> : <MessageCircle />} WhatsApp summary
-                  </Button>
-                  <Button variant="outline" size="sm" className="h-8 text-success hover:text-success" onClick={() => setSendingStatement(true)}>
-                    <MessageCircle /> WhatsApp statement
                   </Button>
                   <Button variant="outline" size="sm" className="h-8" onClick={updatePhoto} disabled={uploading}>
                     {uploading ? <Loader2 className="animate-spin" /> : <Upload />} Update photo
@@ -182,6 +173,7 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
               {/* Account summary */}
               <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                 <SummaryTile
+                  color="emerald"
                   label="Savings balance"
                   value={amount(record.savingsBalance)}
                   tone={record.savingsBalance < -0.005 ? "bad" : "good"}
@@ -199,12 +191,14 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                   }
                 />
                 <SummaryTile
+                  color="teal"
                   label="Loan outstanding"
                   value={amount(record.loanOutstanding)}
                   sub={loanStateNote(record)}
                   tone={record.loanOutstanding > 0.005 ? "bad" : undefined}
                 />
                 <SummaryTile
+                  color="violet"
                   label="Attendance"
                   value={record.recordedMeetings ? `${Math.round((record.attended / record.recordedMeetings) * 100)}%` : "—"}
                   sub={[
@@ -214,6 +208,7 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                   ].filter(Boolean).join(" · ") || "No attendance recorded"}
                 />
                 <SummaryTile
+                  color="plum"
                   label={record.lastDividend?.year ? `Last dividend (${record.lastDividend.year})` : "Last dividend"}
                   value={record.lastDividend ? amount(record.lastDividend.amount) : "—"}
                   sub={
@@ -316,9 +311,6 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
           onOpenChange={(o) => !o && setSettle(null)}
           onSettled={() => { load(record.member.id); onChanged?.(); }}
         />
-      )}
-      {ready && (
-        <SendStatementsDialog memberId={record.member.id} open={sendingStatement} onOpenChange={setSendingStatement} />
       )}
     </Dialog>
   );
@@ -487,11 +479,12 @@ function Empty({ children }: { children: ReactNode }) {
   return <p className="rounded-lg border border-dashed border-border py-6 text-center text-body-md text-muted-foreground">{children}</p>;
 }
 
-function SummaryTile({ label, value, sub, tone }: { label: string; value: string; sub: string; tone?: "good" | "bad" }) {
+/** One figure of the account summary, tinted in its colour (rose when it is bad news). */
+function SummaryTile({ label, value, sub, tone, color }: { label: string; value: string; sub: string; tone?: "good" | "bad"; color: Tone }) {
   const bad = tone === "bad";
   return (
-    <div className={cn("min-w-0 rounded-lg border p-3", bad ? "border-destructive/40 bg-destructive-soft/20" : "border-border bg-muted/50")}>
-      <p className={cn("text-[11px] font-semibold uppercase leading-[15px] tracking-wider", bad ? "text-destructive" : "text-muted-foreground")}>{label}</p>
+    <div className={cn("min-w-0 rounded-lg border p-3", tinted(bad ? "rose" : color))}>
+      <p className="text-[11px] font-semibold uppercase leading-[15px] tracking-wider text-tone-ink">{label}</p>
       <p className={cn("figure mt-0.5 break-all font-headline text-headline-md", tone === "good" ? "text-success" : bad ? "text-destructive" : "text-foreground")}>{value}</p>
       <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{sub}</p>
     </div>
