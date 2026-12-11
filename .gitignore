@@ -31,3 +31,6 @@ release/
 
 # Made by npm run seed:sample
 scripts/sample-data/*.xlsx
+
+# Members' ID-card images: kept on this computer only, never in the repository or the app
+Member's Details/
