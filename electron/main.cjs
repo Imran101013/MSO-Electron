@@ -529,7 +529,38 @@ async function ensureSchema() {
 
       ALTER TABLE public.reserve_transactions DROP CONSTRAINT IF EXISTS reserve_transactions_transaction_type_check;
       ALTER TABLE public.reserve_transactions ADD CONSTRAINT reserve_transactions_transaction_type_check
-        CHECK (transaction_type IN ('donation', 'expense', 'profit_allocation', 'opening'));
+        CHECK (transaction_type IN ('donation', 'expense', 'profit_allocation', 'opening', 'registration_fee', 'membership_charge'));
+      -- The registration fee a new member pays in full on joining (the amount in Settings), which goes
+      -- to the reserve fund (src/hooks/useMembers.ts). It belongs to the member: one fee per member
+      -- record (a former member who joins again is a new record and pays again), and it goes with a
+      -- member deleted as added by mistake.
+      ALTER TABLE public.reserve_transactions ADD COLUMN IF NOT EXISTS member_id UUID REFERENCES public.members(id) ON DELETE CASCADE;
+      DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'reserve_transactions_registration_fee_member') THEN
+          ALTER TABLE public.reserve_transactions ADD CONSTRAINT reserve_transactions_registration_fee_member
+            CHECK (transaction_type <> 'registration_fee' OR member_id IS NOT NULL);
+        END IF;
+      END $$;
+      CREATE UNIQUE INDEX IF NOT EXISTS reserve_transactions_registration_fee_key ON public.reserve_transactions (member_id)
+        WHERE transaction_type = 'registration_fee';
+      -- The leaving charge (src/utils/settlement.ts): a member who leaves MSO pays the rate in Settings
+      -- for each year they were in MSO, a year begun counting in full, taken from their savings into
+      -- the reserve fund. The settlement keeps the years, the rate and the charge; the reserve fund's
+      -- 'membership_charge' row belongs to it and goes when the settlement is undone.
+      ALTER TABLE public.member_payouts ADD COLUMN IF NOT EXISTS membership_years INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE public.member_payouts ADD COLUMN IF NOT EXISTS membership_rate DECIMAL(12,2) NOT NULL DEFAULT 0;
+      ALTER TABLE public.member_payouts ADD COLUMN IF NOT EXISTS membership_charge DECIMAL(12,2) NOT NULL DEFAULT 0;
+      ALTER TABLE public.reserve_transactions ADD COLUMN IF NOT EXISTS payout_id UUID REFERENCES public.member_payouts(id) ON DELETE CASCADE;
+      DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'reserve_transactions_membership_charge_payout') THEN
+          ALTER TABLE public.reserve_transactions ADD CONSTRAINT reserve_transactions_membership_charge_payout
+            CHECK (transaction_type <> 'membership_charge' OR (member_id IS NOT NULL AND payout_id IS NOT NULL));
+        END IF;
+      END $$;
+      CREATE UNIQUE INDEX IF NOT EXISTS reserve_transactions_membership_charge_key ON public.reserve_transactions (payout_id)
+        WHERE transaction_type = 'membership_charge';
 
       -- Loans have no instalment plan any more (the whole balance is due by the due date, repaid in
       -- any amounts). The table is kept, unused, so backups made before that still restore.

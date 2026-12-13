@@ -54,6 +54,11 @@ export interface MemberPayout {
   absenceFine: number;
   /** The absence charges for the year so far, taken from their savings. */
   absenceCharge: number;
+  /** The leaving charge (utils/settlement.ts): years in MSO × the rate, taken from their savings into
+   *  the reserve fund. Only on leaving; 0 for settlements made before it existed. */
+  membershipYears: number;
+  membershipRate: number;
+  membershipCharge: number;
   loansOwed: number;
   /** Loans cleared from their savings. */
   loanOffset: number;
@@ -125,13 +130,22 @@ export interface MeetingReserveFund {
 
 export interface ReserveTransaction {
   id: string;
-  /** "opening": the balance brought forward from the paper registers at the cut-over date. */
-  type: "donation" | "expense" | "profit_allocation" | "opening";
+  /** "opening": the balance brought forward from the paper registers at the cut-over date.
+   *  "registration_fee": paid in full by a new member on joining (hooks/useMembers.ts).
+   *  "membership_charge": the leaving charge for a member's years in MSO, taken from their savings
+   *  by their settlement (hooks/useMemberPayouts.ts); the ledger posts it from the settlement. */
+  type: ReserveType;
   amount: number;
   date: string;
+  /** A registration fee's or leaving charge's member, whose name is its donorName. */
+  memberId?: string;
+  /** A leaving charge's settlement (member_payouts). */
+  payoutId?: string;
   donorName?: string;
   notes?: string;
 }
+
+export type ReserveType = "donation" | "expense" | "profit_allocation" | "opening" | "registration_fee" | "membership_charge";
 
 export interface ProfitAllocation {
   memberId: string;
@@ -423,15 +437,18 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const transformedTransactions: ReserveTransaction[] = dbReserveTransactions.map((transaction) => ({
       id: transaction.id,
-      type: transaction.transaction_type as "donation" | "expense" | "profit_allocation" | "opening",
+      type: transaction.transaction_type as ReserveType,
       amount: transaction.amount,
       date: transaction.transaction_date,
-      donorName: transaction.donor_name || undefined,
+      memberId: transaction.member_id || undefined,
+      payoutId: transaction.payout_id || undefined,
+      // A member's fee or charge shows their name as it is now (it is saved as it was then).
+      donorName: (transaction.member_id && dbMembers.find((m) => m.id === transaction.member_id)?.name) || transaction.donor_name || undefined,
       notes: transaction.notes || undefined,
     }));
 
     setReserveTransactions(transformedTransactions);
-  }, [dbReserveTransactions]);
+  }, [dbReserveTransactions, dbMembers]);
 
   // Transform profit distributions + their per-member allocations
   useEffect(() => {

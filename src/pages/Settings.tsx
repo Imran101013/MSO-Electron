@@ -70,6 +70,8 @@ const settingsSchema = z.object({
   absencePenaltyPerMeeting: z.number({ invalid_type_error: "Enter an amount" }).min(0, "Can't be negative"),
   reservePercent: percent,
   bankChargeThreshold: z.number({ invalid_type_error: "Enter an amount" }).min(0, "Can't be negative"),
+  registrationFee: z.number({ invalid_type_error: "Enter an amount" }).min(0, "Can't be negative"),
+  leavingChargePerYear: z.number({ invalid_type_error: "Enter an amount" }).min(0, "Can't be negative"),
   theme: z.enum(["system", "light", "dark"]),
   dateFormat: z.enum(DATE_FORMATS),
   timeFormat: z.enum(["12", "24"]),
@@ -85,7 +87,7 @@ const settingsSchema = z.object({
 type FormValues = z.infer<typeof settingsSchema>;
 
 const SECTIONS: Record<string, Array<keyof FormValues>> = {
-  "Money rules": ["latePenaltyPerMonth", "absencePenaltyPerMeeting", "reservePercent", "bankChargeThreshold"],
+  "Money rules": ["latePenaltyPerMonth", "absencePenaltyPerMeeting", "reservePercent", "bankChargeThreshold", "registrationFee", "leavingChargePerYear"],
   "Display & lists": ["theme", "dateFormat", "timeFormat", "currency", "enableAnimations", "membersPerPage", "itemsPerPage"],
   "Meeting circular": ["circularTemplate"],
   "Data safety": ["backupReminderDays", "backupReminderTrigger"],
@@ -96,6 +98,8 @@ const toForm = (s: AppSettings): FormValues => ({
   absencePenaltyPerMeeting: s.absencePenaltyPerMeeting,
   reservePercent: s.reservePercent,
   bankChargeThreshold: s.bankChargeThreshold,
+  registrationFee: s.registrationFee,
+  leavingChargePerYear: s.leavingChargePerYear,
   theme: s.theme,
   dateFormat: (DATE_FORMATS as readonly string[]).includes(s.dateFormat) ? (s.dateFormat as FormValues["dateFormat"]) : "dd/MM/yyyy",
   timeFormat: s.timeFormat === "24" ? "24" : "12",
@@ -150,7 +154,7 @@ export default function SettingsPage() {
     updateSettings(values);
     reset(values);
     toast.success("Settings saved", {
-      description: moneyChanged ? "New money rules apply to loans issued and profit distributed from now on." : undefined,
+      description: moneyChanged ? "New money rules apply to loans issued, members added or leaving, and profit distributed from now on." : undefined,
     });
   };
 
@@ -255,8 +259,8 @@ export default function SettingsPage() {
           title="Money Rules"
           description={
             <>
-              Apply to loans issued and profit distributed after you save. Existing loans and past distributions keep the terms they were
-              made with. · <AmountsNote currency={cur} />
+              Apply to loans issued, members added or leaving, and profit distributed after you save. Existing loans, fees and
+              charges already paid, and past distributions keep the terms they were made with. · <AmountsNote currency={cur} />
             </>
           }
         >
@@ -321,6 +325,38 @@ export default function SettingsPage() {
               inputMode="decimal"
               invalid={!!errors.bankChargeThreshold}
               {...register("bankChargeThreshold", { setValueAs: asNumber })}
+            />
+          </SettingRow>
+          <SettingRow
+            holdHint
+            label="Registration fee"
+            help="Paid in full by each new member when they are added, on their joining date, and credited to the reserve fund. It is not part of their savings and is not paid back when they leave. A former member who joins again pays it again. Members from the paper registers (joined on or before the cut-over) pay none. 0 charges no fee."
+            htmlFor="registrationFee"
+            error={errors.registrationFee?.message}
+            hint={was("registrationFee", settings.registrationFee > 0 ? `${money(settings.registrationFee)} a member` : "No fee")}
+          >
+            <UnitInput
+              id="registrationFee"
+              suffix="/ member"
+              inputMode="decimal"
+              invalid={!!errors.registrationFee}
+              {...register("registrationFee", { setValueAs: asNumber })}
+            />
+          </SettingRow>
+          <SettingRow
+            holdHint
+            label="Leaving charge per year in MSO"
+            help="Taken from the savings of a member who leaves MSO, for each year they were a member: from their joining date to the day they leave, and any part of a year counts as a whole year (10 years and 2 months is 11 years). It goes to the reserve fund. The same for everyone, with no maximum; members who have already left keep the charge they were settled with. 0 charges nothing."
+            htmlFor="leavingChargePerYear"
+            error={errors.leavingChargePerYear?.message}
+            hint={was("leavingChargePerYear", settings.leavingChargePerYear > 0 ? `${money(settings.leavingChargePerYear)} a year` : "No charge")}
+          >
+            <UnitInput
+              id="leavingChargePerYear"
+              suffix="/ year"
+              inputMode="decimal"
+              invalid={!!errors.leavingChargePerYear}
+              {...register("leavingChargePerYear", { setValueAs: asNumber })}
             />
           </SettingRow>
         </Panel>

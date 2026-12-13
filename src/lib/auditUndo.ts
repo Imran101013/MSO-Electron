@@ -76,6 +76,15 @@ export function undoKind(e: AuditLogEntry): UndoCheck {
     case "reserve_transactions":
       if (row.transaction_type === "opening") return no(OPENING);
       if (row.transaction_type === "profit_allocation") return no("This is the reserve fund's share of a profit distribution. Undo the distribution itself.");
+      if (row.transaction_type === "registration_fee") {
+        if (e.action === "insert") return no("A registration fee is paid in full when a member is added. If the member was added by mistake, delete them on the Members page: their fee goes with them.");
+        if (e.action === "delete") return no("This registration fee went with its member, who was deleted on the Members page.");
+        return no("A registration fee is dated on its member's joining date and moves with it. Change the joining date on the Members page (Edit).");
+      }
+      if (row.transaction_type === "membership_charge") {
+        if (e.action === "delete") return no("This leaving charge was taken back from the reserve fund when its member's settlement was undone.");
+        return no(SETTLEMENT);
+      }
       if (e.action === "insert") return { kind: "reserve-remove" };
       if (e.action === "delete") return { kind: "reserve-restore" };
       return no(NOT_HERE);
@@ -691,14 +700,17 @@ async function distributionUndo(d: Row, f: UndoFormat): Promise<Prepared> {
 }
 
 // ── A member leaving MSO (hooks/useMemberPayouts.ts): their savings less the year's absence charges,
-// the loans set off and the bank charge, paid out; the loans' balances and status; the day they left.
+// the leaving charge, the loans set off and the bank charge, paid out; the loans' balances and status;
+// the day they left. The leaving charge's reserve fund row goes with the payout (ON DELETE CASCADE),
+// so it can't be undone once the reserve fund has spent it.
 
 async function payoutUndo(p: Row, f: UndoFormat): Promise<Prepared> {
   const [cur] = await dbQuery<{
-    member_id: string; kind: string; payout_date: string; absence_charge: number; loan_offset: number; loan_paid_cash: number;
-    bank_charge: number; cheque_amount: number; later: number; later_payments: number; loan_ids: string[] | null;
+    member_id: string; kind: string; payout_date: string; absence_charge: number; membership_charge: number; loan_offset: number; loan_paid_cash: number;
+    bank_charge: number; cheque_amount: number; later: number; later_payments: number; loan_ids: string[] | null; reserve: number;
   }>(
-    `SELECT p.member_id, p.kind, p.payout_date::text AS payout_date, p.absence_charge, p.loan_offset, p.loan_paid_cash, p.bank_charge, p.cheque_amount,
+    `SELECT p.member_id, p.kind, p.payout_date::text AS payout_date, p.absence_charge, p.membership_charge, p.loan_offset, p.loan_paid_cash, p.bank_charge, p.cheque_amount,
+       (SELECT COALESCE(SUM(CASE WHEN r.transaction_type = 'expense' THEN -r.amount ELSE r.amount END), 0) FROM public.reserve_transactions r) AS reserve,
        (SELECT COUNT(*) FROM public.member_payouts x WHERE x.member_id = p.member_id AND x.created_at > p.created_at)::int AS later,
        (SELECT COUNT(*) FROM public.loan_installments i
           WHERE i.loan_id IN (SELECT (e->>'loan_id')::uuid FROM jsonb_array_elements(p.details->'loans') e)
@@ -713,10 +725,15 @@ async function payoutUndo(p: Row, f: UndoFormat): Promise<Prepared> {
   const name = await memberName(cur.member_id);
   if (Number(cur.later) > 0) return { reason: `A later payout to ${name} is recorded. Undo that one first.` };
   if (Number(cur.later_payments) > 0) return { reason: `A repayment was recorded on ${name}'s loan after this settlement. Undo that repayment first.` };
+  const charge = num(cur.membership_charge);
+  if (charge > 0 && num(cur.reserve) - charge < -0.005) {
+    return { reason: `Undoing this takes the ${f.money(charge)} leaving charge paid by ${name} back out of the reserve fund, which holds ${f.money(num(cur.reserve))} now, so it would go below zero. Undo the reserve expense that spent it first.` };
+  }
   const leaving = cur.kind === "leaving";
   const cheque = num(cur.cheque_amount);
   const parts = [
     num(cur.absence_charge) > 0 ? `the ${f.money(num(cur.absence_charge))} of absence charges` : "",
+    charge > 0 ? `the ${f.money(charge)} leaving charge (out of the reserve fund)` : "",
     num(cur.loan_offset) > 0 ? `the ${f.money(num(cur.loan_offset))} of loans set off against savings` : "",
     num(cur.loan_paid_cash) > 0 ? `the ${f.money(num(cur.loan_paid_cash))} of loans paid in cash` : "",
     num(cur.bank_charge) > 0 ? `the ${f.money(num(cur.bank_charge))} bank charge` : "",
@@ -736,6 +753,9 @@ async function payoutUndo(p: Row, f: UndoFormat): Promise<Prepared> {
                SELECT 1 FROM public.loan_installments i
                WHERE i.loan_id IN (SELECT (e->>'loan_id')::uuid FROM jsonb_array_elements(x.details->'loans') e)
                  AND i.created_at > x.created_at AND i.payout_id IS DISTINCT FROM x.id)
+             -- Taking the leaving charge back must not put the reserve fund below zero.
+             AND (SELECT COALESCE(SUM(CASE WHEN r.transaction_type = 'expense' THEN -r.amount ELSE r.amount END), 0) FROM public.reserve_transactions r)
+                 - x.membership_charge >= -0.005
            FOR UPDATE
          ),
          i AS (DELETE FROM public.loan_installments WHERE payout_id IN (SELECT id FROM p) RETURNING loan_id, amount),
@@ -750,7 +770,7 @@ async function payoutUndo(p: Row, f: UndoFormat): Promise<Prepared> {
          ),
          m AS (
            UPDATE public.members SET
-             total_budget = COALESCE(members.total_budget, 0) + p.absence_charge + p.loan_offset + p.bank_charge + p.cheque_amount,
+             total_budget = COALESCE(members.total_budget, 0) + p.absence_charge + p.membership_charge + p.loan_offset + p.bank_charge + p.cheque_amount,
              left_on = CASE WHEN p.kind = 'leaving' THEN NULL ELSE members.left_on END
            FROM p WHERE members.id = p.member_id RETURNING members.id
          ),

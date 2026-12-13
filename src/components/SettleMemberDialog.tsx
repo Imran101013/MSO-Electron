@@ -36,6 +36,14 @@ const CHOICES: { value: ShortfallChoice; title: string; note: string }[] = [
 
 const todayKey = () => format(new Date(), "yyyy-MM-dd");
 
+/** "10 years, 10 months and 27 days": the time in MSO, only the parts there are. */
+const spanText = (s: { years: number; months: number; days: number }) => {
+  const parts = ([[s.years, "year"], [s.months, "month"], [s.days, "day"]] as const)
+    .filter(([n]) => n > 0)
+    .map(([n, w]) => `${n} ${w}${n === 1 ? "" : "s"}`);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0] ?? "less than a day";
+};
+
 /** A field's label (MSO Ledger): 11px semibold above the control. */
 const fieldLabel = "text-label-sm text-foreground";
 
@@ -89,6 +97,7 @@ export default function SettleMemberDialog({ memberId, memberName, kind, open, o
       facts
         ? planSettlement(facts, {
             absenceFine: Number(settings.absencePenaltyPerMeeting) || 0,
+            leavingChargePerYear: Number(settings.leavingChargePerYear) || 0,
             bankChargeThreshold: Number(settings.bankChargeThreshold) || 0,
             bankCharge: Number(bankCharge.replace(/,/g, "")) || 0,
             shortfallChoice: choice,
@@ -98,7 +107,7 @@ export default function SettleMemberDialog({ memberId, memberName, kind, open, o
           })
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [facts, settings.absencePenaltyPerMeeting, settings.bankChargeThreshold, bankCharge, choice],
+    [facts, settings.absencePenaltyPerMeeting, settings.leavingChargePerYear, settings.bankChargeThreshold, bankCharge, choice],
   );
   const badBankCharge = bankCharge.trim() !== "" && !(Number(bankCharge.replace(/,/g, "")) >= 0);
 
@@ -136,7 +145,7 @@ export default function SettleMemberDialog({ memberId, memberName, kind, open, o
             <DialogTitle className="truncate">{title}</DialogTitle>
             <DialogDescription>
               {leaving
-                ? "Their savings are paid out by cheque, after their absence charges for the year so far, their loans and the bank's charge on the cheque."
+                ? "Their savings are paid out by cheque, after their absence charges for the year so far, the leaving charge for their years in MSO, their loans and the bank's charge on the cheque."
                 : "A balance credited after they left (their dividend at the AGM), paid out or collected; any loan still owed is set off first."}
             </DialogDescription>
           </div>
@@ -194,6 +203,15 @@ export default function SettleMemberDialog({ memberId, memberName, kind, open, o
                           tone={plan.absenceCharge > 0.005 ? "bad" : undefined}
                         />
                       )}
+                      {leaving && (
+                        <Line
+                          sign="−"
+                          label="Leaving charge for years in MSO"
+                          note={plan.membershipRate > 0.005 ? `${plan.membershipYears} year${plan.membershipYears === 1 ? "" : "s"} × ${amount(plan.membershipRate)}` : "none set in Settings"}
+                          value={amount(plan.membershipCharge)}
+                          tone={plan.membershipCharge > 0.005 ? "bad" : undefined}
+                        />
+                      )}
                       {plan.loans.map((l) => (
                         <Line
                           key={l.id}
@@ -222,6 +240,11 @@ export default function SettleMemberDialog({ memberId, memberName, kind, open, o
                 {leaving && plan.absences > 0 && (
                   <p className="figure text-body-sm text-muted-foreground">
                     Absent at the meetings of {plan.facts.absenceDates.map(day).join(", ")}. These charges are part of the {plan.facts.absenceYear} profit, shared at the next AGM.
+                  </p>
+                )}
+                {leaving && plan.membershipCharge > 0.005 && (
+                  <p className="figure text-body-sm text-muted-foreground">
+                    In MSO from {day(plan.facts.joinDate)} to {day(dateKey)}: {spanText(plan.membershipSpan)}, counted as {plan.membershipYears} year{plan.membershipYears === 1 ? "" : "s"} (any part of a year counts as a whole year). The leaving charge goes to the reserve fund.
                   </p>
                 )}
                 {plan.facts.pendingShareYear !== null && (
@@ -318,6 +341,7 @@ export default function SettleMemberDialog({ memberId, memberName, kind, open, o
                       On {day(dateKey)}:{" "}
                       {[
                         plan.absenceCharge > 0.005 ? `${money(plan.absenceCharge)} of absence charges` : "",
+                        plan.membershipCharge > 0.005 ? `a ${money(plan.membershipCharge)} leaving charge to the reserve fund (${plan.membershipYears} year${plan.membershipYears === 1 ? "" : "s"})` : "",
                         plan.loanOffset > 0.005 ? `${money(plan.loanOffset)} of loans set off against savings` : "",
                         plan.loanPaidCash > 0.005 ? `${money(plan.loanPaidCash)} of loans paid in cash` : "",
                         plan.bankCharge > 0.005 ? `${money(plan.bankCharge)} bank charge` : "",

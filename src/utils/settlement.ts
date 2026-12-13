@@ -6,7 +6,10 @@
  * - Their savings are paid out by cheque, after taking off:
  *   1. the absence charges for the meetings of the year so far that they were absent at (the charge
  *      per meeting in Settings). These are income of that year and part of its profit, shared at the
- *      following AGM like everyone else's charges;
+ *      following AGM like everyone else's charges; and the leaving charge (user, 13/12/2026): the rate
+ *      in Settings for each year they were in MSO, from their joining date to the leaving date, any
+ *      part of a year counting as a whole year. The same for everyone (the committee can't waive or
+ *      reduce it), with no maximum. It goes to the reserve fund, not the year's profit;
  *   2. everything they owe on their loans (late penalties charged up to the leaving date included),
  *      oldest loan first. The loans are set off against their savings: no money moves;
  *   3. the bank's charge on the cheque, when the cheque is above the limit in Settings.
@@ -24,6 +27,37 @@
 
 export type SettlementKind = "leaving" | "balance";
 export type ShortfallChoice = "paid" | "owing" | "defaulted";
+
+/** "yyyy-MM-dd" → a local date (no time zone shift). */
+const localDate = (key: string) => {
+  const [y, m, d] = key.slice(0, 10).split("-").map(Number);
+  return new Date(y, m - 1, d);
+};
+
+/**
+ * The years charged on leaving: every year begun in MSO counts in full. The leaving day is a day in
+ * MSO, so a member who joined on 15/03/2015 has 10 years up to 14/03/2025 and 11 from 15/03/2025.
+ * `span` is the time in MSO counted that way, e.g. { years: 10, months: 10, days: 27 }.
+ */
+export function yearsInMso(joinDate: string, leaveDate: string): { years: number; span: { years: number; months: number; days: number } } {
+  if (!joinDate || !leaveDate || leaveDate < joinDate) return { years: 0, span: { years: 0, months: 0, days: 0 } };
+  const start = localDate(joinDate);
+  const end = localDate(leaveDate);
+  end.setDate(end.getDate() + 1);
+  // Whole years, months and days from the joining date to the end of the leaving day.
+  let years = end.getFullYear() - start.getFullYear();
+  let months = end.getMonth() - start.getMonth();
+  let days = end.getDate() - start.getDate();
+  if (days < 0) {
+    months -= 1;
+    days += new Date(end.getFullYear(), end.getMonth(), 0).getDate();
+  }
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+  return { years: years + (months > 0 || days > 0 ? 1 : 0), span: { years, months, days } };
+}
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const EPS = 0.005;
@@ -69,6 +103,8 @@ export interface SettlementFacts {
 
 export interface SettlementOptions {
   absenceFine: number;
+  /** The leaving charge for each year in MSO (Settings). */
+  leavingChargePerYear: number;
   bankChargeThreshold: number;
   /** The bank's charge on the cheque, as typed. */
   bankCharge: number;
@@ -95,7 +131,13 @@ export interface SettlementPlan {
   absenceFine: number;
   /** Absences × the charge per meeting (leaving only). */
   absenceCharge: number;
-  /** Savings less the absence charges. */
+  /** The years in MSO charged on leaving (a year begun counts in full), with the time in MSO. */
+  membershipYears: number;
+  membershipSpan: { years: number; months: number; days: number };
+  membershipRate: number;
+  /** The leaving charge: years × rate, taken from their savings into the reserve fund (leaving only). */
+  membershipCharge: number;
+  /** Savings less the absence charges and the leaving charge. */
   available: number;
   loans: SettlementLoanLine[];
   loansOwed: number;
@@ -127,7 +169,10 @@ export function planSettlement(facts: SettlementFacts, opts: SettlementOptions):
   const absenceFine = r2(Math.max(0, Number(opts.absenceFine) || 0));
   const absences = leaving ? facts.absenceDates.length : 0;
   const absenceCharge = r2(absences * absenceFine);
-  const available = r2(facts.savings - absenceCharge);
+  const membershipRate = leaving ? r2(Math.max(0, Number(opts.leavingChargePerYear) || 0)) : 0;
+  const { years: membershipYears, span: membershipSpan } = leaving ? yearsInMso(facts.joinDate, date) : { years: 0, span: { years: 0, months: 0, days: 0 } };
+  const membershipCharge = r2(membershipYears * membershipRate);
+  const available = r2(facts.savings - absenceCharge - membershipCharge);
 
   // Loans are cleared from the savings oldest first.
   let toSetOff = Math.max(0, available);
@@ -179,6 +224,10 @@ export function planSettlement(facts: SettlementFacts, opts: SettlementOptions):
     absences,
     absenceFine,
     absenceCharge,
+    membershipYears,
+    membershipSpan,
+    membershipRate,
+    membershipCharge,
     available,
     loans,
     loansOwed,

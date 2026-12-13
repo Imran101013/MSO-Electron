@@ -20,7 +20,10 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useAuth } from "@/contexts/AuthContext";
 import { format } from "date-fns";
 import { DatePicker } from "@/components/ui/date-picker";
-import { useMembers, memberHasRecords, DbMember } from "@/hooks/useMembers";
+import { useMembers, memberHasRecords, DbMember, type AddedMember } from "@/hooks/useMembers";
+import { useOrganization } from "@/contexts/OrganizationContext";
+import { useBooksConfig } from "@/lib/books";
+import { dbQuery } from "@/lib/db";
 import { PHOTO_ACCEPT, photoFromFile } from "@/lib/memberPhoto";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -86,7 +89,7 @@ export default function Members() {
   const [open, setOpen] = useState(false);
   const [editingMember, setEditingMember] = useState<DbMember | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [memberToDelete, setMemberToDelete] = useState<(DbMember & { hasRecords: boolean }) | null>(null);
+  const [memberToDelete, setMemberToDelete] = useState<(DbMember & { hasRecords: boolean; fee: number }) | null>(null);
   const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
   const [statementsOpen, setStatementsOpen] = useState(false);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
@@ -99,6 +102,10 @@ export default function Members() {
   const photoInput = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
   const { settings } = useSettings();
+  // The shared records (Reserve Fund, Dashboard, reports) load once: refreshed after a member is
+  // added, changed or deleted, since a registration fee moves the reserve fund with them.
+  const { refreshData } = useOrganization();
+  const { config: books } = useBooksConfig();
   const membersPerPage = settings.membersPerPage || ORGANIZATION_CONFIG.MEMBERS_PER_PAGE;
 
   const activeMembers = members.filter((m) => !m.left_on);
@@ -118,7 +125,7 @@ export default function Members() {
     defaultValues: { name: "", fatherName: "", dob: undefined, cnic: "", phone: "", address: DEFAULT_MEMBER_ADDRESS, joinDate: undefined, profilePicture: "" },
   });
 
-  const sendMemberDetailsViaWhatsApp = async (member: DbMember) => {
+  const sendMemberDetailsViaWhatsApp = async (member: AddedMember) => {
     if (!member.phone) {
       toast({ title: "No phone number", description: "Cannot WhatsApp member details without a phone number.", variant: "destructive" });
       return;
@@ -128,7 +135,9 @@ export default function Members() {
       toast({ title: "Invalid phone", description: "Please enter a valid phone number.", variant: "destructive" });
       return;
     }
-    const message = `Hello ${member.name}, your membership details have been recorded.\n\nName: ${member.name}\nFather: ${member.father_name}\nCNIC: ${member.cnic || "N/A"}\nPhone: ${member.phone}\nAddress: ${member.address || "N/A"}\nJoin Date: ${member.join_date}`;
+    const fee = Number(member.registration_fee) || 0;
+    const feeLine = fee > 0 ? `\nRegistration fee received: ${settings.currency} ${fee.toLocaleString()}` : "";
+    const message = `Hello ${member.name}, your membership details have been recorded.\n\nName: ${member.name}\nFather: ${member.father_name}\nCNIC: ${member.cnic || "N/A"}\nPhone: ${member.phone}\nAddress: ${member.address || "N/A"}\nJoin Date: ${member.join_date}${feeLine}`;
     const encoded = encodeURIComponent(message);
     const url = `https://api.whatsapp.com/send?phone=${phone}&text=${encoded}`;
     const api = (window as unknown as { electronAPI?: { openExternal?: (url: string) => Promise<unknown> } }).electronAPI;
@@ -145,15 +154,20 @@ export default function Members() {
       address: data.address, dob: data.dob ? format(data.dob, "yyyy-MM-dd") : null,
       join_date: format(data.joinDate, "yyyy-MM-dd"), profile_picture: data.profilePicture,
     };
+    let saved = false;
     if (editingMember) {
-      await updateMember(editingMember.id, formData);
+      saved = await updateMember(editingMember.id, formData);
     } else {
       const createdMember = await addMember(formData);
+      saved = !!createdMember;
       if (createdMember) {
         await sendMemberDetailsViaWhatsApp(createdMember);
       }
     }
     setIsSubmitting(false);
+    // Not saved: the form stays open with what was typed, and the message says why.
+    if (!saved) return;
+    refreshData().catch(() => {});
     form.reset();
     setOpen(false);
     setEditingMember(null);
@@ -175,11 +189,18 @@ export default function Members() {
   // dialog explains Leaves MSO instead.
   const handleDeleteClick = async (member: DbMember) => {
     const hasRecords = await memberHasRecords(member.id).catch(() => true);
-    setMemberToDelete({ ...member, hasRecords });
+    const [fee] = await dbQuery<{ amount: number }>(
+      "SELECT amount FROM public.reserve_transactions WHERE member_id = $1 AND transaction_type = 'registration_fee'",
+      [member.id],
+    ).catch(() => []);
+    setMemberToDelete({ ...member, hasRecords, fee: Number(fee?.amount) || 0 });
     setDeleteDialogOpen(true);
   };
   const handleDeleteConfirm = async () => {
-    if (memberToDelete && !memberToDelete.hasRecords) { await deleteMember(memberToDelete.id, memberToDelete.name); setMemberToDelete(null); }
+    if (memberToDelete && !memberToDelete.hasRecords) {
+      if (await deleteMember(memberToDelete.id, memberToDelete.name)) refreshData().catch(() => {});
+      setMemberToDelete(null);
+    }
     setDeleteDialogOpen(false);
   };
   const openLeaving = () => {
@@ -217,6 +238,17 @@ export default function Members() {
   };
 
   const day = (key: string) => format(new Date(key), settings.dateFormat);
+
+  // Under the Add Member form: the registration fee the new member pays (hooks/useMembers.ts).
+  const joinPicked = form.watch("joinDate");
+  const feeNote: ReactNode = (() => {
+    if (editingMember) return null;
+    const fee = Number(settings.registrationFee) || 0;
+    if (fee <= 0) return "No registration fee is set (Settings)";
+    const join = joinPicked ? format(joinPicked, "yyyy-MM-dd") : null;
+    if (books.cutoverDate && join && join <= books.cutoverDate) return "No registration fee: joined on or before the cut-over (paper registers)";
+    return <>Registration fee <span className="figure font-semibold text-foreground">{settings.currency} {fee.toLocaleString()}</span>, paid in full on joining, goes to the reserve fund</>;
+  })();
 
   if (isLoading) return <div className="flex items-center justify-center h-64"><Loader2 className="w-8 h-8 animate-spin text-tone" /></div>;
 
@@ -296,11 +328,14 @@ export default function Members() {
                         </div>
                       </FieldGroup>
                     </div>
-                    <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-muted/50 px-5 py-3">
-                      <Button type="button" variant="outline" onClick={() => handleDialogClose(false)}>Cancel</Button>
-                      <Button type="submit" disabled={isSubmitting}>
-                        {isSubmitting ? <><Loader2 className="animate-spin" />{editingMember ? "Updating…" : "Adding…"}</> : editingMember ? "Update Member" : "Add Member"}
-                      </Button>
+                    <div className="flex shrink-0 items-center justify-end gap-3 border-t border-border bg-muted/50 px-5 py-3">
+                      {feeNote && <p className="mr-auto min-w-0 text-body-sm text-muted-foreground">{feeNote}</p>}
+                      <div className="flex shrink-0 gap-2">
+                        <Button type="button" variant="outline" onClick={() => handleDialogClose(false)}>Cancel</Button>
+                        <Button type="submit" disabled={isSubmitting}>
+                          {isSubmitting ? <><Loader2 className="animate-spin" />{editingMember ? "Updating…" : "Adding…"}</> : editingMember ? "Update Member" : "Add Member"}
+                        </Button>
+                      </div>
                     </div>
                   </form>
                 </Form>
@@ -430,7 +465,10 @@ export default function Members() {
           </AlertDialogContent>
         ) : (
           <AlertDialogContent className="max-w-md">
-            <AlertDialogHeader><AlertDialogTitle>Delete Member</AlertDialogTitle><AlertDialogDescription>Delete {memberToDelete?.name}? Nothing is recorded for them yet, so only the member's details are removed. This can't be undone.</AlertDialogDescription></AlertDialogHeader>
+            <AlertDialogHeader><AlertDialogTitle>Delete Member</AlertDialogTitle><AlertDialogDescription>
+              Delete {memberToDelete?.name}? Nothing is recorded for them yet, so only the member's details are removed
+              {memberToDelete?.fee ? <>, with their registration fee of <span className="figure">{settings.currency} {memberToDelete.fee.toLocaleString()}</span>, which comes out of the reserve fund</> : null}. This can't be undone.
+            </AlertDialogDescription></AlertDialogHeader>
             <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={handleDeleteConfirm} className={buttonVariants({ variant: "destructive" })}><Trash2 /> Delete</AlertDialogAction></AlertDialogFooter>
           </AlertDialogContent>
         )}

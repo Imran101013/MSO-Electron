@@ -7,6 +7,11 @@ export const ORGANIZATION_CONFIG = {
   RESERVE_PERCENT_OF_PROFIT: 30,
   // The bank takes a charge on a cheque withdrawal above this amount (loans, reserve expenses).
   BANK_CHARGE_THRESHOLD: 50000,
+  // Paid in full by each new member on joining, into the reserve fund. 0 = no fee until one is set in Settings.
+  REGISTRATION_FEE: 0,
+  // Taken from a leaving member's savings for each year they were in MSO (a year begun counts in
+  // full), into the reserve fund. 0 = no charge until one is set in Settings.
+  LEAVING_CHARGE_PER_YEAR: 0,
 
   // Pagination settings
   MEMBERS_PER_PAGE: 5,

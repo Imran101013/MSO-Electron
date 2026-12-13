@@ -303,7 +303,7 @@ async function seedInApp(D) {
 
   try {
     const S0 = live.settings;
-    log(`Settings: late penalty ${money(S0.latePenaltyPerMonth)}/month, absence charge ${money(S0.absencePenaltyPerMeeting)}, reserve share ${S0.reservePercent}%, bank charge above ${money(S0.bankChargeThreshold)}`);
+    log(`Settings: late penalty ${money(S0.latePenaltyPerMonth)}/month, absence charge ${money(S0.absencePenaltyPerMeeting)}, reserve share ${S0.reservePercent}%, bank charge above ${money(S0.bankChargeThreshold)}, registration fee ${money(S0.registrationFee ?? 0)}, leaving charge ${money(S0.leavingChargePerYear ?? 0)} a year`);
 
     // ── Cut-over and opening balances (Settings -> Moving from the paper registers), the week
     // before the first meeting kept in the app
@@ -467,6 +467,7 @@ async function seedInApp(D) {
         const facts = await loadSettlementFacts(memberId[lv.member], lv.date, 'leaving', S0.dateFormat);
         const plan = planSettlement(facts, {
           absenceFine: live.settings.absencePenaltyPerMeeting,
+          leavingChargePerYear: live.settings.leavingChargePerYear ?? 0,
           bankChargeThreshold: live.settings.bankChargeThreshold,
           bankCharge: lv.bankCharge || 0,
           shortfallChoice: lv.shortfall || null,
@@ -478,7 +479,7 @@ async function seedInApp(D) {
         if (!plan.bankChargeApplies && lv.bankCharge) throw new Error(`${lv.member} leaving: the cheque is not above the bank-charge limit`);
         await recordSettlement(plan, lv.chequeNo || '', lv.notes || '');
         leftOn[lv.member] = lv.date;
-        log(`${lv.date} ${facts.name} left MSO: cheque ${money(plan.chequeAmount)} after ${money(plan.absenceCharge)} absence charges and ${money(plan.loanOffset)} of loans${plan.loansLeft > 0 ? `, ${money(plan.loansLeft)} still owing` : ''}`);
+        log(`${lv.date} ${facts.name} left MSO: cheque ${money(plan.chequeAmount)} after ${money(plan.absenceCharge)} absence charges, ${money(plan.membershipCharge)} leaving charge (${plan.membershipYears} years) and ${money(plan.loanOffset)} of loans${plan.loansLeft > 0 ? `, ${money(plan.loansLeft)} still owing` : ''}`);
       }
 
       // An AGM marked `distribute` in data.cjs shares out the profit of the year in the registers, as

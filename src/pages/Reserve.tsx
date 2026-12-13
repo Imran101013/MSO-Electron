@@ -112,7 +112,7 @@ export default function Reserve() {
         <div className="min-w-0">
           <h1 className="font-headline text-headline-lg text-foreground">Reserve Fund</h1>
           <p className="text-body-md text-muted-foreground">
-            Receives {settings.reservePercent}% of each year's profit plus donations, and pays the organisation's expenses&nbsp;· <AmountsNote />
+            Receives {settings.reservePercent}% of each year's profit, donations, new members' registration fees and leaving members' charges, and pays the organisation's expenses&nbsp;· <AmountsNote />
           </p>
         </div>
 
@@ -278,7 +278,7 @@ export default function Reserve() {
               summary={yearSummary}
               renderRows={(rows) => rows.map((tx) => {
                 const isInflow = tx.type !== "expense";
-                const label = tx.type === "expense" ? "Expense" : tx.type === "profit_allocation" ? "Profit Share" : tx.type === "opening" ? "Brought forward" : "Deposit";
+                const label = tx.type === "expense" ? "Expense" : tx.type === "profit_allocation" ? "Profit Share" : tx.type === "opening" ? "Brought forward" : tx.type === "registration_fee" ? "Registration fee" : tx.type === "membership_charge" ? "Leaving charge" : "Deposit";
                 return (
                   <TableRow key={tx.id}>
                     <TableCell className="figure pl-4 text-muted-foreground">

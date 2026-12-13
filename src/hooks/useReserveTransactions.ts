@@ -11,6 +11,10 @@ export interface DbReserveTransaction {
   donor_name: string | null;
   notes: string | null;
   transaction_date: string;
+  /** A registration fee's (hooks/useMembers.ts) or leaving charge's member; null for every other entry. */
+  member_id: string | null;
+  /** A leaving charge's settlement (hooks/useMemberPayouts.ts), which it goes with if undone. */
+  payout_id: string | null;
   created_at: string;
 }
 
@@ -72,12 +76,10 @@ export function useReserveTransactions() {
     }
   };
 
+  // Expenses take from the fund; everything else (donations, registration fees, leaving charges, the
+  // profit share, the balance brought forward) adds to it.
   const getReserveFundTotal = () => {
-    return transactions.reduce((total, tx) => {
-      if (tx.transaction_type === "donation" || tx.transaction_type === "profit_allocation" || tx.transaction_type === "opening") return total + Number(tx.amount);
-      if (tx.transaction_type === "expense") return total - Number(tx.amount);
-      return total;
-    }, 0);
+    return transactions.reduce((total, tx) => total + (tx.transaction_type === "expense" ? -Number(tx.amount) : Number(tx.amount)), 0);
   };
 
   useEffect(() => { fetchTransactions(); }, []);

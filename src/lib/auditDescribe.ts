@@ -56,6 +56,8 @@ const RESERVE_TYPE: Record<string, string> = {
   expense: "Expense",
   profit_allocation: "Share of the year's profit",
   opening: "Balance brought forward from the paper registers",
+  registration_fee: "Registration fee (paid on joining)",
+  membership_charge: "Leaving charge (years in MSO)",
 };
 const PAYOUT_KIND: Record<string, string> = { leaving: "Left MSO", balance: "Balance after leaving" };
 const SHORTFALL: Record<string, string> = {
@@ -86,6 +88,7 @@ const FIELDS: Record<string, Spec[]> = {
   member_payouts: [
     ["member_id", "Member", "member"], ["kind", "Settlement", "payoutKind"], ["payout_date", "Date", "day"],
     ["savings_before", "Savings before", "money"], ["absences", "Absences this year", "number"], ["absence_charge", "Absence charges taken from savings", "money"],
+    ["membership_years", "Years in MSO charged", "number"], ["membership_rate", "Leaving charge per year", "money"], ["membership_charge", "Leaving charge (to the reserve fund)", "money"],
     ["loans_owed", "Owed on loans", "money"], ["loan_offset", "Loans set off against savings", "money"], ["loan_paid_cash", "Rest of the loans paid in cash", "money"],
     ["loans_left", "Still owed on loans", "money"], ["shortfall_choice", "Committee's decision on the rest", "shortfall"],
     ["bank_charge", "Bank charge on the cheque", "money"], ["cheque_amount", "Paid to the member", "cheque"], ["cheque_no", "Cheque no.", "text"], ["notes", "Notes", "text"],
@@ -211,6 +214,14 @@ export function describeEntry(e: AuditLogEntry, f: Format): EntryDescription {
       return say(`Instalment plan line ${ACTION_LABEL[e.action].toLowerCase()}`, `Instalment ${text(r.installment_number)} of ${loanName}: ${money(r.due_amount)} due ${day(r.due_date)}`);
     case "reserve_transactions": {
       const type = text(r.transaction_type);
+      if (type === "registration_fee") {
+        const who = e.member_name ?? (text(r.donor_name) || "a member no longer in the records");
+        return say(removed ? "Registration fee removed" : e.action === "update" ? "Registration fee changed" : "Registration fee", `${money(r.amount)} paid by ${who} on joining MSO, ${day(r.transaction_date)}; in the reserve fund`);
+      }
+      if (type === "membership_charge") {
+        const who = e.member_name ?? (text(r.donor_name) || "a member no longer in the records");
+        return say(removed ? "Leaving charge taken back" : e.action === "update" ? "Leaving charge changed" : "Leaving charge", `${money(r.amount)} from ${who}'s savings on leaving MSO, ${day(r.transaction_date)}${text(r.notes) ? ` (${text(r.notes)})` : ""}; in the reserve fund`);
+      }
       const label = isBankCharge(r) ? "Bank charge (reserve fund)" : type === "donation" ? "Reserve donation" : type === "expense" ? "Reserve expense" : type === "profit_allocation" ? "Reserve share of profit" : type === "opening" ? "Opening reserve balance" : "Reserve entry";
       // The Reserve page calls the name "Source" for a donation and "Spent at" for an expense.
       const who = text(r.donor_name) ? (type === "donation" ? `from ${text(r.donor_name)}` : type === "expense" ? `spent at ${text(r.donor_name)}` : text(r.donor_name)) : "";
@@ -235,6 +246,7 @@ export function describeEntry(e: AuditLogEntry, f: Format): EntryDescription {
       const paid = cheque > 0 ? `cheque of ${money(cheque)}` : cheque < 0 ? `${money(-cheque)} received from them` : "nothing paid out";
       const extra = [
         num(r.absence_charge) > 0 ? `${money(r.absence_charge)} absence charges` : "",
+        num(r.membership_charge) > 0 ? `${money(r.membership_charge)} leaving charge` : "",
         num(r.loan_offset) > 0 ? `${money(r.loan_offset)} of loans set off` : "",
         num(r.bank_charge) > 0 ? `${money(r.bank_charge)} bank charge` : "",
       ].filter(Boolean).join(", ");

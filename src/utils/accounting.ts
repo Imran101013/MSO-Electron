@@ -13,12 +13,14 @@
  *   Late penalty charged      Loans              / Penalty income
  *   Loan repayment            Cash               / Loans (the whole repayment; never split)
  *   Reserve donation          Cash               / Reserve fund
+ *   Registration fee          Cash               / Reserve fund (paid by a new member on joining)
  *   Reserve expense           Reserve fund       / Cash
  *   Bank profit received      Cash               / Bank profit income
  *   Profit to members         Accumulated surplus/ Members' savings
  *   Profit to reserve         Accumulated surplus/ Reserve fund
  *   Member leaves MSO:
  *     Absence charges so far  Members' savings   / Accumulated surplus (part of that year's profit)
+ *     Leaving charge          Members' savings   / Reserve fund (the rate for each year in MSO)
  *     Loan set off            Members' savings   / Loans (no money moves)
  *     Cheque paid out         Members' savings   / Cash (the bank's charge on it too)
  *
@@ -227,6 +229,8 @@ export type EntryKind =
   | "contribution"
   | "repayment"
   | "donation"
+  /** Paid in full by a new member on joining, into the reserve fund (not their savings). */
+  | "registration_fee"
   | "disbursement"
   | "expense"
   | "bank_profit"
@@ -239,6 +243,9 @@ export type EntryKind =
   | "opening_profit"
   /** A member who left MSO: their absence charges for the year so far, taken from their savings. */
   | "leaving_charge"
+  /** A member who left MSO: the leaving charge for their years in MSO, from their savings to the
+   *  reserve fund (no money moves). Posted from the settlement; its reserve fund row is not posted. */
+  | "membership_charge"
   /** A member who left MSO: a loan cleared from their savings (no money moves). */
   | "loan_offset"
   /** Savings paid out to a member who left MSO (the cheque, and the bank's charge on it), or a
@@ -258,8 +265,10 @@ const KIND_ORDER: Record<EntryKind, number> = {
   opening_profit: 10,
   bank_charge: 11,
   leaving_charge: 12,
-  loan_offset: 13,
-  payout: 14,
+  membership_charge: 13,
+  loan_offset: 14,
+  payout: 15,
+  registration_fee: 3,
 };
 
 export const KIND_LABELS: Record<EntryKind, string> = {
@@ -275,18 +284,21 @@ export const KIND_LABELS: Record<EntryKind, string> = {
   opening_profit: "Profit not yet shared, from the paper registers",
   bank_charge: "Bank charge on a loan withdrawal",
   leaving_charge: "Absence charges of a member who left",
+  membership_charge: "Leaving charge for years in MSO",
   loan_offset: "Loan set off against savings",
   payout: "Savings paid out to a member who left",
+  registration_fee: "Registration fee",
 };
 
 /** What a ledger entry does to the member's savings: contributions and dividends add to them; the
- *  absence charges, loans set off and payouts of a member who left take from them. */
+ *  absence charges, leaving charge, loans set off and payouts of a member who left take from them. */
 export function savingsEffect(e: Pick<LedgerEntry, "kind" | "amount">): number {
   switch (e.kind) {
     case "contribution":
     case "profit_member":
       return e.amount;
     case "leaving_charge":
+    case "membership_charge":
     case "loan_offset":
     case "payout":
       return -e.amount;
@@ -296,7 +308,7 @@ export function savingsEffect(e: Pick<LedgerEntry, "kind" | "amount">): number {
 }
 
 /** The kinds that change a member's savings, for their savings account. */
-export const SAVINGS_KINDS: ReadonlySet<EntryKind> = new Set<EntryKind>(["contribution", "profit_member", "leaving_charge", "loan_offset", "payout"]);
+export const SAVINGS_KINDS: ReadonlySet<EntryKind> = new Set<EntryKind>(["contribution", "profit_member", "leaving_charge", "membership_charge", "loan_offset", "payout"]);
 
 /**
  * A member's dividend from a distribution: their full share, before the absence charges taken from
@@ -380,6 +392,8 @@ export interface Movements {
   loanOffsets: number;
   /** Absence charges taken from members who left MSO, for the year so far (income). */
   leavingCharges: number;
+  /** Leaving charges for their years in MSO, taken from the savings of members who left (reserve fund). */
+  membershipCharges: number;
   /** Savings paid out to members who left MSO, the bank's charges on the cheques included, less any
    *  balance received from them. */
   paidOut: number;
@@ -392,6 +406,8 @@ export interface Movements {
   /** Penalties on loans repaid in full in the period. */
   penaltiesReceived: number;
   donations: number;
+  /** Registration fees paid by new members on joining (reserve fund). */
+  registrationFees: number;
   expenses: number;
   bankProfit: number;
   /** Loan interest and penalties the paper registers collected in their last year, not yet shared. */
@@ -683,6 +699,19 @@ export function buildBooks(input: AccountingInput): Books {
           amount: charge,
         });
       }
+      const membership = r2(Number(p.membershipCharge) || 0);
+      if (membership > EPS) {
+        const years = Number(p.membershipYears) || 0;
+        const rate = Number(p.membershipRate) || 0;
+        entries.push({
+          ...line,
+          kind: "membership_charge",
+          particulars: `Leaving charge for ${years} year${years === 1 ? "" : "s"} in MSO${rate ? ` (${years} x ${rate.toLocaleString("en-US")})` : ""} - to the reserve fund`,
+          detail: `${years} year${years === 1 ? "" : "s"} in MSO`,
+          sourceId: `${p.id}-membership`,
+          amount: membership,
+        });
+      }
       const bank = r2(Number(p.bankCharge) || 0);
       if (bank > EPS) {
         entries.push({
@@ -721,6 +750,13 @@ export function buildBooks(input: AccountingInput): Books {
     } else if (t.type === "profit_allocation" || (t.donorName || "").trim().toLowerCase() === LEGACY_RESERVE_SHARE) {
       const yearEnd = (t.donorName || "").trim().toLowerCase() === YEAR_END_SOURCE;
       entries.push({ ...base, date, kind: "profit_reserve", voucher: "", particulars: yearEnd && t.notes ? t.notes : "Reserve share of bank profit", detail, sourceId: t.id, amount });
+    } else if (t.type === "registration_fee") {
+      // The name is the member's as it is now (OrganizationContext), so the books follow a renamed member.
+      const mr = t.memberId ? memberById.get(t.memberId) : undefined;
+      entries.push({ ...base, date, kind: "registration_fee", voucher: "", particulars: "Registration fee on joining MSO", detail: mr?.name ?? t.donorName ?? "", sourceId: t.id, memberId: t.memberId, memberName: mr?.name ?? t.donorName, amount, cashIn: amount });
+    } else if (t.type === "membership_charge") {
+      // Posted from its settlement (above), with the member's savings; this row is the reserve fund's copy.
+      continue;
     } else if (t.type === "opening") {
       entries.push({ ...base, date, kind: "donation", voucher: "", particulars: "Reserve balance brought forward from the paper registers", detail: "", sourceId: t.id, amount, cashIn: amount });
     } else {
@@ -833,7 +869,7 @@ export function buildBooks(input: AccountingInput): Books {
   const jvByPayout = new Map<string, string>();
   for (const e of entries) {
     if (e.kind === "profit_member") continue;
-    if (e.kind === "leaving_charge" || e.kind === "loan_offset") {
+    if (e.kind === "leaving_charge" || e.kind === "membership_charge" || e.kind === "loan_offset") {
       const id = e.payoutId ?? e.sourceId;
       if (!jvByPayout.has(id)) jvByPayout.set(id, `JV-${pad(++jv, 4)}`);
       e.voucher = jvByPayout.get(id) as string;
@@ -945,7 +981,7 @@ export function buildBooks(input: AccountingInput): Books {
     const allowance = allowanceAt(asAt);
     const netLoans = r2(loansReceivable - allowance);
     const savings = sum(es, savingsEffect);
-    const reserve = r2(of("donation") + of("profit_reserve") - of("expense"));
+    const reserve = r2(of("donation") + of("registration_fee") + of("membership_charge") + of("profit_reserve") - of("expense"));
     const surplus = r2(of("disbursement", (e) => e.interest) + of("penalty_charge", (e) => e.penalty) + of("bank_profit") + of("opening_profit") + of("leaving_charge") - of("profit_member") - of("profit_reserve") - allowance);
     const totalAssets = r2(cash + netLoans);
     const totalFunds = r2(savings + reserve + surplus);
@@ -963,12 +999,14 @@ export function buildBooks(input: AccountingInput): Books {
       repayments: of("repayment"),
       loanOffsets: of("loan_offset"),
       leavingCharges: of("leaving_charge"),
+      membershipCharges: of("membership_charge"),
       paidOut: of("payout"),
       interestIncome: of("disbursement", (e) => e.interest),
       penaltyIncome: of("penalty_charge", (e) => e.penalty),
       interestReceived: sum(paidInPeriod, (l) => l.interest),
       penaltiesReceived: sum(paidInPeriod, (l) => l.penaltyTotal),
       donations: of("donation"),
+      registrationFees: of("registration_fee"),
       expenses: of("expense"),
       bankProfit: of("bank_profit"),
       openingProfit: of("opening_profit"),
@@ -1012,6 +1050,20 @@ export function buildBooks(input: AccountingInput): Books {
           sum(loans, (l) => l.systemOutstanding),
           sum(loans, ledgerOwed),
           mismatched.length ? `Differences on ${mismatched.map((l) => l.loanNo).join(", ")}.` : undefined,
+        ),
+      );
+    }
+    // Leaving charges are posted from the settlements; the reserve fund's own rows (the Reserve page,
+    // and the balance an expense is checked against) must hold the same amounts.
+    const chargesPosted = sum(entries.filter((e) => e.kind === "membership_charge" && e.date <= asAt), (e) => e.amount);
+    const chargesInFund = sum(input.reserveTransactions.filter((t) => t.type === "membership_charge" && dayKey(t.date) <= asAt), (t) => r2(Number(t.amount) || 0));
+    if (chargesPosted > EPS || chargesInFund > EPS) {
+      out.push(
+        check(
+          "Leaving charges: settlements vs. reserve fund entries",
+          chargesPosted,
+          chargesInFund,
+          "Each settlement's leaving charge has one reserve fund entry; a difference means one is missing or was changed outside the settlement.",
         ),
       );
     }

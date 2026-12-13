@@ -183,6 +183,7 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                           `Contributions ${amount(record.contributionsTotal)}`,
                           record.profitTotal > 0 ? `+ profit ${amount(record.profitTotal)}` : "",
                           record.absenceChargesTotal > 0 ? `− absence charges ${amount(record.absenceChargesTotal)}` : "",
+                          record.leavingChargeTotal > 0 ? `− leaving charge ${amount(record.leavingChargeTotal)}` : "",
                           record.loanOffsetTotal > 0 ? `− loans set off ${amount(record.loanOffsetTotal)}` : "",
                           Math.abs(record.paidOutTotal) > 0.005 ? `${record.paidOutTotal > 0 ? "− paid out" : "+ received"} ${amount(Math.abs(record.paidOutTotal))}` : "",
                           record.bankChargesTotal > 0 ? `− bank charge ${amount(record.bankChargesTotal)}` : "",
@@ -230,7 +231,9 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                 <Detail label="Member since" value={`${day(record.member.join_date)} · ${durationSince(record.member.join_date)}`} figure />
                 <Detail label="Phone" value={record.member.phone || "—"} mono />
                 <Detail label="CNIC number" value={record.member.cnic || "—"} mono />
-                <Detail label="Address" value={record.member.address || "—"} />
+                {/* Paid on joining into the reserve fund, so not in their savings; none for members from the paper registers. */}
+                <Detail label="Registration fee" value={record.registrationFee ? `${amount(record.registrationFee.amount)} · ${day(record.registrationFee.date)}` : "—"} figure />
+                <Detail label="Address" value={record.member.address || "—"} className="col-span-2 sm:col-span-3 lg:col-span-6" />
               </dl>
 
               {/* Records */}
@@ -322,6 +325,7 @@ function savingsLabel(s: SavingsEntry): string {
     case "absence": return `Absence charges${s.year ? ` for ${s.year}` : ""}`;
     case "opening": return "Brought forward";
     case "leaving-charge": return s.year ? `Absence charges for ${s.year} so far, on leaving` : "Absence charges, on leaving";
+    case "membership-charge": return s.years ? `Leaving charge for ${s.years} year${s.years === 1 ? "" : "s"} in MSO, to the reserve fund` : "Leaving charge, to the reserve fund";
     case "loan-offset": return "Loans set off against savings";
     case "bank-charge": return "Bank charge on the cheque";
     case "payout": return s.amount > 0 ? "Received from the member" : "Paid out by cheque";
@@ -329,10 +333,11 @@ function savingsLabel(s: SavingsEntry): string {
   }
 }
 
-/** ", after 1,500 of absence charges, 34,500 of loans set off and the 300 bank charge" (only the parts there were). */
+/** ", after 1,500 of absence charges, the 5,500 leaving charge, 34,500 of loans set off and the 300 bank charge" (only the parts there were). */
 function afterCharges(p: MemberRecord["payouts"][number], amount: (v: number) => string) {
   const parts = [
     p.absenceCharge > 0 ? `${amount(p.absenceCharge)} of absence charges` : "",
+    p.membershipCharge > 0 ? `the ${amount(p.membershipCharge)} leaving charge (${p.membershipYears} year${p.membershipYears === 1 ? "" : "s"})` : "",
     p.loanOffset > 0 ? `${amount(p.loanOffset)} of loans set off` : "",
     p.bankCharge > 0 ? `the ${amount(p.bankCharge)} bank charge` : "",
   ].filter(Boolean);
@@ -491,9 +496,9 @@ function SummaryTile({ label, value, sub, tone, color }: { label: string; value:
   );
 }
 
-function Detail({ label, value, mono, figure }: { label: string; value: string; mono?: boolean; figure?: boolean }) {
+function Detail({ label, value, mono, figure, className }: { label: string; value: string; mono?: boolean; figure?: boolean; className?: string }) {
   return (
-    <div className="min-w-0">
+    <div className={cn("min-w-0", className)}>
       <dt className="text-body-sm text-muted-foreground">{label}</dt>
       <dd className={cn("break-words text-foreground", mono ? "font-mono text-mono-sm" : "text-label-lg", (mono || figure) && "figure")}>{value}</dd>
     </div>

@@ -747,7 +747,10 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
   const loanIncome = r2(mv.interestIncome + mv.penaltyIncome);
   const genSurplus = r2(loanIncome + mv.bankProfit + mv.openingProfit + mv.leavingCharges - mv.impairment);
   const genIncome = r2(loanIncome + mv.bankProfit + mv.openingProfit + mv.leavingCharges);
-  const resSurplus = r2(mv.donations - mv.expenses);
+  // The reserve fund's income: donations, the registration fees new members pay on joining, and the
+  // leaving charges taken from the savings of members who left.
+  const resIncome = r2(mv.donations + mv.registrationFees + mv.membershipCharges);
+  const resSurplus = r2(resIncome - mv.expenses);
   r.statement(
     [
       { t: "section", label: "Income" },
@@ -757,7 +760,9 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
       ...(mv.openingProfit > EPS ? [{ t: "item" as const, label: "Interest and penalties collected before the cut-over, not yet shared", note: "2.5", v: [mv.openingProfit, null, mv.openingProfit] }] : []),
       ...(mv.leavingCharges > EPS ? [{ t: "item" as const, label: "Absence charges of members who left MSO", note: "2.3", v: [mv.leavingCharges, null, mv.leavingCharges] }] : []),
       { t: "item", label: "Donations received", note: "7", v: [null, mv.donations, mv.donations] },
-      { t: "sub", label: "Total income", v: [genIncome, mv.donations, r2(genIncome + mv.donations)] },
+      ...(mv.registrationFees > EPS ? [{ t: "item" as const, label: "Registration fees from new members", note: "7", v: [null, mv.registrationFees, mv.registrationFees] }] : []),
+      ...(mv.membershipCharges > EPS ? [{ t: "item" as const, label: "Leaving charges of members who left MSO", note: "7", v: [null, mv.membershipCharges, mv.membershipCharges] }] : []),
+      { t: "sub", label: "Total income", v: [genIncome, resIncome, r2(genIncome + resIncome)] },
       { t: "section", label: "Expenditure" },
       { t: "item", label: "Expenses charged to reserve fund", note: "7", v: [null, mv.expenses, mv.expenses] },
       { t: "item", label: mv.impairment < 0 ? "Reversal of impairment on loans" : "Impairment loss on loans", note: "4", v: [mv.impairment, null, mv.impairment] },
@@ -787,6 +792,7 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
       row("Profit shared with members (dividends)", mv.profitToMembers, null, -mv.profitToMembers),
       row("Profit shared with the reserve fund", null, mv.profitToReserve, -mv.profitToReserve),
       ...(mv.leavingCharges > EPS ? [row("Absence charges taken from members who left", -mv.leavingCharges, null, null)] : []),
+      ...(mv.membershipCharges > EPS ? [row("Leaving charges taken from members who left", -mv.membershipCharges, null, null)] : []),
       ...(mv.loanOffsets > EPS ? [row("Loans of members who left, set off against their savings", -mv.loanOffsets, null, null)] : []),
       ...(Math.abs(mv.paidOut) > EPS ? [row("Savings paid out to members who left", -mv.paidOut, null, null)] : []),
       row(closeLabel, cb.savings, cb.reserve, cb.surplus, "total"),
@@ -797,7 +803,7 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
   // Statement of Cash Flows
   r.newPage();
   r.statementTitle("Statement of Cash Flows", periodLong(r, p));
-  const opNet = r2(mv.repayments + mv.bankProfit + mv.openingProfit + mv.donations - mv.expenses - mv.disbursements - mv.bankCharges);
+  const opNet = r2(mv.repayments + mv.bankProfit + mv.openingProfit + mv.donations + mv.registrationFees - mv.expenses - mv.disbursements - mv.bankCharges);
   const finNet = r2(mv.contributions - mv.paidOut);
   const netChange = r2(opNet + finNet);
   r.statement(
@@ -809,6 +815,7 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
       { t: "item", label: "Bank profit received", v: [mv.bankProfit] },
       ...(mv.openingProfit > EPS ? [{ t: "item" as const, label: "Interest and penalties collected before the cut-over", v: [mv.openingProfit] }] : []),
       { t: "item", label: "Donations received for reserve fund", v: [mv.donations] },
+      ...(mv.registrationFees > EPS ? [{ t: "item" as const, label: "Registration fees from new members (reserve fund)", v: [mv.registrationFees] }] : []),
       { t: "item", label: "Reserve fund expenses paid", v: [-mv.expenses] },
       { t: "sub", label: "Net cash from / (used in) operating activities", v: [opNet] },
       { t: "section", label: "Cash flows from financing activities" },
@@ -839,8 +846,8 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
   const policies: Array<[string, string]> = [
     ["2.1 Interest and late penalties on loans", "Each loan is issued at the interest rate and for the duration (in months) agreed for it, and may be repaid in any amounts, at any time, until its due date at the end of that duration; there is no instalment plan. Loans brought forward from the paper registers run for one year. Interest is a flat charge calculated once, on the amount lent, when the loan is issued, whatever the duration; it is recognised as income on the issue date. The amount lent plus that interest is the loan's total payable. A late payment penalty, fixed per month when the loan is issued, is added to the balance owed for each full month after the due date that the loan has not been paid in full, penalties already added included, and is recognised as income when charged. No penalty is added after the date the committee marks a loan as defaulted. Repayments reduce the balance owed and are not split between the amount lent, interest and penalties; no interest is calculated on individual instalments. A loan's interest and penalties are collected when the loan is repaid in full; until then they are part of the balance owed, not an amount owed in addition to it. Interest and penalties charged, collected and still to collect are analysed in note 5."],
     ["2.2 Loans to members and impairment", "Loans are stated at the balance still owed (the amount lent plus interest and penalties charged, less repayments) less an allowance for impairment. Loans marked defaulted by the committee are provided for in full from the date they were marked, including the interest and penalties already recognised. Loans are aged by the number of days since their due date; nothing is in arrears before then, as there is no instalment plan."],
-    ["2.3 Members' savings", `Members' savings comprise contributions received and profit shares credited to each member's account, less the absence charges taken from them. Individual balances are set out in Schedule A. A member who leaves MSO is settled: the absence charges for the meetings of the year so far that they were absent at (${fineText} each) are taken from their savings and recognised as income, as part of that year's profit; everything they owe on their loans is set off against their savings; and the rest is paid out to them by cheque, the bank's charge on the cheque coming out of their money. When their loans are more than their savings, the committee decides whether they pay the rest, it stays owing, or the loan is marked defaulted.`],
-    ["2.4 Reserve fund", "The reserve fund is a restricted fund. It is credited with donations and with its share of each year's profit, and charged with expenses approved against it."],
+    ["2.3 Members' savings", `Members' savings comprise contributions received and profit shares credited to each member's account, less the absence charges taken from them. Individual balances are set out in Schedule A. A member who leaves MSO is settled: the absence charges for the meetings of the year so far that they were absent at (${fineText} each) are taken from their savings and recognised as income, as part of that year's profit; a leaving charge, a fixed amount for each year they were a member (any part of a year counting as a whole year), is taken from their savings and credited to the reserve fund; everything they owe on their loans is set off against their savings; and the rest is paid out to them by cheque, the bank's charge on the cheque coming out of their money. When their loans are more than their savings, the committee decides whether they pay the rest, it stays owing, or the loan is marked defaulted.`],
+    ["2.4 Reserve fund", "The reserve fund is a restricted fund. It is credited with donations, with the registration fee each new member pays in full on joining (not part of their savings, and not paid back when they leave), with the leaving charge taken from the savings of each member who leaves (policy 2.3), and with its share of each year's profit, and charged with expenses approved against it."],
     ["2.5 Annual profit and its distribution", `The profit for each year from January to December is shared out at the Annual General Meeting held in July of the following year. It is the bank's profit on the funds held in the account (recognised as income on the day the bank credits it, and recorded with the meeting at which it is reported), the interest and late penalties collected on loans repaid in full during the year, and the absence charges: ${fineText} for each meeting of the year a member was marked absent at. A fixed share of the total is credited to the reserve fund and the rest is shared among members in proportion to their savings on 31 December, each member's dividend being credited to their savings in full. Each member's absence charges for the year are taken from their savings at the same Annual General Meeting. The absence charges taken from members who left during the year are part of its profit; those members have no share in it, though a member who leaves before the Annual General Meeting still shares in the previous year's profit. The interest and penalties shared out were recognised as income when charged (policy 2.1), so their distribution is an appropriation of the accumulated surplus.`],
     ["2.6 Cash and cash equivalents", "Cash and cash equivalents represent the net of all recorded receipts and payments. The records do not separate cash in hand from bank balances, so this balance should be agreed to a physical cash count and bank statements at each reporting date."],
   ];
@@ -905,6 +912,7 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
       { t: "item", label: "Contributions received", v: [mv.contributions] },
       { t: "item", label: "Profit shares (dividends) credited", v: [mv.profitToMembers] },
       ...(mv.leavingCharges > EPS ? [{ t: "item" as const, label: "Absence charges of members who left", v: [-mv.leavingCharges] }] : []),
+      ...(mv.membershipCharges > EPS ? [{ t: "item" as const, label: "Leaving charges of members who left (to the reserve fund)", v: [-mv.membershipCharges] }] : []),
       ...(mv.loanOffsets > EPS ? [{ t: "item" as const, label: "Loans set off against the savings of members who left", v: [-mv.loanOffsets] }] : []),
       ...(Math.abs(mv.paidOut) > EPS ? [{ t: "item" as const, label: "Paid out to members who left", v: [-mv.paidOut] }] : []),
       { t: "total", label: `${closeLabel} (Schedule A)`, v: [cb.savings] },
@@ -917,6 +925,8 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
     [
       { t: "item", label: openLabel, v: [ob.reserve] },
       { t: "item", label: "Donations received", v: [mv.donations] },
+      ...(mv.registrationFees > EPS ? [{ t: "item" as const, label: "Registration fees from new members", v: [mv.registrationFees] }] : []),
+      ...(mv.membershipCharges > EPS ? [{ t: "item" as const, label: "Leaving charges from members who left", v: [mv.membershipCharges] }] : []),
       { t: "item", label: "Share of the year's profit", v: [mv.profitToReserve] },
       { t: "item", label: "Expenses charged to the fund", v: [-mv.expenses] },
       { t: "total", label: closeLabel, v: [cb.reserve] },
@@ -972,8 +982,8 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
     const es = entriesInPeriod(books, p).filter((e) => e.memberId === m.dbId);
     const contrib = sumOf(es.filter((e) => e.kind === "contribution"), (e) => e.amount);
     const profit = sumOf(es.filter((e) => e.kind === "profit_member"), (e) => e.amount);
-    // On leaving MSO: absence charges, loans set off and the payout (a negative figure).
-    const left = sumOf(es.filter((e) => e.kind === "leaving_charge" || e.kind === "loan_offset" || e.kind === "payout"), savingsEffect);
+    // On leaving MSO: absence charges, the leaving charge, loans set off and the payout (a negative figure).
+    const left = sumOf(es.filter((e) => e.kind === "leaving_charge" || e.kind === "membership_charge" || e.kind === "loan_offset" || e.kind === "payout"), savingsEffect);
     const closing = r2(opening + contrib + profit + left);
     const name = m.leftOn && m.leftOn <= p.to ? `${m.name} (left ${r.d(m.leftOn)})` : m.name;
     return { m, name, opening, contrib, profit, left, closing };
@@ -988,7 +998,7 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
     foot: [["Total members' savings", money(sumOf(schedRows, (x) => x.opening)), money(sumOf(schedRows, (x) => x.contrib)), money(sumOf(schedRows, (x) => x.profit)), ...(anyLeft ? [money(sumOf(schedRows, (x) => x.left))] : []), money(sumOf(schedRows, (x) => x.closing)), cb.savings > 0 ? "100.0%" : "-"]],
     empty: "No members recorded.",
   });
-  if (anyLeft) r.note("Settled on leaving: the absence charges, loans set off and savings paid out (with the bank's charge on the cheque) of members who left MSO, and any balance paid to them or received from them after.");
+  if (anyLeft) r.note("Settled on leaving: the absence charges, leaving charge, loans set off and savings paid out (with the bank's charge on the cheque) of members who left MSO, and any balance paid to them or received from them after.");
 
   r.heading("Approval of the financial statements", 60);
   r.signatures(
@@ -1015,6 +1025,8 @@ function trialBalance(r: Report, books: Books, p: ReportPeriod) {
     { code: "4000", name: "Interest income on loans (charged at issue)", side: "Cr", v: mv.interestIncome },
     { code: "4010", name: "Late payment penalties on loans (charged monthly after due date)", side: "Cr", v: mv.penaltyIncome },
     { code: "4100", name: "Donations received (reserve fund)", side: "Cr", v: mv.donations },
+    ...(mv.registrationFees > EPS ? [{ code: "4110", name: "Registration fees from new members (reserve fund)", side: "Cr" as const, v: mv.registrationFees }] : []),
+    ...(mv.membershipCharges > EPS ? [{ code: "4120", name: "Leaving charges from members who left (reserve fund)", side: "Cr" as const, v: mv.membershipCharges }] : []),
     { code: "4200", name: "Bank profit received", side: "Cr", v: mv.bankProfit },
     ...(mv.openingProfit > EPS ? [{ code: "4300", name: "Interest and penalties collected before the cut-over", side: "Cr" as const, v: mv.openingProfit }] : []),
     ...(mv.leavingCharges > EPS ? [{ code: "4400", name: "Absence charges of members who left MSO", side: "Cr" as const, v: mv.leavingCharges }] : []),
@@ -1108,6 +1120,7 @@ function cashBook(r: Report, books: Books, p: ReportPeriod) {
       [KIND_LABELS.contribution, String(es.filter((e) => e.kind === "contribution").length), money(by("contribution")), "-"],
       [KIND_LABELS.repayment, String(es.filter((e) => e.kind === "repayment").length), money(by("repayment")), "-"],
       [KIND_LABELS.donation, String(es.filter((e) => e.kind === "donation").length), money(by("donation")), "-"],
+      ...(es.some((e) => e.kind === "registration_fee") ? [[KIND_LABELS.registration_fee, String(es.filter((e) => e.kind === "registration_fee").length), money(by("registration_fee")), "-"]] : []),
       [KIND_LABELS.bank_profit, String(es.filter((e) => e.kind === "bank_profit").length), money(by("bank_profit")), "-"],
       ...(es.some((e) => e.kind === "opening_profit") ? [[KIND_LABELS.opening_profit, String(es.filter((e) => e.kind === "opening_profit").length), money(by("opening_profit")), "-"]] : []),
       [KIND_LABELS.disbursement, String(es.filter((e) => e.kind === "disbursement").length), "-", money(by("disbursement"))],
@@ -1121,7 +1134,7 @@ function cashBook(r: Report, books: Books, p: ReportPeriod) {
   });
   r.ensure(50);
   r.note(
-    "Voucher series: RV = receipt voucher, PV = payment voucher. Members' contributions are shown as one line for each meeting, the total banked, with its run of receipt vouchers; each member's amount is in the Contribution Register. Bank profit is shown as received on the day the bank credited it; sharing the year's profit with members and the reserve fund is a journal entry (JV) and does not appear here. A bank charge on a loan withdrawal is a payment, owed back by the borrower with the loan. Savings paid out to a member who left MSO are a payment, with the bank's charge on the cheque as a second payment from their savings; a loan set off against those savings moves no cash and does not appear here. Reconcile the closing balance with cash in hand and bank statements before approval.",
+    "Voucher series: RV = receipt voucher, PV = payment voucher. Members' contributions are shown as one line for each meeting, the total banked, with its run of receipt vouchers; each member's amount is in the Contribution Register. Bank profit is shown as received on the day the bank credited it; sharing the year's profit with members and the reserve fund is a journal entry (JV) and does not appear here. A bank charge on a loan withdrawal is a payment, owed back by the borrower with the loan. Savings paid out to a member who left MSO are a payment, with the bank's charge on the cheque as a second payment from their savings; the charges taken from those savings (absences and the leaving charge) and a loan set off against them move no cash and do not appear here. Reconcile the closing balance with cash in hand and bank statements before approval.",
   );
   r.signatures(["Prepared by - Treasurer", "Verified by"]);
 }
@@ -1148,8 +1161,8 @@ function memberYearByYear(r: Report, books: Books, memberId: string, p: ReportPe
     const dividends = sumOf(inYear.filter((e) => e.kind === "profit_member" && e.amount > 0), (e) => e.amount);
     // At the AGM, and for the year so far on leaving MSO.
     const charges = sumOf(inYear.filter((e) => (e.kind === "profit_member" && e.amount < 0) || e.kind === "leaving_charge"), (e) => Math.abs(e.amount));
-    // On leaving MSO: loans set off against the savings, and the cheque (with its bank charge).
-    const settled = sumOf(inYear.filter((e) => e.kind === "loan_offset" || e.kind === "payout"), (e) => -savingsEffect(e));
+    // On leaving MSO: the leaving charge, loans set off against the savings, and the cheque (with its bank charge).
+    const settled = sumOf(inYear.filter((e) => e.kind === "membership_charge" || e.kind === "loan_offset" || e.kind === "payout"), (e) => -savingsEffect(e));
     const closing = books.memberSavingsAt(memberId, y === last ? p.to : `${y}-12-31`);
     rows.push({ year: y, opening: r2(closing - contributions - dividends + charges + settled), contributions, dividends, charges, settled, closing });
   }
@@ -1157,7 +1170,7 @@ function memberYearByYear(r: Report, books: Books, memberId: string, p: ReportPe
   const bf = es.find(isBf);
   r.heading("Savings year by year");
   r.table({
-    head: ["Year", `Opening (${cur})`, "Contributions", "Dividends", "Absence charges", ...(anySettled ? ["Set off / paid out"] : []), `Closing (${cur})`],
+    head: ["Year", `Opening (${cur})`, "Contributions", "Dividends", "Absence charges", ...(anySettled ? ["Settled on leaving"] : []), `Closing (${cur})`],
     align: ["l", "r", "r", "r", "r", ...(anySettled ? ["r" as const] : []), "r"],
     widths: anySettled ? [16, "auto", 26, 24, 26, 28, 30] : [18, "auto", 30, 28, 30, 32],
     body: rows.map((x) => [
@@ -1220,12 +1233,15 @@ function memberStatement(r: Report, books: Books, p: ReportPeriod, memberId: str
   const openingOwed = books.memberLoanOwedAt(m.dbId, open);
   const closingOwed = books.memberLoanOwedAt(m.dbId, p.to);
   const totalSavings = books.balancesAt(p.to).savings;
+  // Paid on joining, into the reserve fund: not part of their savings.
+  const fee = books.entries.find((e) => e.kind === "registration_fee" && e.memberId === m.dbId && e.date <= p.to);
 
   r.infoGrid([
     ["Member name", m.name],
     ["Father's name", m.fatherName],
     ["Phone", m.phone],
     ["Member since", m.leftOn ? `${r.d(m.joinDate)} (left MSO on ${r.d(m.leftOn)})` : r.d(m.joinDate)],
+    ...(fee ? [["Registration fee", `${amt(cur, fee.amount)} on ${r.d(fee.date)}`] as [string, string]] : []),
     ["Address", m.address],
     ["Statement period", rangeText(r.d, p)],
     ["Statement date", r.d(p.to)],
@@ -1807,22 +1823,38 @@ function reserveLedger(r: Report, books: Books, p: ReportPeriod) {
   const cur = r.ctx.currency;
   const open = openingDate(p);
   const opening = books.balancesAt(open).reserve;
-  const es = entriesInPeriod(books, p).filter((e) => e.kind === "donation" || e.kind === "expense" || e.kind === "profit_reserve");
-  const category = (e: LedgerEntry) => (e.kind === "donation" ? "Donation" : e.kind === "expense" ? "Expense" : "Profit share");
+  const es = entriesInPeriod(books, p).filter((e) => e.kind === "donation" || e.kind === "registration_fee" || e.kind === "membership_charge" || e.kind === "expense" || e.kind === "profit_reserve");
+  const category = (e: LedgerEntry) =>
+    e.kind === "donation" ? "Donation" : e.kind === "registration_fee" ? "Registration fee" : e.kind === "membership_charge" ? "Leaving charge" : e.kind === "expense" ? "Expense" : "Profit share";
+  const particulars = (e: LedgerEntry) =>
+    e.kind === "profit_reserve"
+      ? e.particulars
+      : e.kind === "registration_fee"
+        ? `Registration fee - ${e.memberName ?? "a member"}`
+        : e.kind === "membership_charge"
+          ? `Leaving charge - ${e.memberName ?? "a member"} (${e.detail || "years in MSO"})`
+          : e.detail || KIND_LABELS[e.kind];
   let bal = opening;
   const body: RowInput[] = [bfRow(7, open ? "Balance brought forward" : "Opening balance (inception)", r.d(p.from ?? es[0]?.date ?? p.to), opening, 6)];
   for (const e of es) {
     const add = e.kind === "expense" ? 0 : e.amount;
     const ded = e.kind === "expense" ? e.amount : 0;
     bal = r2(bal + add - ded);
-    body.push([r.d(e.date), e.voucher, e.kind === "profit_reserve" ? e.particulars : e.detail || KIND_LABELS[e.kind], category(e), money(add), money(ded), money(bal)]);
+    body.push([r.d(e.date), e.voucher, particulars(e), category(e), money(add), money(ded), money(bal)]);
   }
   const donations = sumOf(es.filter((e) => e.kind === "donation"), (e) => e.amount);
+  const fees = sumOf(es.filter((e) => e.kind === "registration_fee"), (e) => e.amount);
+  const leaving = sumOf(es.filter((e) => e.kind === "membership_charge"), (e) => e.amount);
+  const fromMembers = r2(fees + leaving);
   const allocations = sumOf(es.filter((e) => e.kind === "profit_reserve"), (e) => e.amount);
   const expenses = sumOf(es.filter((e) => e.kind === "expense"), (e) => e.amount);
   r.kpis([
     { label: "Opening balance", value: amt(cur, opening) },
-    { label: "Donations", value: amt(cur, donations), tone: "good" },
+    // Five tiles fit their figures across the page, so registration fees and leaving charges share
+    // the donations tile.
+    fromMembers > EPS
+      ? { label: "Donations & fees", value: amt(cur, r2(donations + fromMembers)), sub: `incl. fees ${amt(cur, fromMembers)}`, tone: "good" as const }
+      : { label: "Donations", value: amt(cur, donations), tone: "good" as const },
     { label: "Profit share", value: amt(cur, allocations), tone: "good" },
     { label: "Expenses", value: amt(cur, expenses), tone: "bad" },
     { label: "Closing balance", value: amt(cur, bal) },
@@ -1833,13 +1865,15 @@ function reserveLedger(r: Report, books: Books, p: ReportPeriod) {
     widths: [18, 19, "auto", 22, 23, 23, 25],
     fontSize: 7.5,
     body,
-    foot: [["", "", "Totals / balance carried forward", "", money(r2(donations + allocations)), money(expenses), money(bal)]],
+    foot: [["", "", "Totals / balance carried forward", "", money(r2(donations + fromMembers + allocations)), money(expenses), money(bal)]],
   });
   r.heading("Fund movement summary");
   r.statement(
     [
       { t: "item", label: open ? `Balance as at ${r.d(open)}` : "Balance at inception", v: [opening] },
       { t: "item", label: "Add: donations received", v: [donations] },
+      ...(fees > EPS ? [{ t: "item" as const, label: "Add: registration fees from new members", v: [fees] }] : []),
+      ...(leaving > EPS ? [{ t: "item" as const, label: "Add: leaving charges from members who left", v: [leaving] }] : []),
       { t: "item", label: "Add: share of bank profit", v: [allocations] },
       { t: "item", label: "Less: expenses charged to the fund", v: [-expenses] },
       { t: "total", label: `Balance as at ${r.d(p.to)}`, v: [bal] },
@@ -1847,7 +1881,7 @@ function reserveLedger(r: Report, books: Books, p: ReportPeriod) {
     [cur],
   );
   r.ensure(52);
-  r.note("The reserve fund is a restricted fund. Donations and profit allocations are credited to it; expenses may be charged only with the approval of the Executive Committee. The reserve's share of each year's profit is credited by journal voucher (JV) when the profit is distributed at the AGM.");
+  r.note("The reserve fund is a restricted fund. Donations, the registration fees new members pay on joining, the leaving charges taken from the savings of members who leave (for each year they were in MSO), and profit allocations are credited to it; expenses may be charged only with the approval of the Executive Committee. The reserve's share of each year's profit is credited by journal voucher (JV) when the profit is distributed at the AGM.");
   r.signatures(["Prepared by - Treasurer", "Approved by - President"]);
 }
 

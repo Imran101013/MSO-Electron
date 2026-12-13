@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import { dbQuery } from "@/lib/db";
 import { useToast } from "@/hooks/use-toast";
+import { useSettings } from "@/contexts/SettingsContext";
+import { cutoverBlock } from "@/lib/books";
 
 export interface DbMember {
   id: string;
@@ -38,6 +40,27 @@ export interface MemberFormData {
   profile_picture?: string;
 }
 
+/** A member just added, with the registration fee they paid (null: none charged). */
+export type AddedMember = DbMember & { registration_fee: number | null };
+
+// The member and their registration fee are saved in one statement, so neither is ever saved
+// without the other. The fee (the amount in Settings, $9) is paid in full on the joining date into
+// the reserve fund. None is charged when the fee is 0, or when the member joined on or before the
+// cut-over: they are in the paper registers, whose reserve balance is already brought forward.
+const ADD_MEMBER_SQL = `
+  WITH m AS (
+    INSERT INTO public.members (name, father_name, cnic, phone, address, dob, join_date, profile_picture, is_approved)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true)
+    RETURNING *
+  ), fee AS (
+    INSERT INTO public.reserve_transactions (transaction_type, amount, transaction_date, member_id, donor_name, notes)
+    SELECT 'registration_fee', $9::numeric, m.join_date, m.id, m.name, 'Registration fee, paid on joining MSO'
+    FROM m
+    WHERE $9::numeric > 0
+      AND NOT EXISTS (SELECT 1 FROM public.app_config c WHERE c.key = 'cutover_date' AND m.join_date <= LEFT(c.value, 10)::date)
+    RETURNING amount
+  )
+  SELECT m.*, (SELECT amount FROM fee) AS registration_fee FROM m`;
 // Anything recorded for a member: once there is, they are never deleted (that would delete their
 // records with them); a member who leaves is settled instead (hooks/useMemberPayouts.ts).
 const HAS_RECORDS = `(EXISTS (SELECT 1 FROM public.monthly_contributions c WHERE c.member_id = m.id)
@@ -56,6 +79,7 @@ export function useMembers() {
   const [members, setMembers] = useState<DbMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const { toast } = useToast();
+  const { settings } = useSettings();
 
   const fetchMembers = async () => {
     setIsLoading(true);
@@ -69,14 +93,20 @@ export function useMembers() {
     setIsLoading(false);
   };
 
-  const addMember = async (formData: MemberFormData) => {
+  const addMember = async (formData: MemberFormData): Promise<AddedMember | null> => {
     try {
-      const rows = await dbQuery<DbMember>(
-        'INSERT INTO public.members (name, father_name, cnic, phone, address, dob, join_date, profile_picture, is_approved) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true) RETURNING *',
-        [formData.name, formData.father_name, formData.cnic || null, formData.phone, formData.address, formData.dob, formData.join_date, formData.profile_picture || null]
-      );
+      const fee = Math.round(Math.max(0, Number(settings.registrationFee) || 0) * 100) / 100;
+      const rows = await dbQuery<AddedMember>(ADD_MEMBER_SQL, [
+        formData.name, formData.father_name, formData.cnic || null, formData.phone, formData.address, formData.dob, formData.join_date, formData.profile_picture || null, fee,
+      ]);
       const createdMember = rows[0];
-      toast({ title: "Member Added", description: `${formData.name} has been successfully added.` });
+      const paid = Number(createdMember?.registration_fee) || 0;
+      toast({
+        title: "Member Added",
+        description: paid > 0
+          ? `${formData.name} has been added. Their registration fee of ${settings.currency} ${paid.toLocaleString()} is in the reserve fund.`
+          : `${formData.name} has been successfully added.`,
+      });
       await fetchMembers();
       return createdMember;
     } catch (err: any) {
@@ -87,8 +117,24 @@ export function useMembers() {
 
   const updateMember = async (id: string, formData: Partial<MemberFormData>) => {
     try {
+      // The registration fee was paid on the joining date, so it moves with it; it can't move to
+      // the cut-over or before, which the paper registers cover.
+      const [fee] = await dbQuery<{ id: string }>(
+        "SELECT id FROM public.reserve_transactions WHERE member_id = $1 AND transaction_type = 'registration_fee'",
+        [id],
+      );
+      const block = fee && formData.join_date ? await cutoverBlock(formData.join_date, settings.dateFormat) : null;
+      if (block) {
+        toast({ title: "Joining date is before the cut-over", description: `${formData.name} paid a registration fee on joining, so the joining date must be after the cut-over. ${block}`, variant: "destructive" });
+        return false;
+      }
       await dbQuery(
-        'UPDATE public.members SET name=$1, father_name=$2, cnic=$3, phone=$4, address=$5, dob=$6, join_date=$7, profile_picture=$8 WHERE id=$9',
+        `WITH m AS (
+           UPDATE public.members SET name=$1, father_name=$2, cnic=$3, phone=$4, address=$5, dob=$6, join_date=$7, profile_picture=$8 WHERE id=$9
+           RETURNING id, join_date
+         )
+         UPDATE public.reserve_transactions r SET transaction_date = m.join_date
+         FROM m WHERE r.member_id = m.id AND r.transaction_type = 'registration_fee' AND r.transaction_date <> m.join_date`,
         [formData.name, formData.father_name, formData.cnic || null, formData.phone, formData.address, formData.dob, formData.join_date, formData.profile_picture, id]
       );
       toast({ title: "Member Updated", description: "Member has been successfully updated." });
@@ -102,12 +148,33 @@ export function useMembers() {
 
   const deleteMember = async (id: string, name: string) => {
     try {
-      const rows = await dbQuery<{ id: string }>(`DELETE FROM public.members m WHERE m.id = $1 AND NOT ${HAS_RECORDS} RETURNING m.id`, [id]);
+      // Their registration fee, if any, goes with them (reserve_transactions.member_id ON DELETE
+      // CASCADE), so not when the reserve fund has spent it and would be left below zero.
+      const rows = await dbQuery<{ id: string; fee: number | null }>(
+        `DELETE FROM public.members m WHERE m.id = $1 AND NOT ${HAS_RECORDS}
+           AND (SELECT COALESCE(SUM(CASE WHEN t.transaction_type = 'expense' THEN -t.amount ELSE t.amount END), 0) FROM public.reserve_transactions t)
+             - COALESCE((SELECT f.amount FROM public.reserve_transactions f WHERE f.member_id = m.id AND f.transaction_type = 'registration_fee'), 0) >= -0.005
+         RETURNING m.id, (SELECT f.amount FROM public.reserve_transactions f WHERE f.member_id = m.id AND f.transaction_type = 'registration_fee') AS fee`,
+        [id],
+      );
       if (!rows.length) {
-        toast({ title: "Not deleted", description: `${name} has records, so can't be deleted. A member who leaves MSO is settled instead: open their details and use Leaves MSO.`, variant: "destructive" });
+        const hasRecords = await memberHasRecords(id);
+        toast({
+          title: "Not deleted",
+          description: hasRecords
+            ? `${name} has records, so can't be deleted. A member who leaves MSO is settled instead: open their details and use Leaves MSO.`
+            : `${name}'s registration fee would go with them, and the reserve fund has less than that now, so it would go below zero.`,
+          variant: "destructive",
+        });
         return false;
       }
-      toast({ title: "Member Deleted", description: `${name} has been removed.` });
+      const fee = Number(rows[0].fee) || 0;
+      toast({
+        title: "Member Deleted",
+        description: fee > 0
+          ? `${name} has been removed, with their registration fee of ${settings.currency} ${fee.toLocaleString()} from the reserve fund.`
+          : `${name} has been removed.`,
+      });
       await fetchMembers();
       return true;
     } catch (err: any) {

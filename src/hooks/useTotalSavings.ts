@@ -7,7 +7,7 @@ import { onMeetingSaved } from "@/lib/events";
 /**
  * Total savings: the money in the organisation's bank account today. Meeting collections are banked
  * straight away, so it is every amount received (the balance brought forward at the cut-over,
- * contributions, loan repayments, donations, bank profit) less every amount paid out (loans issued,
+ * contributions, loan repayments, donations, registration fees, bank profit) less every amount paid out (loans issued,
  * reserve fund expenses). It is the books' cash balance — the same figure as "Cash and cash
  * equivalents" in the Financial Statements.
  */

@@ -245,6 +245,9 @@ CREATE TABLE public.member_payouts (
     notes text,
     details jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    membership_years integer DEFAULT 0 NOT NULL,
+    membership_rate numeric(12,2) DEFAULT 0 NOT NULL,
+    membership_charge numeric(12,2) DEFAULT 0 NOT NULL,
     CONSTRAINT member_payouts_kind_check CHECK ((kind = ANY (ARRAY['leaving'::text, 'balance'::text]))),
     CONSTRAINT member_payouts_shortfall_choice_check CHECK ((shortfall_choice = ANY (ARRAY['paid'::text, 'owing'::text, 'defaulted'::text])))
 );
@@ -353,7 +356,11 @@ CREATE TABLE public.reserve_transactions (
     donor_name text,
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT reserve_transactions_transaction_type_check CHECK ((transaction_type = ANY (ARRAY['donation'::text, 'expense'::text, 'profit_allocation'::text, 'opening'::text])))
+    member_id uuid,
+    payout_id uuid,
+    CONSTRAINT reserve_transactions_membership_charge_payout CHECK (((transaction_type <> 'membership_charge'::text) OR ((member_id IS NOT NULL) AND (payout_id IS NOT NULL)))),
+    CONSTRAINT reserve_transactions_registration_fee_member CHECK (((transaction_type <> 'registration_fee'::text) OR (member_id IS NOT NULL))),
+    CONSTRAINT reserve_transactions_transaction_type_check CHECK ((transaction_type = ANY (ARRAY['donation'::text, 'expense'::text, 'profit_allocation'::text, 'opening'::text, 'registration_fee'::text, 'membership_charge'::text])))
 );
 
 --
@@ -590,6 +597,19 @@ CREATE INDEX member_payouts_member_idx ON public.member_payouts USING btree (mem
 --
 
 CREATE UNIQUE INDEX profit_distributions_year_key ON public.profit_distributions USING btree (profit_year) WHERE (profit_year IS NOT NULL);
+
+--
+-- Name: reserve_transactions_registration_fee_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX reserve_transactions_registration_fee_key ON public.reserve_transactions USING btree (member_id) WHERE (transaction_type = 'registration_fee'::text);
+
+
+--
+-- Name: reserve_transactions_membership_charge_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX reserve_transactions_membership_charge_key ON public.reserve_transactions USING btree (payout_id) WHERE (transaction_type = 'membership_charge'::text);
 
 --
 -- Name: attendance audit_attendance; Type: TRIGGER; Schema: public; Owner: -
@@ -1067,6 +1087,21 @@ ALTER TABLE ONLY public.loans
 
 ALTER TABLE ONLY public.member_payouts
     ADD CONSTRAINT member_payouts_member_id_fkey FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE;
+
+--
+-- Name: reserve_transactions reserve_transactions_member_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reserve_transactions
+    ADD CONSTRAINT reserve_transactions_member_id_fkey FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE;
+
+
+--
+-- Name: reserve_transactions reserve_transactions_payout_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reserve_transactions
+    ADD CONSTRAINT reserve_transactions_payout_id_fkey FOREIGN KEY (payout_id) REFERENCES public.member_payouts(id) ON DELETE CASCADE;
 
 --
 -- Name: members members_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

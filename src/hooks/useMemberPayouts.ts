@@ -20,6 +20,9 @@ export interface DbMemberPayout {
   absences: number;
   absence_fine: number;
   absence_charge: number;
+  membership_years: number;
+  membership_rate: number;
+  membership_charge: number;
   loans_owed: number;
   loan_offset: number;
   loan_paid_cash: number;
@@ -42,6 +45,9 @@ export const toMemberPayout = (p: DbMemberPayout): MemberPayout => ({
   absences: Number(p.absences) || 0,
   absenceFine: Number(p.absence_fine) || 0,
   absenceCharge: Number(p.absence_charge) || 0,
+  membershipYears: Number(p.membership_years) || 0,
+  membershipRate: Number(p.membership_rate) || 0,
+  membershipCharge: Number(p.membership_charge) || 0,
   loansOwed: Number(p.loans_owed) || 0,
   loanOffset: Number(p.loan_offset) || 0,
   loanPaidCash: Number(p.loan_paid_cash) || 0,
@@ -117,8 +123,9 @@ export async function loadSettlementFacts(memberId: string, date: string, kind: 
 
 /**
  * Saves a settlement in one statement, so it lands in full or not at all: the payout row, the loans
- * set off (and any rest the member paid in cash), the loans' balances and status, and the member's
- * savings (and, on leaving, the day they left). Refused if the member's savings or loans changed
+ * set off (and any rest the member paid in cash), the loans' balances and status, the leaving charge
+ * in the reserve fund (a row that belongs to the payout and goes with it), and the member's savings
+ * (and, on leaving, the day they left). Refused if the member's savings or loans changed
  * since the figures were worked out. Late penalties are then worked out again for the loans.
  */
 export async function recordSettlement(plan: SettlementPlan, chequeNo: string, notes: string): Promise<string> {
@@ -160,8 +167,15 @@ export async function recordSettlement(plan: SettlementPlan, chequeNo: string, n
      p AS (
        INSERT INTO public.member_payouts
          (member_id, payout_date, kind, savings_before, absence_year, absences, absence_fine, absence_charge,
-          loans_owed, loan_offset, loan_paid_cash, loans_left, shortfall_choice, bank_charge, cheque_amount, cheque_no, notes, details)
-       SELECT $1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NULLIF($16, ''), NULLIF($17, ''), $20::jsonb FROM g
+          loans_owed, loan_offset, loan_paid_cash, loans_left, shortfall_choice, bank_charge, cheque_amount, cheque_no, notes, details,
+          membership_years, membership_rate, membership_charge)
+       SELECT $1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NULLIF($16, ''), NULLIF($17, ''), $20::jsonb, $26::int, $27::numeric, $28::numeric FROM g
+       RETURNING id
+     ),
+     -- The leaving charge goes to the reserve fund, named by the member.
+     r AS (
+       INSERT INTO public.reserve_transactions (transaction_type, amount, transaction_date, member_id, payout_id, donor_name, notes)
+       SELECT 'membership_charge', $28::numeric, $2::date, $1, p.id, $29, $30 FROM p WHERE $28::numeric > 0.005
        RETURNING id
      ),
      i AS (
@@ -183,12 +197,12 @@ export async function recordSettlement(plan: SettlementPlan, chequeNo: string, n
      ),
      m AS (
        UPDATE public.members SET
-         total_budget = COALESCE(members.total_budget, 0) - ($8 + $10 + $14 + $15),
+         total_budget = COALESCE(members.total_budget, 0) - ($8 + $28::numeric + $10 + $14 + $15),
          left_on = CASE WHEN $3 = 'leaving' THEN $2::date ELSE members.left_on END
        FROM p WHERE members.id = $1
        RETURNING members.id
      )
-     SELECT (SELECT id FROM p) AS id, (SELECT COUNT(*) FROM i)::int AS repayments, (SELECT COUNT(*) FROM l)::int AS loans, (SELECT COUNT(*) FROM m)::int AS members`,
+     SELECT (SELECT id FROM p) AS id, (SELECT COUNT(*) FROM i)::int AS repayments, (SELECT COUNT(*) FROM l)::int AS loans, (SELECT COUNT(*) FROM m)::int AS members, (SELECT COUNT(*) FROM r)::int AS charges`,
     [
       f.memberId, f.date, plan.kind, f.savings, plan.kind === "leaving" ? f.absenceYear : null, plan.absences, plan.absenceFine, plan.absenceCharge,
       plan.loansOwed, plan.loanOffset, plan.loanPaidCash, plan.loansLeft, plan.shortfallChoice, plan.bankCharge, plan.chequeAmount,
@@ -197,6 +211,8 @@ export async function recordSettlement(plan: SettlementPlan, chequeNo: string, n
       JSON.stringify(details),
       rows.map((r) => r.id), rows.map((r) => r.amount), rows.map((r) => r.fromSavings),
       plan.loans.map((l) => l.offset + l.paidCash), plan.loans.map((l) => l.left),
+      plan.membershipYears, plan.membershipRate, plan.membershipCharge,
+      f.name, `${plan.membershipYears} year${plan.membershipYears === 1 ? "" : "s"} in MSO x ${plan.membershipRate.toLocaleString("en-US")}`,
     ],
   );
   if (!res?.id) throw new Error("The member's savings or loans changed while the settlement was open, so nothing was saved. Open it again to see the figures as they are now.");

@@ -19,6 +19,15 @@ export interface Settings {
   /** A cheque withdrawal above this amount carries a bank charge: on a loan the member pays it with
    *  the loan, on a reserve expense the reserve fund pays it. */
   bankChargeThreshold: number;
+  /** Paid in full by each member added after the cut-over, on their joining date, into the reserve
+   *  fund (hooks/useMembers.ts). 0 charges no fee. The amount is saved with each fee, so a change
+   *  applies to members added from then on. */
+  registrationFee: number;
+  /** Taken from the savings of a member who leaves MSO for each year they were in MSO, from their
+   *  joining date to the day they leave, a year begun counting as a whole year (utils/settlement.ts),
+   *  into the reserve fund. The same for everyone, with no maximum; 0 charges nothing. Each settlement
+   *  keeps the rate it was made with. */
+  leavingChargePerYear: number;
   /** Rows per page on the Members list. */
   membersPerPage: number;
   /** Rows per page on every other table (components/TablePager.tsx) and the Audit Log. */
@@ -58,6 +67,8 @@ export const DEFAULT_SETTINGS: Settings = {
   absencePenaltyPerMeeting: ORGANIZATION_CONFIG.ABSENCE_PENALTY_PER_MEETING,
   reservePercent: ORGANIZATION_CONFIG.RESERVE_PERCENT_OF_PROFIT,
   bankChargeThreshold: ORGANIZATION_CONFIG.BANK_CHARGE_THRESHOLD,
+  registrationFee: ORGANIZATION_CONFIG.REGISTRATION_FEE,
+  leavingChargePerYear: ORGANIZATION_CONFIG.LEAVING_CHARGE_PER_YEAR,
   membersPerPage: ORGANIZATION_CONFIG.MEMBERS_PER_PAGE,
   itemsPerPage: ORGANIZATION_CONFIG.ITEMS_PER_PAGE || 10,
   backupReminderDays: ORGANIZATION_CONFIG.BACKUP_REMINDER_DAYS,
