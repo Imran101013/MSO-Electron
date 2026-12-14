@@ -224,16 +224,21 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                 />
               </div>
 
-              {/* Personal details */}
-              <dl aria-label="Personal details" className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border border-border bg-field p-3 sm:grid-cols-3 lg:grid-cols-6">
+              {/* Personal details: one row on a wide window (user, 2026-12-13). The phone and CNIC keep
+                  their full width so the numbers never break; the others share the rest, the address
+                  most, and wrap onto a second line when long. */}
+              <dl
+                aria-label="Personal details"
+                className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border border-border bg-field p-3 sm:grid-cols-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_max-content_max-content_minmax(0,1fr)_minmax(0,1.8fr)]"
+              >
                 <Detail label="Father's name" value={record.member.father_name || "—"} />
-                <Detail label="Date of birth" value={record.member.dob ? `${day(record.member.dob)} (${ageFrom(record.member.dob)} yrs)` : "—"} figure />
-                <Detail label="Member since" value={`${day(record.member.join_date)} · ${durationSince(record.member.join_date)}`} figure />
+                <Detail label="Date of birth" value={record.member.dob ? `${day(record.member.dob)} (${ageFrom(record.member.dob)}\u00a0yrs)` : "—"} figure />
+                <Detail label="Member since" value={`${day(record.member.join_date)} · ${durationSince(record.member.join_date).replace(/ /g, "\u00a0")}`} figure />
                 <Detail label="Phone" value={record.member.phone || "—"} mono />
                 <Detail label="CNIC number" value={record.member.cnic || "—"} mono />
                 {/* Paid on joining into the reserve fund, so not in their savings; none for members from the paper registers. */}
                 <Detail label="Registration fee" value={record.registrationFee ? `${amount(record.registrationFee.amount)} · ${day(record.registrationFee.date)}` : "—"} figure />
-                <Detail label="Address" value={record.member.address || "—"} className="col-span-2 sm:col-span-3 lg:col-span-6" />
+                <Detail label="Address" value={record.member.address || "—"} className="col-span-2 sm:col-span-3 lg:col-span-1" />
               </dl>
 
               {/* Records */}
