@@ -216,6 +216,10 @@ export interface Member {
   name: string;
   fatherName: string;
   dob: Date;
+  /** The date of birth as entered, yyyy-MM-dd (null when none; `dob` then holds today). */
+  birthDate: string | null;
+  /** CNIC number (optional, "" when none). */
+  cnic: string;
   email: string;
   phone: string;
   address: string;
@@ -396,6 +400,8 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
           name: dbMember.name,
           fatherName: dbMember.father_name,
           dob: dbMember.dob ? new Date(dbMember.dob) : new Date(),
+          birthDate: dbMember.dob ? String(dbMember.dob).slice(0, 10) : null,
+          cnic: dbMember.cnic || '',
           email: dbMember.email || '',
           phone: dbMember.phone || '',
           address: dbMember.address || '',

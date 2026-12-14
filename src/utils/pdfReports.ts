@@ -10,7 +10,7 @@
  */
 import jsPDF from "jspdf";
 import { autoTable, type CellDef, type RowInput, type Styles } from "jspdf-autotable";
-import { addMonths, differenceInCalendarDays, format } from "date-fns";
+import { addMonths, differenceInCalendarDays, differenceInMonths, differenceInYears, format } from "date-fns";
 import { timePattern } from "@/lib/utils";
 import logoUrl from "@/assets/mso-logo.png";
 import {
@@ -200,6 +200,14 @@ const fmtDay = (key: string, pattern: string) => format(parseDay(key), pattern);
 /** "01/01/2026 to 25/09/2026" or "Inception to 25/09/2026". */
 const rangeText = (d: Fmt, p: ReportPeriod) => (p.from ? `${d(p.from)} to ${d(p.to)}` : `Inception to ${d(p.to)}`);
 
+/** "18 years, 8 months" / "5 months" / "less than a month" from one yyyy-MM-dd day to another. */
+const timeBetween = (from: string, to: string) => {
+  const months = differenceInMonths(parseDay(to), parseDay(from));
+  if (months < 1) return "less than a month";
+  const part = (n: number, unit: string) => (n ? `${n} ${unit}${n === 1 ? "" : "s"}` : "");
+  return [part(Math.floor(months / 12), "year"), part(months % 12, "month")].filter(Boolean).join(", ");
+};
+
 const periodSubtitle = (d: Fmt, p: ReportPeriod) => (p.from ? `For the period ${rangeText(d, p)}` : `From inception to ${d(p.to)}`);
 const PT = 0.3528; // mm per point
 
@@ -334,24 +342,72 @@ class Report {
     this.paragraph(s, { size: 7.2, style: "italic", color: C.muted, after: 1.5 });
   }
 
-  infoGrid(pairs: Array<[string, string]>, cols = 3) {
+  /**
+   * Label / value pairs in a shaded box, `cols` to a row, each value cut to its column. A pair
+   * marked "wide" has a row of its own and wraps onto more lines instead (an address). With
+   * `photo` (a JPEG or PNG data URL) the picture stands at the box's right, the pairs beside it.
+   */
+  infoGrid(pairs: Array<[string, string] | [string, string, "wide"]>, cols = 3, photo?: string | null) {
     const rowH = 9.6;
-    const rows = Math.ceil(pairs.length / cols);
-    const h = rows * rowH + 2.6;
+    const lineH = 3.7;
+    const pad = 3;
+    const photoSize = photo ? 25 : 0;
+    const gridW = photo ? this.cw - photoSize - pad : this.cw;
+    const colW = gridW / cols;
+    // Where each pair goes, worked out in the values' font before anything is drawn.
+    this.font(8.6, "bold", C.ink);
+    const cells: Array<{ k: string; x: number; top: number; lines: string[] }> = [];
+    let col = 0;
+    let top = 2.3;
+    for (const [k, v, wide] of pairs) {
+      if (wide) {
+        if (col > 0) {
+          top += rowH;
+          col = 0;
+        }
+        const lines = this.doc.splitTextToSize(v || "-", gridW - 2 * pad) as string[];
+        cells.push({ k, x: pad, top, lines });
+        top += rowH + (lines.length - 1) * lineH;
+      } else {
+        cells.push({ k, x: col * colW + pad, top, lines: [this.fit(v || "-", colW - 2 * pad)] });
+        col += 1;
+        if (col === cols) {
+          col = 0;
+          top += rowH;
+        }
+      }
+    }
+    if (col > 0) top += rowH;
+    const h = Math.max(top + 0.3, photoSize + 2 * pad);
     this.ensure(h + 4);
     this.doc.setFillColor(...C.panel);
     this.doc.setDrawColor(...C.rule);
     this.doc.setLineWidth(0.15);
     this.doc.rect(this.M, this.y, this.cw, h, "FD");
-    const colW = this.cw / cols;
-    pairs.forEach(([k, v], i) => {
-      const x = this.M + (i % cols) * colW + 3;
-      const y = this.y + 2.3 + Math.floor(i / cols) * rowH;
+    for (const c of cells) {
+      const x = this.M + c.x;
+      const y = this.y + c.top;
       this.font(6.1, "bold", C.muted);
-      this.text(k.toUpperCase(), x, y, { charSpace: 0.2 });
+      this.text(c.k.toUpperCase(), x, y, { charSpace: 0.2 });
       this.font(8.6, "bold", C.ink);
-      this.text(this.fit(v || "-", colW - 6), x, y + 3.3);
-    });
+      c.lines.forEach((ln, i) => this.text(ln, x, y + 3.3 + i * lineH));
+    }
+    if (photo) {
+      // Fitted into its square, centred, so a photo that isn't square keeps its shape.
+      try {
+        const box = { x: this.M + this.cw - pad - photoSize, y: this.y + pad };
+        const { width, height } = this.doc.getImageProperties(photo);
+        const scale = photoSize / Math.max(width, height);
+        const w = width * scale;
+        const ph = height * scale;
+        this.doc.addImage(photo, photo.startsWith("data:image/png") ? "PNG" : "JPEG", box.x + (photoSize - w) / 2, box.y + (photoSize - ph) / 2, w, ph);
+        this.doc.setDrawColor(...C.rule);
+        this.doc.setLineWidth(0.2);
+        this.doc.rect(box.x, box.y, photoSize, photoSize, "S");
+      } catch {
+        // A photo jsPDF can't read is left out; the statement is still complete without it.
+      }
+    }
     this.y += h + 5;
   }
 
@@ -1172,7 +1228,7 @@ function memberYearByYear(r: Report, books: Books, memberId: string, p: ReportPe
   r.table({
     head: ["Year", `Opening (${cur})`, "Contributions", "Dividends", "Absence charges", ...(anySettled ? ["Settled on leaving"] : []), `Closing (${cur})`],
     align: ["l", "r", "r", "r", "r", ...(anySettled ? ["r" as const] : []), "r"],
-    widths: anySettled ? [16, "auto", 26, 24, 26, 28, 30] : [18, "auto", 30, 28, 30, 32],
+    widths: anySettled ? [18, "auto", 25, 23, 25, 27, 29] : [18, "auto", 30, 28, 30, 32],
     body: rows.map((x) => [
       x.year === last && p.to < `${last}-12-31` ? `${x.year} to ${r.d(p.to)}` : String(x.year),
       money(x.opening),
@@ -1182,6 +1238,16 @@ function memberYearByYear(r: Report, books: Books, memberId: string, p: ReportPe
       ...(anySettled ? [Math.abs(x.settled) > EPS ? money(-x.settled) : "-"] : []),
       money(x.closing),
     ]),
+    // The whole account to the statement date: the first year's opening, every year's movements, the closing balance.
+    foot: [[
+      "All years",
+      money(rows[0].opening),
+      money(sumOf(rows, (x) => x.contributions)),
+      money(sumOf(rows, (x) => x.dividends)),
+      money(-sumOf(rows, (x) => x.charges)),
+      ...(anySettled ? [money(-sumOf(rows, (x) => x.settled))] : []),
+      money(rows[rows.length - 1].closing),
+    ]],
   });
   r.note(
     `One line for each year${bf ? `, starting with the balance brought forward from the paper registers on ${r.d(bf.date)}` : ""}; dividends are credited at the July AGM for the year before, and the absence charges are taken from savings with them. The savings account below lists every entry in the statement period.`,
@@ -1235,21 +1301,65 @@ function memberStatement(r: Report, books: Books, p: ReportPeriod, memberId: str
   const totalSavings = books.balancesAt(p.to).savings;
   // Paid on joining, into the reserve fund: not part of their savings.
   const fee = books.entries.find((e) => e.kind === "registration_fee" && e.memberId === m.dbId && e.date <= p.to);
+  // Everything in the member's details (user, 2026-12-14): the statement is how a member sees their
+  // whole account, as members don't sign in to the app.
+  const src = m.source;
+  const leftBy = m.leftOn && m.leftOn <= p.to ? m.leftOn : null;
+  const age = src.birthDate ? differenceInYears(parseDay(p.to), parseDay(src.birthDate)) : null;
 
-  r.infoGrid([
-    ["Member name", m.name],
-    ["Father's name", m.fatherName],
-    ["Phone", m.phone],
-    ["Member since", m.leftOn ? `${r.d(m.joinDate)} (left MSO on ${r.d(m.leftOn)})` : r.d(m.joinDate)],
-    ...(fee ? [["Registration fee", `${amt(cur, fee.amount)} on ${r.d(fee.date)}`] as [string, string]] : []),
-    ["Address", m.address],
-    ["Statement period", rangeText(r.d, p)],
-    ["Statement date", r.d(p.to)],
-  ]);
+  r.infoGrid(
+    [
+      ["Member name", m.name],
+      ["Father's name", m.fatherName],
+      ["Status", leftBy ? `Left MSO on ${r.d(leftBy)}` : "Active member"],
+      ["Date of birth", src.birthDate ? `${r.d(src.birthDate)} (age ${age})` : "Not recorded"],
+      ["CNIC number", src.cnic || "Not recorded"],
+      ["Phone", m.phone || "Not recorded"],
+      ["Member since", r.d(m.joinDate)],
+      ["Time in MSO", `${timeBetween(m.joinDate, leftBy ?? p.to)}${leftBy ? " (until leaving)" : ""}`],
+      ["Registration fee", fee ? `${amt(cur, fee.amount)} on ${r.d(fee.date)}` : "None"],
+      ["Address", m.address || "Not recorded", "wide"],
+      ["Statement period", rangeText(r.d, p)],
+      ["Statement date", r.d(p.to)],
+    ],
+    3,
+    src.profilePicture,
+  );
   r.kpis([
     { label: "Savings balance", value: amt(cur, closingSavings), sub: `as at ${r.d(p.to)}` },
     { label: "Loan balance owed", value: amt(cur, closingOwed), sub: "total payable and penalties still due", tone: closingOwed > EPS ? "bad" : undefined },
     { label: "Share of members' fund", value: pct(totalSavings > 0 ? closingSavings / totalSavings : null), sub: "basis for profit sharing" },
+  ]);
+
+  // Attendance in the period, the latest dividend, and the loans taken, to the statement date.
+  const att = books.attendanceSummary(p).find((a) => a.member.dbId === m.dbId);
+  const counted = att ? att.eligible - att.leave - att.out : 0;
+  const lastShare = books.distributions
+    .filter((d) => d.date.slice(0, 10) <= p.to)
+    .flatMap((d) => d.memberAllocations.filter((a) => a.memberId === m.dbId).map((a) => ({ d, a })))
+    .pop();
+  const taken = books.loans.filter((l) => l.memberId === m.dbId && l.date <= p.to);
+  const stillOwed = taken.filter((l) => (books.loanPositionAt(l, p.to)?.outstanding ?? 0) > EPS).length;
+  r.kpis([
+    {
+      label: "Attendance in the period",
+      value: counted > 0 ? pct(att!.rate, 0) : "-",
+      sub: att && att.eligible > 0
+        ? [counted > 0 ? `${att.present} of ${counted} meetings` : "", att.leave ? `${att.leave} on leave` : "", att.out ? `${att.out} out of station` : ""].filter(Boolean).join("; ")
+        : "no meetings in the period",
+    },
+    {
+      label: "Last dividend",
+      value: lastShare ? amt(cur, dividendOf(lastShare.a)) : "-",
+      sub: lastShare
+        ? [lastShare.d.profitYear ? `for ${lastShare.d.profitYear}` : "", `credited ${r.d(lastShare.d.date.slice(0, 10))}`, lastShare.a.ratio != null ? `${pct(Number(lastShare.a.ratio))} share` : ""].filter(Boolean).join("; ")
+        : "no profit shared yet",
+    },
+    {
+      label: "Loans taken",
+      value: String(taken.length),
+      sub: taken.length ? `${amt(cur, sumOf(taken, (l) => l.principal))} lent in all; ${stillOwed} still owed` : "none",
+    },
   ]);
 
   memberYearByYear(r, books, m.dbId, p);
@@ -1347,7 +1457,12 @@ function memberStatement(r: Report, books: Books, p: ReportPeriod, memberId: str
         money(x.repaid),
         money(x.outstanding),
         x.state === "active" && x.daysPastDue === 0 ? `${r.d(x.loan.maturityDate)} (${dueIn(x.loan.maturityDate, p.to).text})` : r.d(x.loan.maturityDate),
-        loanStatus(x),
+        // How late, or since when defaulted, beside the state.
+        x.state === "defaulted" && x.loan.defaultedOn
+          ? `Defaulted ${r.d(x.loan.defaultedOn)}`
+          : x.state === "active" && x.daysPastDue > 0
+            ? `Overdue ${x.daysPastDue} day${x.daysPastDue === 1 ? "" : "s"}`
+            : loanStatus(x),
       ]),
     });
     if (positions.some((x) => x.loan.interest > EPS || x.penaltiesCharged > EPS)) {
@@ -1357,9 +1472,77 @@ function memberStatement(r: Report, books: Books, p: ReportPeriod, memberId: str
     }
   }
 
-  const att = books.attendanceSummary(p).find((a) => a.member.dbId === m.dbId);
+  // Meeting attendance in the period, with the dates of the meetings they were not at.
   if (att && att.eligible > 0) {
-    r.paragraph(`Meeting attendance in the period: ${attendanceSentence(att)}`, { size: 7.8 });
+    r.heading("Meeting attendance", 18);
+    r.paragraph(`In the period: ${attendanceSentence(att)}`, { size: 7.8 });
+    const held = books.meetings.filter(
+      (mt) => mt.recorded && (p.from === null || mt.date >= p.from) && mt.date <= p.to && mt.date >= m.joinDate && (!m.leftOn || mt.date <= m.leftOn),
+    );
+    const missed = { absent: [] as string[], leave: [] as string[], out: [] as string[] };
+    for (const mt of held) {
+      const a = src.attendance.find((x) => x.meetingId === mt.dbId);
+      // As in the attendance count: a meeting with no mark for them counts as an absence.
+      if (a?.present) continue;
+      if (a?.outOfStation) missed.out.push(mt.date);
+      else if (a?.onLeave) missed.leave.push(mt.date);
+      else missed.absent.push(mt.date);
+    }
+    const list = (keys: string[]) => keys.map((k) => r.d(k)).join(", ");
+    if (missed.absent.length) r.paragraph(`Absent: ${list(missed.absent)}.`, { size: 7.8, after: 1 });
+    if (missed.leave.length) r.paragraph(`On leave (excused): ${list(missed.leave)}.`, { size: 7.8, after: 1 });
+    if (missed.out.length) r.paragraph(`Out of station (not an absence): ${list(missed.out)}.`, { size: 7.8, after: 1 });
+  }
+
+  // Leaving MSO: each settlement to the statement date, worked out as in the Leaves MSO window.
+  const settlements = (src.payouts ?? []).filter((x) => x.date.slice(0, 10) <= p.to);
+  if (settlements.length) {
+    r.heading("Leaving MSO", 40);
+    for (const x of settlements) {
+      const day = x.date.slice(0, 10);
+      const leaving = x.kind === "leaving";
+      r.subheading(leaving ? `Settlement on leaving MSO, ${r.d(day)}` : `Balance settled after leaving, ${r.d(day)}`);
+      if (leaving) {
+        r.paragraph(`Left MSO on ${r.d(day)}, after ${timeBetween(m.joinDate, day)} in MSO from ${r.d(m.joinDate)}.`, { size: 7.8, after: 1.5 });
+      }
+      const n = (v: number) => (Number(v) || 0).toLocaleString("en-US");
+      const rows: RowInput[] = [[leaving ? "Savings balance on leaving" : "Savings balance at the settlement", money(x.savingsBefore)]];
+      if (x.absenceCharge > EPS) {
+        const how = x.absences && x.absenceFine ? ` (${x.absences} x ${n(x.absenceFine)})` : "";
+        rows.push([`Less: absence charges${x.absenceYear ? ` for ${x.absenceYear}${leaving ? " so far" : ""}` : ""}${how}`, money(x.absenceCharge)]);
+      }
+      if (x.membershipCharge > EPS) {
+        rows.push([`Less: leaving charge for ${x.membershipYears} year${x.membershipYears === 1 ? "" : "s"} in MSO (${x.membershipYears} x ${n(x.membershipRate)}; any part of a year counts as a whole year), to the reserve fund`, money(x.membershipCharge)]);
+      }
+      if (x.loanOffset > EPS) rows.push(["Less: loans set off against the savings", money(x.loanOffset)]);
+      if (x.bankCharge > EPS) rows.push(["Less: bank charge on the cheque", money(x.bankCharge)]);
+      r.table({
+        head: ["Particulars", `Amount (${cur})`],
+        align: ["l", "r"],
+        widths: ["auto", 34],
+        body: rows,
+        foot: [[
+          x.chequeAmount < -EPS ? "Paid to MSO by the member" : x.chequeAmount > EPS ? `Paid to the member by cheque${x.chequeNo ? ` no. ${x.chequeNo}` : ""}` : "Nothing left to pay out",
+          money(Math.abs(x.chequeAmount)),
+        ]],
+      });
+      if (x.loansOwed > EPS) {
+        const parts = [
+          x.loanOffset > EPS ? `${amt(cur, x.loanOffset)} set off against the savings` : "",
+          x.loanPaidCash > EPS ? `${amt(cur, x.loanPaidCash)} paid in cash` : "",
+          x.loansLeft > EPS ? `${amt(cur, x.loansLeft)} ${x.shortfallChoice === "defaulted" ? "marked defaulted (still owed)" : "still owed"}` : "",
+        ].filter(Boolean);
+        r.paragraph(`Loans owed at the settlement: ${amt(cur, x.loansOwed)}${parts.length ? ` (${parts.join(", ")})` : ""}.`, { size: 7.8, after: 1 });
+      }
+      if (x.notes) r.note(`Committee's note: ${x.notes}`);
+      r.gap(1);
+    }
+    // Anything still to settle at the statement date.
+    const due = [
+      closingSavings > EPS ? `balance of savings due to the member ${amt(cur, closingSavings)}` : closingSavings < -EPS ? `owed to MSO on savings ${amt(cur, -closingSavings)}` : "",
+      closingOwed > EPS ? `still owed on loans ${amt(cur, closingOwed)}` : "",
+    ].filter(Boolean);
+    r.paragraph(due.length ? `Still to settle at ${r.d(p.to)}: ${due.join("; ")}.` : `Nothing is left to settle at ${r.d(p.to)}.`, { size: 7.8, style: "bold" });
   }
   r.gap(2);
   r.note(

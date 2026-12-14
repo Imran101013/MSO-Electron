@@ -80,7 +80,7 @@ export function statementMessage(
     `Assalam-o-Alaikum *${member.name}*,`,
     covers,
     "",
-    "It is attached as a PDF: your savings year by year, every entry in the period, and your loans.",
+    `It is attached as a PDF: your details, your savings year by year with every entry in the period, your dividends, your loans and repayments, ${member.leftOn ? "your attendance with the dates of any meetings you missed, and your settlement on leaving MSO" : "and your attendance with the dates of any meetings you missed"}.`,
     ...footer(`Prepared from MSO records on ${today}. If anything differs from your own record, please contact the administration.`),
   ].join("\n");
 }
