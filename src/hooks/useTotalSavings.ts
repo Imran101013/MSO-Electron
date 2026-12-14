@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { format } from "date-fns";
+import { endOfMonth, format, subMonths } from "date-fns";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { buildBooks } from "@/utils/accounting";
 import { onMeetingSaved } from "@/lib/events";
@@ -11,7 +11,17 @@ import { onMeetingSaved } from "@/lib/events";
  * reserve fund expenses). It is the books' cash balance — the same figure as "Cash and cash
  * equivalents" in the Financial Statements.
  */
-export function useTotalSavings(): { totalSavings: number; isLoading: boolean } {
+export interface BalancePoint {
+  /** yyyy-MM-dd: a month end, the day the records begin, or today (the last point). */
+  date: string;
+  cash: number;
+}
+
+/**
+ * With `trendMonths`, also the balance at the end of each of that many months before this one, and
+ * today (the Dashboard's line under the figure).
+ */
+export function useTotalSavings(trendMonths = 0): { totalSavings: number; trend: BalancePoint[]; isLoading: boolean } {
   const { members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit, refreshData } = useOrganization();
   const [isLoading, setIsLoading] = useState(true);
 
@@ -26,9 +36,20 @@ export function useTotalSavings(): { totalSavings: number; isLoading: boolean } 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const totalSavings = useMemo(
-    () => buildBooks({ members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit }).balancesAt(format(new Date(), "yyyy-MM-dd")).cash,
-    [members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit],
-  );
-  return { totalSavings, isLoading };
+  const { totalSavings, trend } = useMemo(() => {
+    const books = buildBooks({ members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit });
+    const now = new Date();
+    const today = format(now, "yyyy-MM-dd");
+    const totalSavings = books.balancesAt(today).cash;
+    if (trendMonths <= 0 || books.entries.length === 0) return { totalSavings, trend: [] as BalancePoint[] };
+    // The month ends before this month, oldest first; none before the records begin (the cut-over),
+    // where the balance would read 0. If they begin inside the span, that day starts the line.
+    const first = books.entries.reduce((d, e) => (e.date < d ? e.date : d), books.entries[0].date);
+    const monthEnds = Array.from({ length: trendMonths }, (_, i) => format(endOfMonth(subMonths(now, trendMonths - i)), "yyyy-MM-dd"));
+    const dates = monthEnds.filter((d) => d >= first && d < today);
+    if (dates.length < monthEnds.length && first < today && dates[0] !== first) dates.unshift(first);
+    const trend = [...dates, today].map((date) => ({ date, cash: date === today ? totalSavings : books.balancesAt(date).cash }));
+    return { totalSavings, trend };
+  }, [members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit, trendMonths]);
+  return { totalSavings, trend, isLoading };
 }

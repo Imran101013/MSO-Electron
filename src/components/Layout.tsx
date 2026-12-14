@@ -86,11 +86,11 @@ export default function Layout({ children }: LayoutProps) {
     <SidebarProvider>
       <Sidebar className="border-r border-sidebar-border">
         {/* The brand: the seal, MSO and the organisation's name, on the header's 52px line. */}
-        <SidebarHeader className="h-header-h flex-row items-center gap-3 border-b border-sidebar-border px-4 py-0">
-          <MsoMark className="h-8 w-8 shrink-0 rounded-full border border-sidebar-border" />
+        <SidebarHeader className="flex-row items-center gap-3 border-b border-sidebar-border p-4">
+          <MsoMark className="h-14 w-14 shrink-0 rounded-full border border-sidebar-border" />
           <div className="min-w-0">
-            <p className="font-headline text-title-md leading-tight text-primary">MSO</p>
-            <p className="truncate text-xs text-muted-foreground">Mogh Students Organisation</p>
+            <p className="font-bold text-title-md leading-tight text-primary">MSO</p>
+            <p className="truncate text-md font-semibold text-muted-foreground">Mogh Students <br></br>Organisation</p>
           </div>
         </SidebarHeader>
 

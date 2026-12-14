@@ -17,7 +17,7 @@ import {
   CalendarDays,
 } from "lucide-react";
 import { useSettings } from "@/contexts/SettingsContext";
-import { format, differenceInCalendarDays } from "date-fns";
+import { format, differenceInCalendarDays, isLastDayOfMonth } from "date-fns";
 import { cn, formatTime } from "@/lib/utils";
 import { tinted } from "@/lib/tones";
 import { useEffect, useMemo, useState } from "react";
@@ -25,6 +25,9 @@ import {
   BarChart,
   Bar,
   Cell,
+  Line,
+  LineChart,
+  ReferenceDot,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -37,7 +40,7 @@ import { useMeetings } from "@/hooks/useMeetings";
 import { parseLocalDate, useLoans } from "@/hooks/useLoans";
 import { useContributions } from "@/hooks/useContributions";
 import { useReserveTransactions } from "@/hooks/useReserveTransactions";
-import { useTotalSavings } from "@/hooks/useTotalSavings";
+import { useTotalSavings, type BalancePoint } from "@/hooks/useTotalSavings";
 import { loanDueDate } from "@/utils/loanPenalty";
 import { getMeetingRecord, type MeetingRecord } from "@/utils/meetingShare";
 import { Link, useNavigate } from "react-router-dom";
@@ -139,7 +142,18 @@ export default function Dashboard() {
   const leftCount = members.length - totalMembers;
 
   // Total savings: the money in the bank account (see hooks/useTotalSavings.ts).
-  const { totalSavings, isLoading: savingsLoading } = useTotalSavings();
+  // With the balance at each month end for the last 12 months, for the line on its card.
+  const { totalSavings, trend: balanceTrend, isLoading: savingsLoading } = useTotalSavings(12);
+  const balanceChange = balanceTrend.length > 1 ? totalSavings - balanceTrend[0].cash : null;
+  // The line's scale: from a little under its lowest point to a little over its highest, so the
+  // months' rises and falls show (a sparkline, so no axis and not from zero).
+  const balanceDomain = useMemo<[number, number]>(() => {
+    const values = balanceTrend.map((p) => p.cash);
+    const lo = Math.min(...values);
+    const hi = Math.max(...values);
+    const pad = (hi - lo) * 0.12 || Math.abs(hi) * 0.05 || 1;
+    return [lo - pad, hi + pad];
+  }, [balanceTrend]);
 
   // Calculate active loans (remaining amount)
   const activeLoans = useMemo(() => {
@@ -267,22 +281,80 @@ export default function Dashboard() {
 
       {/* Top band: the balance the khata is kept for (the money in the bank) beside the four slips. */}
       <section className="grid grid-cols-12 items-stretch gap-4" aria-label="Key balances">
-        <article className={cn("ledger-sheet col-span-12 flex flex-col justify-between gap-4 rounded-lg border p-5 text-card-foreground lg:col-span-5", tinted("navy"))}>
+        {/* The balance, then a line of it at each month end over the last 12 months filling the
+            card (it stretches to the slips' height), and how much it has moved in that time. */}
+        <article className={cn("ledger-sheet col-span-12 flex flex-col gap-3 rounded-lg border p-5 text-card-foreground lg:col-span-5", tinted("navy"))}>
           <div className="flex items-start justify-between gap-2">
             <div>
               <p className="text-label-sm uppercase tracking-wider text-tone-ink">Total Savings (bank balance)</p>
+              <p className="figure mt-1 font-display text-display-lg text-foreground">
+                {isLoading || savingsLoading ? "—" : totalSavings.toLocaleString()}
+              </p>
+              <p className="figure text-body-sm text-muted-foreground">As at {today}</p>
             </div>
             <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-tone/15">
               <Landmark className="h-5 w-5 text-tone" />
             </span>
           </div>
-          <div>
-            <p className="figure font-display text-display-lg text-foreground">
-              {isLoading || savingsLoading ? "—" : totalSavings.toLocaleString()}
-            </p>
-            <p className="figure mt-1 text-body-sm text-muted-foreground">As at {today}</p>
-          </div>
-          <div className="flex items-center justify-end border-t border-border/60 pt-3">
+
+          {!savingsLoading && balanceTrend.length > 1 && (
+            <div className="flex min-h-[80px] flex-1 flex-col gap-1">
+              <p className="text-body-sm text-muted-foreground">Balance at each month end, last 12 months</p>
+              <div
+                role="img"
+                aria-label={`Bank balance from ${balanceTrend[0].cash.toLocaleString()} on ${format(parseLocalDate(balanceTrend[0].date), settings.dateFormat)} to ${totalSavings.toLocaleString()} today`}
+                className="relative min-h-14 flex-1"
+              >
+                <div className="absolute inset-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={balanceTrend} margin={{ top: 6, right: 6, bottom: 6, left: 6 }}>
+                      <XAxis dataKey="date" hide />
+                      <YAxis hide domain={balanceDomain} />
+                      <Tooltip
+                        cursor={{ stroke: "hsl(var(--t))", strokeOpacity: 0.35, strokeWidth: 1 }}
+                        content={<BalanceTooltip dateFormat={settings.dateFormat} />}
+                      />
+                      <Line
+                        type="linear"
+                        dataKey="cash"
+                        stroke="hsl(var(--t))"
+                        strokeWidth={2}
+                        dot={false}
+                        activeDot={{ r: 4, fill: "hsl(var(--t))", stroke: "hsl(var(--t-soft))", strokeWidth: 2 }}
+                        isAnimationActive={false}
+                      />
+                      {/* Today, the figure above. */}
+                      <ReferenceDot
+                        x={balanceTrend[balanceTrend.length - 1].date}
+                        y={totalSavings}
+                        r={4}
+                        fill="hsl(var(--t))"
+                        stroke="hsl(var(--t-soft))"
+                        strokeWidth={2}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="mt-auto flex items-center justify-between gap-3 border-t border-border/60 pt-3">
+            {balanceChange !== null ? (
+              <p className="figure text-body-sm text-muted-foreground">
+                {balanceChange === 0 ? (
+                  "No change"
+                ) : (
+                  <>
+                    {balanceChange > 0 ? "Up" : "Down"}{" "}
+                    <span className="font-semibold text-foreground">{Math.abs(balanceChange).toLocaleString()}</span>
+                  </>
+                )}{" "}
+                since {format(parseLocalDate(balanceTrend[0].date), settings.dateFormat)}
+              </p>
+            ) : (
+              <span />
+            )}
             <Link to="/savings" className={panelLink}>
               Monthly Savings →
             </Link>
@@ -698,6 +770,25 @@ function AttendanceTile({ label, count, className }: { label: string; count: num
     <div className={cn("flex items-baseline justify-between gap-2 rounded-sm px-2.5 py-1.5", className)}>
       <dt>{label}</dt>
       <dd className="figure text-label-sm">{count}</dd>
+    </div>
+  );
+}
+
+/** Hover card for the bank balance line: the balance first, then the day it is for. */
+function BalanceTooltip({ active, payload, dateFormat }: TooltipProps<number, string> & { dateFormat: string }) {
+  if (!active || !payload?.length) return null;
+  const point = payload[0].payload as BalancePoint;
+  const d = parseLocalDate(point.date);
+  const when =
+    point.date === format(new Date(), "yyyy-MM-dd")
+      ? `Today, ${format(d, dateFormat)}`
+      : isLastDayOfMonth(d)
+        ? `End of ${format(d, "MMMM yyyy")}`
+        : format(d, dateFormat);
+  return (
+    <div className="rounded-md border border-border bg-popover px-3 py-2 text-body-sm shadow-md">
+      <p className="figure font-semibold text-foreground">{point.cash.toLocaleString()}</p>
+      <p className="text-muted-foreground">{when}</p>
     </div>
   );
 }

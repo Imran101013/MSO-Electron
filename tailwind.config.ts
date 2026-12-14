@@ -173,6 +173,21 @@ export default {
         "surface-exit": "120ms",
       },
       keyframes: {
+        "float": {
+          "0%, 100%": { transform: "translateY(0px)" },
+          "50%": { transform: "translateY(-6px)" },
+        },
+        "spin-slow": {
+          from: { transform: "rotate(0deg)" },
+          to: { transform: "rotate(360deg)" },
+        },
+        "float-spin": {
+          "0%":   { transform: "translateY(0px) rotate(0deg)" },
+          "25%":  { transform: "translateY(-6px) rotate(90deg)" },
+          "50%":  { transform: "translateY(0px) rotate(180deg)" },
+          "75%":  { transform: "translateY(-6px) rotate(270deg)" },
+          "100%": { transform: "translateY(0px) rotate(360deg)" },
+        },
         "accordion-down": {
           from: {
             height: "0",
@@ -193,6 +208,7 @@ export default {
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
+        "float-spin": "float-spin 6s ease-in-out infinite",
       },
     },
   },
