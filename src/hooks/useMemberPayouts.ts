@@ -116,7 +116,8 @@ export async function loadSettlementFacts(memberId: string, date: string, kind: 
     absenceDates: absences.map((a) => a.meeting_date.slice(0, 10)),
     loans,
     settledYear: settled?.y == null ? null : Number(settled.y),
-    pendingShareYear: kind === "leaving" && prev?.pending ? year - 1 : null,
+    // Leaving on 31 December completes the year, so they share in it too (user, 14/12/2026).
+    pendingShareYears: kind === "leaving" ? [...(prev?.pending ? [year - 1] : []), ...(date.slice(5, 10) === "12-31" ? [year] : [])] : [],
     cutoverProblem: cutoverProblem || null,
   };
 }

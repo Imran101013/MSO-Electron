@@ -29,7 +29,7 @@ import { useSettings } from "@/contexts/SettingsContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useBooksConfig } from "@/lib/books";
 import { removeBankProfit } from "@/hooks/useBankProfits";
-import { buildBooks, dividendOf, type Books } from "@/utils/accounting";
+import { buildBooks, dayKey, dividendOf, savingsEffect, type Books } from "@/utils/accounting";
 import { planYearEnd, type CollectedLoan, type YearEndPlan, type YearEndRow } from "@/utils/yearEndProfit";
 import { cn } from "@/lib/utils";
 import { TablePager, usePaged } from "@/components/TablePager";
@@ -61,6 +61,7 @@ function savedView(d: Distribution, books: Books, current: YearEndPlan, fineNow:
         name: books.memberById.get(a.memberId)?.name ?? a.memberName,
         savings: r2(Number(a.savingsBasis) || 0),
         ratio: Number(a.ratio) || 0,
+        leftOn: books.memberById.get(a.memberId)?.leftOn ?? null,
         dividend: dividendOf(a),
         absences,
         charge,
@@ -210,9 +211,14 @@ export default function ProfitDistribution() {
   const dateKey = saved ? String(saved.date).slice(0, 10) : pickedDate ? format(pickedDate, "yyyy-MM-dd") : julyMeeting ?? `${agmYear}-07-01`;
   // Each member's savings on the AGM day: before the AGM, and after their dividend is credited and
   // any absence charge is taken. A saved distribution's own entries are already in the books.
+  // A leaver's dividend paid out the same day (Settle balance) comes after the AGM, so it is left out.
+  const paidOutOnDay = (memberId: string) => {
+    const ids = new Set((books.memberById.get(memberId)?.source.payouts ?? []).filter((p) => p.kind === "balance" && dayKey(p.date) === dateKey).map((p) => p.id));
+    return ids.size ? books.entries.filter((e) => e.memberId === memberId && e.payoutId && ids.has(e.payoutId)).reduce((s, e) => s + savingsEffect(e), 0) : 0;
+  };
   const agmSavings = new Map(
     view.rows.map((r) => {
-      const onDay = books.memberSavingsAt(r.memberId, dateKey);
+      const onDay = books.memberSavingsAt(r.memberId, dateKey) - paidOutOnDay(r.memberId);
       const before = r2(saved ? onDay - r.net : onDay);
       return [r.memberId, { before, after: r2(before + r.dividend - r.charge) }];
     }),
@@ -905,6 +911,14 @@ export default function ProfitDistribution() {
                       <TableRow key={r.memberId}>
                         <TableCell className="whitespace-nowrap pl-4 font-semibold text-foreground">
                           {r.name}
+                          {r.leftOn && (
+                            // A leaver shares in the years they completed (to 31 December), and is
+                            // paid the dividend afterwards with Settle balance.
+                            <span className="block text-xs font-normal text-muted-foreground">
+                              Left MSO {fmt(r.leftOn)}
+                              {r.leftOn === `${selectedYear}-12-31` && ", absence charges taken then"}
+                            </span>
+                          )}
                         </TableCell>
                         <TableCell
                           className="figure num text-muted-foreground"

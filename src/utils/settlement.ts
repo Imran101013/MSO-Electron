@@ -18,8 +18,9 @@
  *   is marked defaulted from the leaving date (no late penalties after it).
  * - A member who leaves before the AGM still gets their share of the previous year's profit: they are
  *   in that year's distribution (their savings on 31 December), and their dividend, less that year's
- *   absence charges, is paid out after the AGM as a balance (kind "balance"). They get no share of
- *   the year they leave in.
+ *   absence charges, is paid out after the AGM as a balance (kind "balance"). They get a share of the
+ *   year they leave in only if they completed it, leaving on 31 December (user, 14/12/2026): then they
+ *   share on their savings that day before the payout, and their charges for the year are taken now.
  *
  * A negative cheque amount is money the member pays MSO: when their charges are more than their
  * savings, or a balance after the AGM is negative (the year's absence charges more than the dividend).
@@ -95,8 +96,9 @@ export interface SettlementFacts {
   loans: SettlementLoan[];
   /** The latest year whose profit has been distributed (its records are settled). */
   settledYear: number | null;
-  /** On leaving: the previous year, when its profit is still to be distributed and the member is in it. */
-  pendingShareYear: number | null;
+  /** On leaving, the years whose profit they still get a share of at an AGM: the previous year, when
+   *  it is still to be distributed and they are in it, and the year itself when they leave on 31 December. */
+  pendingShareYears: number[];
   /** The cut-over date's problem, if the date is before it. */
   cutoverProblem: string | null;
 }

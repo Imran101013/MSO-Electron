@@ -247,9 +247,19 @@ export default function SettleMemberDialog({ memberId, memberName, kind, open, o
                     In MSO from {day(plan.facts.joinDate)} to {day(dateKey)}: {spanText(plan.membershipSpan)}, counted as {plan.membershipYears} year{plan.membershipYears === 1 ? "" : "s"} (any part of a year counts as a whole year). The leaving charge goes to the reserve fund.
                   </p>
                 )}
-                {plan.facts.pendingShareYear !== null && (
+                {plan.facts.pendingShareYears.length > 0 && (
+                  // The previous year, still to be shared; and this year when they leave on 31
+                  // December, having completed it (user, 14/12/2026).
                   <p className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-body-sm text-foreground">
-                    {memberName} still gets a share of the {plan.facts.pendingShareYear} profit. It is credited to their savings at the AGM, less their {plan.facts.pendingShareYear} absence charges; then settle it from their details with Settle balance.
+                    {(() => {
+                      const year = plan.facts.absenceYear;
+                      const previous = plan.facts.pendingShareYears.includes(year - 1);
+                      const completed = plan.facts.pendingShareYears.includes(year);
+                      const thisYear = `leaving on 31 December, ${memberName} has completed ${year}, so they get a share of the ${year} profit${previous ? " too" : ""}, on their savings today before this payout (their ${year} absence charges are taken now)`;
+                      if (previous && completed) return `${memberName} still gets a share of the ${year - 1} profit, less their ${year - 1} absence charges, and ${thisYear}. Each is credited to their savings at its AGM; then settle it from their details with Settle balance.`;
+                      if (completed) return `${thisYear.charAt(0).toUpperCase()}${thisYear.slice(1)}. It is credited to their savings at the next AGM; then settle it from their details with Settle balance.`;
+                      return `${memberName} still gets a share of the ${year - 1} profit. It is credited to their savings at the AGM, less their ${year - 1} absence charges; then settle it from their details with Settle balance.`;
+                    })()}
                   </p>
                 )}
 

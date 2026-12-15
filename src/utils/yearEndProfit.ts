@@ -1,4 +1,4 @@
-import type { Books } from "@/utils/accounting";
+import { savingsEffect, type Books } from "@/utils/accounting";
 
 /**
  * Annual profit distribution (user-confirmed rules, 2026-09-30):
@@ -16,9 +16,11 @@ import type { Books } from "@/utils/accounting";
  *   the charges are part of the total, they are in effect shared out again: 30% to the reserve and
  *   70% among all members. A member with no savings on 31 December gets no dividend and pays no charge.
  * - A member who left MSO during the year was charged for their absences so far when they left
- *   (utils/settlement.ts); those charges are part of the year's total too. They get no share of that
- *   year (they are no longer a member at its end), but one who leaves before the AGM is still in the
- *   previous year's distribution.
+ *   (utils/settlement.ts); those charges are part of the year's total too. A leaver gets a share of
+ *   the year only if they completed it: they left on 31 December or later (user, 14/12/2026). One who
+ *   left on 31 December shares on their savings that day before they were paid out, and pays no
+ *   absence charge at the AGM (theirs were taken when they left). One who left earlier gets no share
+ *   of that year, but one who leaves before the AGM is still in the previous year's distribution.
  *
  * Shares are worked out to the paisa with the largest-remainder method, so they add up to the
  * members' part exactly.
@@ -41,6 +43,8 @@ export interface YearEndRow {
   /** Savings balance on 31 December of the year. */
   savings: number;
   ratio: number;
+  /** The day the member left MSO, when they have (31 December of the year at the earliest). */
+  leftOn: string | null;
   /** The member's share of the members' part, credited to their savings in full. */
   dividend: number;
   absences: number;
@@ -157,10 +161,23 @@ export function planYearEnd(
   const leaverCharges = r2(leavers.reduce((s, l) => s + l.charge, 0));
 
   // Savings on 31 December; members with nothing saved get no share (and so pay no charges), nor do
-  // those who left MSO by then.
+  // those who left MSO before it. One who left on 31 December completed the year: their savings that
+  // day before the leaving payout, and no absence charge (it was taken when they left).
+  const savingsOnYearEnd = (memberId: string, leftOn: string | null) => {
+    const after = books.memberSavingsAt(memberId, yearEnd);
+    const leaving = leftOn === yearEnd ? books.memberById.get(memberId)?.source.payouts.find((p) => p.kind === "leaving") : undefined;
+    if (!leaving) return after;
+    return after - books.entries.filter((e) => e.memberId === memberId && e.payoutId === leaving.id).reduce((s, e) => s + savingsEffect(e), 0);
+  };
   const members = books.members
-    .filter((m) => !m.leftOn || m.leftOn > yearEnd)
-    .map((m) => ({ memberId: m.dbId, name: m.name, savings: r2(books.memberSavingsAt(m.dbId, yearEnd)), absences: absencesOf(m.dbId) }))
+    .filter((m) => !m.leftOn || m.leftOn >= yearEnd)
+    .map((m) => ({
+      memberId: m.dbId,
+      name: m.name,
+      leftOn: m.leftOn,
+      savings: r2(savingsOnYearEnd(m.dbId, m.leftOn)),
+      absences: m.leftOn === yearEnd ? 0 : absencesOf(m.dbId),
+    }))
     .filter((m) => m.savings > EPS);
   const totalSavings = r2(members.reduce((s, m) => s + m.savings, 0));
   if (members.length === 0) problems.push(`No member has savings on 31/12/${year}, so there is no one to share the profit with.`);
@@ -181,6 +198,7 @@ export function planYearEnd(
         name: m.name,
         savings: m.savings,
         ratio: totalSavings > 0 ? m.savings / totalSavings : 0,
+        leftOn: m.leftOn,
         dividend,
         absences: m.absences,
         charge,
