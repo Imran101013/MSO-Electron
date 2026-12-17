@@ -116,6 +116,23 @@ CREATE TABLE public.audit_log (
 );
 
 --
+-- Name: account_charges; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.account_charges (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    meeting_id uuid,
+    kind text NOT NULL,
+    amount numeric(12,2) NOT NULL,
+    charged_on date NOT NULL,
+    profit_year integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT account_charges_amount_check CHECK ((amount > (0)::numeric)),
+    CONSTRAINT account_charges_kind_check CHECK ((kind = ANY (ARRAY['sms'::text, 'cheque_book'::text])))
+);
+
+
+--
 -- Name: bank_profits; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -341,7 +358,8 @@ CREATE TABLE public.profit_distributions (
     absence_penalties numeric(12,2) DEFAULT 0 NOT NULL,
     absence_fine numeric(12,2),
     bank_profit_recorded boolean DEFAULT false NOT NULL,
-    leaver_charges numeric(12,2) DEFAULT 0 NOT NULL
+    leaver_charges numeric(12,2) DEFAULT 0 NOT NULL,
+    bank_charges numeric(12,2) DEFAULT 0 NOT NULL
 );
 
 --
@@ -425,6 +443,14 @@ ALTER TABLE ONLY public.attendance
 
 ALTER TABLE ONLY public.audit_log
     ADD CONSTRAINT audit_log_pkey PRIMARY KEY (id);
+
+--
+-- Name: account_charges account_charges_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_charges
+    ADD CONSTRAINT account_charges_pkey PRIMARY KEY (id);
+
 
 --
 -- Name: bank_profits bank_profits_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -581,6 +607,13 @@ ALTER TABLE ONLY public.users
     ADD CONSTRAINT users_pkey PRIMARY KEY (id);
 
 --
+-- Name: account_charges_year_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX account_charges_year_idx ON public.account_charges USING btree (profit_year);
+
+
+--
 -- Name: bank_profits_year_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -616,6 +649,13 @@ CREATE UNIQUE INDEX reserve_transactions_membership_charge_key ON public.reserve
 --
 
 CREATE TRIGGER audit_attendance AFTER INSERT OR DELETE OR UPDATE ON public.attendance FOR EACH ROW EXECUTE FUNCTION public.audit_trigger_fn();
+
+--
+-- Name: account_charges audit_account_charges; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_account_charges AFTER INSERT OR DELETE OR UPDATE ON public.account_charges FOR EACH ROW EXECUTE FUNCTION public.audit_trigger_fn();
+
 
 --
 -- Name: bank_profits audit_bank_profits; Type: TRIGGER; Schema: public; Owner: -
@@ -694,6 +734,13 @@ CREATE TRIGGER note_change_attendance AFTER INSERT OR DELETE ON public.attendanc
 --
 
 CREATE TRIGGER note_change_audit_log AFTER INSERT OR DELETE ON public.audit_log FOR EACH ROW EXECUTE FUNCTION public.note_data_change_fn();
+
+--
+-- Name: account_charges note_change_account_charges; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER note_change_account_charges AFTER INSERT OR DELETE ON public.account_charges FOR EACH ROW EXECUTE FUNCTION public.note_data_change_fn();
+
 
 --
 -- Name: bank_profits note_change_bank_profits; Type: TRIGGER; Schema: public; Owner: -
@@ -804,6 +851,13 @@ CREATE TRIGGER note_truncate_attendance AFTER TRUNCATE ON public.attendance FOR 
 CREATE TRIGGER note_truncate_audit_log AFTER TRUNCATE ON public.audit_log FOR EACH STATEMENT EXECUTE FUNCTION public.note_data_change_fn();
 
 --
+-- Name: account_charges note_truncate_account_charges; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER note_truncate_account_charges AFTER TRUNCATE ON public.account_charges FOR EACH STATEMENT EXECUTE FUNCTION public.note_data_change_fn();
+
+
+--
 -- Name: bank_profits note_truncate_bank_profits; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -910,6 +964,13 @@ CREATE TRIGGER note_update_attendance AFTER UPDATE ON public.attendance FOR EACH
 --
 
 CREATE TRIGGER note_update_audit_log AFTER UPDATE ON public.audit_log FOR EACH ROW WHEN (((to_jsonb(old.*) - 'updated_at'::text) IS DISTINCT FROM (to_jsonb(new.*) - 'updated_at'::text))) EXECUTE FUNCTION public.note_data_change_fn();
+
+--
+-- Name: account_charges note_update_account_charges; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER note_update_account_charges AFTER UPDATE ON public.account_charges FOR EACH ROW WHEN (((to_jsonb(old.*) - 'updated_at'::text) IS DISTINCT FROM (to_jsonb(new.*) - 'updated_at'::text))) EXECUTE FUNCTION public.note_data_change_fn();
+
 
 --
 -- Name: bank_profits note_update_bank_profits; Type: TRIGGER; Schema: public; Owner: -
@@ -1038,6 +1099,14 @@ ALTER TABLE ONLY public.attendance
 
 ALTER TABLE ONLY public.attendance
     ADD CONSTRAINT attendance_member_id_fkey FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE;
+
+--
+-- Name: account_charges account_charges_meeting_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_charges
+    ADD CONSTRAINT account_charges_meeting_id_fkey FOREIGN KEY (meeting_id) REFERENCES public.meetings(id) ON DELETE SET NULL;
+
 
 --
 -- Name: bank_profits bank_profits_meeting_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

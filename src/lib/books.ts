@@ -133,6 +133,7 @@ export async function entriesOnOrBefore(date: string): Promise<{ label: string; 
        (SELECT COUNT(*) FROM public.loan_installments WHERE payment_date <= $1)::int AS repayments,
        (SELECT COUNT(*) FROM public.reserve_transactions WHERE transaction_date <= $1 AND transaction_type <> 'opening')::int AS reserve,
        (SELECT COUNT(*) FROM public.bank_profits WHERE credited_on <= $1 AND NOT is_opening)::int AS bank_profits,
+       (SELECT COUNT(*) FROM public.account_charges WHERE charged_on <= $1)::int AS account_charges,
        (SELECT COUNT(*) FROM public.profit_distributions WHERE distribution_date <= $1)::int AS distributions`,
     [date],
   );
@@ -143,6 +144,7 @@ export async function entriesOnOrBefore(date: string): Promise<{ label: string; 
     repayments: ["loan repayment", "loan repayments"],
     reserve: ["reserve fund entry", "reserve fund entries"],
     bank_profits: ["bank profit entry", "bank profit entries"],
+    account_charges: ["bank charge", "bank charges"],
     distributions: ["profit distribution", "profit distributions"],
   };
   return Object.entries(labels)

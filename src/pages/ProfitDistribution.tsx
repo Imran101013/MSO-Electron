@@ -29,6 +29,7 @@ import { useSettings } from "@/contexts/SettingsContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useBooksConfig } from "@/lib/books";
 import { removeBankProfit } from "@/hooks/useBankProfits";
+import { ACCOUNT_CHARGE_LABEL, removeAccountCharge, type AccountChargeKind } from "@/hooks/useAccountCharges";
 import { buildBooks, dayKey, dividendOf, savingsEffect, type Books } from "@/utils/accounting";
 import { planYearEnd, type CollectedLoan, type YearEndPlan, type YearEndRow } from "@/utils/yearEndProfit";
 import { cn } from "@/lib/utils";
@@ -76,6 +77,7 @@ function savedView(d: Distribution, books: Books, current: YearEndPlan, fineNow:
     yearStart: `${year}-01-01`,
     yearEnd: `${year}-12-31`,
     bankProfit: r2(Number(d.profitYear ? d.bankProfit : d.totalProfit) || 0),
+    bankCharges: r2(Number(d.bankCharges) || 0),
     loanInterest: r2(Number(d.loanInterest) || 0),
     loanPenalties: r2(Number(d.loanPenalties) || 0),
     collectedLoans: d.profitYear ? current.collectedLoans : [],
@@ -99,7 +101,7 @@ function savedView(d: Distribution, books: Books, current: YearEndPlan, fineNow:
 }
 
 export default function ProfitDistribution() {
-  const { members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit, distributeYearEnd, refreshData } = useOrganization();
+  const { members, meetings, reserveTransactions, profitDistributions, bankProfits, accountCharges, openingProfit, distributeYearEnd, refreshData } = useOrganization();
   const { settings } = useSettings();
   const { isAdmin } = useAuth();
   const { config: booksConfig } = useBooksConfig();
@@ -113,8 +115,8 @@ export default function ProfitDistribution() {
   }, []);
 
   const books = useMemo(
-    () => buildBooks({ members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit }),
-    [members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit],
+    () => buildBooks({ members, meetings, reserveTransactions, profitDistributions, bankProfits, accountCharges, openingProfit }),
+    [members, meetings, reserveTransactions, profitDistributions, bankProfits, accountCharges, openingProfit],
   );
 
   const thisYear = new Date().getFullYear();
@@ -146,6 +148,7 @@ export default function ProfitDistribution() {
     years[0];
   const [pickedDate, setPickedDate] = useState<Date | undefined>(undefined);
   const [removing, setRemoving] = useState<{ id: string; amount: number; creditedOn: string } | null>(null);
+  const [removingCharge, setRemovingCharge] = useState<{ id: string; kind: AccountChargeKind; amount: number; chargedOn: string } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
@@ -155,6 +158,10 @@ export default function ProfitDistribution() {
   // registers, brought in with the opening balances), each dated the day the bank credited it.
   const yearBankProfits = useMemo(() => bankProfits.filter((b) => b.profitYear === selectedYear), [bankProfits, selectedYear]);
   const bankProfit = r2(yearBankProfits.reduce((s, b) => s + b.amount, 0));
+  // The bank's SMS alert and cheque-book charges for the year, recorded with the meetings: they come
+  // off the profit before the split (user, 17/12/2026).
+  const yearAccountCharges = useMemo(() => accountCharges.filter((c) => c.profitYear === selectedYear), [accountCharges, selectedYear]);
+  const bankCharges = r2(yearAccountCharges.reduce((s, c) => s + c.amount, 0));
   const registers = openingProfit && openingProfit.year === selectedYear
     ? { interest: openingProfit.interest, penalties: openingProfit.penalties, absences: openingProfit.absences }
     : null;
@@ -162,12 +169,13 @@ export default function ProfitDistribution() {
     () => planYearEnd(books, {
       year: selectedYear,
       bankProfit,
+      bankCharges,
       reservePercent: settings.reservePercent,
       absenceFine: settings.absencePenaltyPerMeeting,
       registers,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [books, selectedYear, bankProfit, settings.reservePercent, settings.absencePenaltyPerMeeting, openingProfit],
+    [books, selectedYear, bankProfit, bankCharges, settings.reservePercent, settings.absencePenaltyPerMeeting, openingProfit],
   );
   // A year already distributed shows what was saved; any other year shows the live preview.
   const saved = history.find((d) => yearOf(d) === selectedYear);
@@ -204,6 +212,9 @@ export default function ProfitDistribution() {
   const membersPaged = usePaged(view.rows, selectedYear);
   const historyPaged = usePaged(history);
   const bankProfitsPaged = usePaged(yearBankProfits, selectedYear);
+  const accountChargesPaged = usePaged(yearAccountCharges, selectedYear);
+  // The bank charges were more than all the rest of the year's profit: the reserve fund pays the difference.
+  const shortfall = view.totalProfit < -EPS;
 
   // The AGM is held in July of the following year: default to a July meeting if one is recorded.
   const agmYear = selectedYear + 1;
@@ -247,6 +258,18 @@ export default function ProfitDistribution() {
       await refreshData().catch(() => {});
     } else {
       toast.error("Not removed", { description: "Bank profit can't be removed once its year has been distributed." });
+    }
+  };
+
+  const confirmRemoveCharge = async () => {
+    if (!removingCharge) return;
+    const ok = await removeAccountCharge(removingCharge.id).catch(() => false);
+    setRemovingCharge(null);
+    if (ok) {
+      toast.success("Bank charge removed");
+      await refreshData().catch(() => {});
+    } else {
+      toast.error("Not removed", { description: "A bank charge can't be removed once its year has been distributed." });
     }
   };
 
@@ -478,6 +501,102 @@ export default function ProfitDistribution() {
                   </div>
                 ))}
             </Line>
+            {(!saved || view.bankCharges > EPS) && (
+              <Line
+                label="Less: bank charges"
+                value={view.bankCharges > EPS ? `−${amount(view.bankCharges)}` : amount(0)}
+                tone={view.bankCharges > EPS ? "danger" : undefined}
+                note={
+                  saved ? "SMS alerts and cheque books, taken by the bank" : (
+                    <>
+                      SMS alerts (once a year) and cheque books, recorded with
+                      the meeting at which they are reported (
+                      <Link
+                        to="/meetings"
+                        className="text-primary hover:underline"
+                      >
+                        Meetings → Add New Meeting
+                      </Link>
+                      ), dated the day the bank took them.
+                    </>
+                  )
+                }
+              >
+                {!saved &&
+                  (yearAccountCharges.length === 0 ? (
+                    <p className="mt-1.5 rounded-sm border border-dashed border-border px-2.5 py-1.5 text-body-sm text-muted-foreground">
+                      No bank charges recorded for {selectedYear} yet.
+                    </p>
+                  ) : (
+                    <div className="mt-1.5">
+                      <ul
+                        className="space-y-0.5 border-l-2 border-ledger-rule pl-3"
+                        aria-label={`Bank charges for ${selectedYear}`}
+                      >
+                        {accountChargesPaged.rows.map((c) => (
+                          <li
+                            key={c.id}
+                            className="flex min-h-7 items-center gap-2 text-body-sm"
+                          >
+                            <Landmark
+                              aria-hidden
+                              className="h-3.5 w-3.5 shrink-0 text-tone"
+                            />
+                            <span className="min-w-0 flex-1 text-muted-foreground">
+                              <span className="text-foreground">
+                                {ACCOUNT_CHARGE_LABEL[c.kind]}
+                              </span>
+                              , taken{" "}
+                              <span className="figure text-foreground">
+                                {fmt(c.chargedOn)}
+                              </span>{" "}
+                              ·{" "}
+                              {c.meetingDate ? (
+                                <>
+                                  recorded at the meeting on{" "}
+                                  <span className="figure">
+                                    {fmt(c.meetingDate)}
+                                  </span>
+                                </>
+                              ) : (
+                                "its meeting was deleted"
+                              )}
+                            </span>
+                            {isAdmin && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-6 w-6 shrink-0 text-destructive hover:bg-destructive-soft hover:text-destructive"
+                                onClick={() =>
+                                  setRemovingCharge({
+                                    id: c.id,
+                                    kind: c.kind,
+                                    amount: c.amount,
+                                    chargedOn: c.chargedOn,
+                                  })
+                                }
+                                title="Remove this bank charge"
+                                aria-label={`Remove the ${ACCOUNT_CHARGE_LABEL[c.kind].toLowerCase()} of ${amount(c.amount)} taken ${fmt(c.chargedOn)}`}
+                              >
+                                <Trash2 />
+                              </Button>
+                            )}
+                            <span className="figure w-28 shrink-0 text-right text-destructive">
+                              −{amount(c.amount)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                      <TablePager
+                        paged={accountChargesPaged}
+                        noun="bank charges"
+                        className="mt-1 border-t-0 px-0 py-1"
+                      />
+                    </div>
+                  ))}
+              </Line>
+            )}
             <Line
               label="Loan interest collected"
               note={
@@ -509,10 +628,17 @@ export default function ProfitDistribution() {
               <span className="text-foreground">
                 Total {selectedYear} profit
               </span>
-              <span className="figure text-success">
+              <span className={cn("figure", shortfall ? "text-destructive" : "text-success")}>
                 {amount(view.totalProfit)}
               </span>
             </div>
+            {shortfall && (
+              <p className="mt-3 text-xs text-muted-foreground">
+                The bank charges are more than the rest of the {selectedYear}{" "}
+                profit, so the reserve fund pays the difference and there are
+                no dividends.
+              </p>
+            )}
             {!saved && registers && (
               <p className="mt-3 text-xs text-muted-foreground">
                 {selectedYear} is in the paper registers: its loan interest,
@@ -564,7 +690,7 @@ export default function ProfitDistribution() {
         <Card tone="gold" className="ledger-sheet col-span-12 flex flex-col overflow-hidden lg:col-span-5">
           <div className="border-b border-border px-4 py-3">
             <CardTitle>
-              AGM Split ({view.reservePercent}% / {membersPct}%)
+              {shortfall ? "AGM Split" : `AGM Split (${view.reservePercent}% / ${membersPct}%)`}
             </CardTitle>
             {saved ? (
               <CardDescription className="flex items-start gap-1.5">
@@ -591,12 +717,12 @@ export default function ProfitDistribution() {
           <div className="flex flex-1 flex-col gap-4 px-4 pb-4 pt-1">
             <div>
               <Line
-                label={`Reserve fund (${view.reservePercent}%)`}
+                label={shortfall ? "Reserve fund: pays the bank charges beyond the profit" : `Reserve fund (${view.reservePercent}%)`}
                 value={amount(view.reserve)}
-                tone="primary"
+                tone={shortfall ? "danger" : "primary"}
               />
               <Line
-                label={`Members' dividends (${membersPct}%)`}
+                label={shortfall ? "Members' dividends" : `Members' dividends (${membersPct}%)`}
                 value={amount(view.pool)}
                 tone="success"
               />
@@ -782,6 +908,11 @@ export default function ProfitDistribution() {
                     </TableCell>
                     <TableCell className="figure num">
                       {amount(oldMethod ? total : Number(d.bankProfit || 0))}
+                      {Number(d.bankCharges || 0) > EPS && (
+                        <span className="block text-xs text-destructive">
+                          −{amount(Number(d.bankCharges))} charges
+                        </span>
+                      )}
                     </TableCell>
                     <TableCell className="figure num">
                       {oldMethod ? "—" : amount(Number(d.loanInterest || 0))}
@@ -1015,9 +1146,11 @@ export default function ProfitDistribution() {
               </div>
               <div className="flex items-baseline justify-between gap-4 border-b border-ledger-rule py-1.5">
                 <dt className="text-muted-foreground">
-                  To the reserve fund ({plan.reservePercent}%)
+                  {plan.reserve < 0
+                    ? "Paid by the reserve fund (bank charges beyond the profit)"
+                    : `To the reserve fund (${plan.reservePercent}%)`}
                 </dt>
-                <dd className="figure font-semibold text-tone-ink">
+                <dd className={cn("figure font-semibold", plan.reserve < 0 ? "text-destructive" : "text-tone-ink")}>
                   {amount(plan.reserve)}
                 </dd>
               </div>
@@ -1095,6 +1228,43 @@ export default function ProfitDistribution() {
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={confirmRemove}
+              className={buttonVariants({ variant: "destructive" })}
+            >
+              <Trash2 />
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={!!removingCharge}
+        onOpenChange={(o) => {
+          if (!o) setRemovingCharge(null);
+        }}
+      >
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove this bank charge?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {removingCharge && (
+                <>
+                  The {ACCOUNT_CHARGE_LABEL[removingCharge.kind].toLowerCase()} of{" "}
+                  <span className="figure font-semibold text-foreground">
+                    {amount(removingCharge.amount)}
+                  </span>{" "}
+                  taken on{" "}
+                  <span className="figure">{fmt(removingCharge.chargedOn)}</span>{" "}
+                  will no longer come off the {selectedYear} profit, and Total
+                  Savings will go up by it.
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmRemoveCharge}
               className={buttonVariants({ variant: "destructive" })}
             >
               <Trash2 />

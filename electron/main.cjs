@@ -58,7 +58,7 @@ ipcMain.handle('db-query', async (_, { sql, params, actor }) => {
 
 // Tables that participate in JSON backup/restore, in FK-safe (parent-first) order.
 const BACKUP_TABLES = [
-  'users', 'user_roles', 'members', 'meetings', 'upcoming_meetings', 'bank_profits',
+  'users', 'user_roles', 'members', 'meetings', 'upcoming_meetings', 'bank_profits', 'account_charges',
   'loans', 'loan_schedule', 'member_payouts', 'loan_installments', 'loan_penalties', 'monthly_contributions',
   'attendance', 'reserve_transactions', 'profit_distributions', 'profit_allocations',
   'audit_log', 'app_config',
@@ -491,6 +491,26 @@ async function ensureSchema() {
       CREATE INDEX IF NOT EXISTS bank_profits_year_idx ON public.bank_profits (profit_year);
       ALTER TABLE public.profit_distributions ADD COLUMN IF NOT EXISTS bank_profit_recorded BOOLEAN NOT NULL DEFAULT false;
 
+      -- The bank's own charges on the account that belong to no member and no cheque
+      -- (src/hooks/useAccountCharges.ts): the SMS alert charge, taken once a year, and the charge
+      -- for each cheque book MSO orders. Recorded like bank profit, with the meeting at which they
+      -- are reported and dated the day the bank took them; they come off the profit of their
+      -- profit_year before it is shared at the AGM (user, 2026-12-17). Not the charge on a cheque
+      -- withdrawal above the limit in Settings (loans.bank_charge, member_payouts.bank_charge and the
+      -- reserve fund's "Bank" expense rows), which the borrower, leaver or reserve fund pays.
+      CREATE TABLE IF NOT EXISTS public.account_charges (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        meeting_id UUID REFERENCES public.meetings(id) ON DELETE SET NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('sms', 'cheque_book')),
+        amount DECIMAL(12,2) NOT NULL CHECK (amount > 0),
+        charged_on DATE NOT NULL,
+        profit_year INTEGER NOT NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS account_charges_year_idx ON public.account_charges (profit_year);
+      -- The year's bank charges, taken off its profit before the split (part of total_profit).
+      ALTER TABLE public.profit_distributions ADD COLUMN IF NOT EXISTS bank_charges DECIMAL(12,2) NOT NULL DEFAULT 0;
+
       -- A member who leaves MSO is settled, not deleted (src/hooks/useMemberPayouts.ts): left_on is
       -- the day they left. Each settlement is a member_payouts row: on leaving ('leaving': the year's
       -- absence charges so far, loans set off against their savings, the bank charge on the cheque
@@ -628,7 +648,7 @@ async function ensureSchema() {
     const auditedTables = [
       'loans', 'loan_installments', 'loan_schedule', 'loan_penalties',
       'monthly_contributions', 'reserve_transactions',
-      'profit_distributions', 'profit_allocations', 'bank_profits',
+      'profit_distributions', 'profit_allocations', 'bank_profits', 'account_charges',
       // Attendance decides each member's absence charge, so changes to it are kept too.
       'attendance',
       // A member's settlement on leaving MSO (or a balance paid out after).

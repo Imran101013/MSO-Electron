@@ -61,8 +61,9 @@ export default function Reserve() {
     return { numberOf, closingOf };
   }, [reserveTransactions]);
   const yearSummary = (rows: typeof reserveTransactions, year: number) => {
-    const into = rows.reduce((s, tx) => (tx.type === "expense" ? s : s + tx.amount), 0);
-    const out = rows.reduce((s, tx) => (tx.type === "expense" ? s + tx.amount : s), 0);
+    // In: money into the fund. Out: expenses, and a year's bank charges beyond its profit (a negative profit share).
+    const into = rows.reduce((s, tx) => (tx.type === "expense" || tx.amount < 0 ? s : s + tx.amount), 0);
+    const out = rows.reduce((s, tx) => (tx.type === "expense" ? s + tx.amount : tx.amount < 0 ? s - tx.amount : s), 0);
     const n = rows.length;
     return `${n} transaction${n === 1 ? "" : "s"} · in ${into ? `+${into.toLocaleString()}` : "0"} · out ${out ? `−${out.toLocaleString()}` : "0"} · balance ${(closingOf.get(year) ?? 0).toLocaleString()}`;
   };
@@ -277,8 +278,9 @@ export default function Reserve() {
               colSpan={6}
               summary={yearSummary}
               renderRows={(rows) => rows.map((tx) => {
-                const isInflow = tx.type !== "expense";
-                const label = tx.type === "expense" ? "Expense" : tx.type === "profit_allocation" ? "Profit Share" : tx.type === "opening" ? "Brought forward" : tx.type === "registration_fee" ? "Registration fee" : tx.type === "membership_charge" ? "Leaving charge" : "Deposit";
+                // A negative profit share is a year's bank charges beyond its profit, paid by the fund.
+                const isInflow = tx.type !== "expense" && tx.amount >= 0;
+                const label = tx.type === "expense" ? "Expense" : tx.type === "profit_allocation" ? (tx.amount < 0 ? "Bank charges" : "Profit Share") : tx.type === "opening" ? "Brought forward" : tx.type === "registration_fee" ? "Registration fee" : tx.type === "membership_charge" ? "Leaving charge" : "Deposit";
                 return (
                   <TableRow key={tx.id}>
                     <TableCell className="figure pl-4 text-muted-foreground">
@@ -297,7 +299,7 @@ export default function Reserve() {
                       {format(parseLocalDate(String(tx.date).slice(0, 10)), settings.dateFormat)}
                     </TableCell>
                     <TableCell className={cn("num figure pr-4 font-semibold", isInflow ? "text-success" : "text-destructive")}>
-                      {isInflow ? "+" : "−"}{tx.amount.toLocaleString()}
+                      {isInflow ? "+" : "−"}{Math.abs(tx.amount).toLocaleString()}
                     </TableCell>
                   </TableRow>
                 );

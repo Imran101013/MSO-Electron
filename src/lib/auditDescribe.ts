@@ -37,6 +37,7 @@ export const AUDIT_AREAS: Record<string, string> = {
   loan_schedule: "Instalment plans (old)",
   reserve_transactions: "Reserve fund",
   bank_profits: "Bank profit",
+  account_charges: "Bank charges",
   profit_distributions: "Profit distributions",
   profit_allocations: "Dividends",
   member_payouts: "Members leaving",
@@ -67,7 +68,9 @@ const SHORTFALL: Record<string, string> = {
 };
 const isBankCharge = (r: Row) => r.transaction_type === "expense" && r.donor_name === "Bank" && text(r.notes).startsWith("Bank charge on the cheque withdrawal");
 
-type Kind = "money" | "day" | "text" | "member" | "meeting" | "loan" | "attendance" | "loanStatus" | "reserveType" | "percent" | "months" | "number" | "yes" | "penaltyMonth" | "year" | "payoutKind" | "shortfall" | "cheque";
+const CHARGE_KIND: Record<string, string> = { sms: "SMS alert charges (once a year)", cheque_book: "Cheque book charge" };
+
+type Kind = "money" | "day" | "text" | "member" | "meeting" | "loan" | "attendance" | "loanStatus" | "reserveType" | "percent" | "months" | "number" | "yes" | "penaltyMonth" | "year" | "payoutKind" | "shortfall" | "cheque" | "chargeKind";
 /** [column, label, kind]. "attendance", "loan" and "year" are worked out from the row and the joins. */
 type Spec = [string, string, Kind];
 
@@ -106,10 +109,15 @@ const FIELDS: Record<string, Spec[]> = {
     ["amount", "Amount", "money"], ["profit_year", "Profit for the year", "number"], ["credited_on", "Credited by the bank on", "day"],
     ["meeting_id", "Recorded at", "meeting"], ["is_opening", "Brought forward from the paper registers", "yes"],
   ],
+  account_charges: [
+    ["kind", "Charge", "chargeKind"], ["amount", "Amount", "money"], ["charged_on", "Taken by the bank on", "day"],
+    ["profit_year", "Comes off the profit of", "number"], ["meeting_id", "Recorded at", "meeting"],
+  ],
   profit_distributions: [
     ["profit_year", "Profit year", "number"], ["distribution_date", "Shared on", "day"], ["total_profit", "Total profit", "money"],
     ["bank_profit", "Bank profit", "money"], ["loan_interest", "Loan interest", "money"], ["loan_penalties", "Late penalties", "money"],
     ["absence_penalties", "Absence charges", "money"], ["absence_fine", "Absence charge per meeting", "money"],
+    ["bank_charges", "Less: bank charges", "money"],
     ["reserve_allocation", "To the reserve fund", "money"],
   ],
   profit_allocations: [
@@ -154,6 +162,7 @@ export function describeEntry(e: AuditLogEntry, f: Format): EntryDescription {
       case "payoutKind": return PAYOUT_KIND[text(v)] ?? text(v);
       case "shortfall": return v ? SHORTFALL[text(v)] ?? text(v) : "";
       case "cheque": return num(v) < 0 ? `${money(-num(v))} received from the member` : money(v);
+      case "chargeKind": return CHARGE_KIND[text(v)] ?? text(v);
       default: return text(v);
     }
   };
@@ -231,6 +240,10 @@ export function describeEntry(e: AuditLogEntry, f: Format): EntryDescription {
     case "bank_profits":
       if (r.is_opening) return say(removed ? "Opening bank profit removed" : "Opening bank profit", `${money(r.amount)} for ${text(r.profit_year)}, brought forward from the paper registers`);
       return say(removed ? "Bank profit removed" : "Bank profit recorded", `${money(r.amount)} for ${text(r.profit_year)}, credited by the bank on ${day(r.credited_on)}${atMeeting(r) ? `, recorded${atMeeting(r)}` : ""}`);
+    case "account_charges": {
+      const what = r.kind === "sms" ? "SMS alert charges" : "Cheque book charge";
+      return say(removed ? `${what} removed` : what, `${money(r.amount)} taken by the bank on ${day(r.charged_on)}, off the ${text(r.profit_year)} profit${atMeeting(r) ? `; recorded${atMeeting(r)}` : ""}`);
+    }
     case "profit_distributions":
       if (r.profit_year == null) return say(removed ? "Profit distribution removed" : "Profit distributed (old method)", `${money(r.total_profit)} on ${day(r.distribution_date)}`);
       return say(removed ? "Profit distribution undone" : "Profit distributed", `The ${text(r.profit_year)} profit of ${money(r.total_profit)}, shared on ${day(r.distribution_date)}; ${money(r.reserve_allocation)} to the reserve fund`);

@@ -46,7 +46,7 @@ const SCOPE_LABEL: Record<Scope, string> = { period: "Period", "as-at": "As at",
 const scopeChip = (scope: Scope) => badgeVariants({ variant: scope === "period" ? "default" : "muted" });
 
 export default function ReportsPage() {
-  const { members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit, refreshData } = useOrganization();
+  const { members, meetings, reserveTransactions, profitDistributions, bankProfits, accountCharges, openingProfit, refreshData } = useOrganization();
   const { settings } = useSettings();
   const { openReport } = useReportViewer();
 
@@ -71,8 +71,8 @@ export default function ReportsPage() {
 
   // One derived ledger feeds every report so figures agree across documents.
   const books = useMemo(
-    () => buildBooks({ members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit }),
-    [members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit],
+    () => buildBooks({ members, meetings, reserveTransactions, profitDistributions, bankProfits, accountCharges, openingProfit }),
+    [members, meetings, reserveTransactions, profitDistributions, bankProfits, accountCharges, openingProfit],
   );
 
   const settledYear = settledYearOf(profitDistributions);

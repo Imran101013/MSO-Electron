@@ -8,6 +8,7 @@ import { useMeetings, DbMeeting } from "@/hooks/useMeetings";
 import { useReserveTransactions } from "@/hooks/useReserveTransactions";
 import { useProfitDistributions } from "@/hooks/useProfitDistributions";
 import { useBankProfits } from "@/hooks/useBankProfits";
+import { useAccountCharges, type AccountChargeKind } from "@/hooks/useAccountCharges";
 import { toMemberPayout, useMemberPayouts } from "@/hooks/useMemberPayouts";
 import { fetchBooksConfig, type OpeningProfit } from "@/lib/books";
 import type { YearEndPlan } from "@/utils/yearEndProfit";
@@ -179,6 +180,8 @@ export interface ProfitDistribution {
   absenceFine?: number;
   /** Absence charges taken during the year from members who left MSO (part of the total). */
   leaverCharges?: number;
+  /** The bank's SMS alert and cheque-book charges for the year, taken off the total before the split. */
+  bankCharges?: number;
   /** The bank profit came from the year's recorded bank profit entries (counted when the bank
    * credited it), not typed in at the AGM (counted on the AGM date). */
   bankProfitRecorded?: boolean;
@@ -196,6 +199,20 @@ export interface BankProfit {
   meetingDate: string | null;
   /** The paper registers' bank profit for the year not yet shared at the cut-over. */
   isOpening: boolean;
+}
+
+/** The bank's SMS alert or cheque-book charge on the account, as recorded with a meeting
+ *  (hooks/useAccountCharges.ts); it comes off its profit year's profit before the AGM split. */
+export interface AccountCharge {
+  id: string;
+  kind: AccountChargeKind;
+  amount: number;
+  /** yyyy-MM-dd the bank took it. */
+  chargedOn: string;
+  /** The year whose profit it comes off. */
+  profitYear: number;
+  meetingId: string | null;
+  meetingDate: string | null;
 }
 
 export interface Meeting {
@@ -247,6 +264,8 @@ interface OrganizationContextType {
   totalExpenses: number;
   profitDistributions: ProfitDistribution[];
   bankProfits: BankProfit[];
+  /** The bank's SMS alert and cheque-book charges on the account. */
+  accountCharges: AccountCharge[];
   /** The year's profit not yet shared at the cut-over, from the paper registers (null if none). */
   openingProfit: OpeningProfit | null;
   /** Records a year-end distribution worked out by utils/yearEndProfit.ts. */
@@ -280,6 +299,7 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
   const { transactions: dbReserveTransactions, addTransaction: dbAddReserveTransaction, fetchTransactions } = useReserveTransactions();
   const { distributions: dbDistributions, allocations: dbAllocations, recordYearEnd, fetchDistributions } = useProfitDistributions();
   const { bankProfits: dbBankProfits, fetchBankProfits } = useBankProfits();
+  const { accountCharges: dbAccountCharges, fetchAccountCharges } = useAccountCharges();
   const { payouts: dbPayouts, fetchPayouts } = useMemberPayouts();
   const [openingProfit, setOpeningProfit] = useState<OpeningProfit | null>(null);
   const fetchOpeningProfit = () => fetchBooksConfig().then((c) => setOpeningProfit(c.openingProfit)).catch(() => {});
@@ -295,6 +315,18 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
       isOpening: !!b.is_opening,
     })),
     [dbBankProfits],
+  );
+  const accountCharges = useMemo<AccountCharge[]>(
+    () => dbAccountCharges.map((c) => ({
+      id: c.id,
+      kind: c.kind,
+      amount: Number(c.amount),
+      chargedOn: String(c.charged_on).slice(0, 10),
+      profitYear: Number(c.profit_year),
+      meetingId: c.meeting_id,
+      meetingDate: c.meeting_date ? String(c.meeting_date).slice(0, 10) : null,
+    })),
+    [dbAccountCharges],
   );
 
   // Resolves pending refreshData() calls. The reloaded rows reach state on one render and are
@@ -323,6 +355,7 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
       fetchTransactions(),
       fetchDistributions(),
       fetchBankProfits(),
+      fetchAccountCharges(),
       fetchPayouts(),
       fetchOpeningProfit(),
     ]);
@@ -471,6 +504,7 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
       absencePenalties: dist.absence_penalties ?? 0,
       absenceFine: dist.absence_fine ?? undefined,
       leaverCharges: Number(dist.leaver_charges) || 0,
+      bankCharges: Number(dist.bank_charges) || 0,
       bankProfitRecorded: !!dist.bank_profit_recorded,
       memberAllocations: dbAllocations
         .filter((a) => a.distribution_id === dist.id)
@@ -496,13 +530,14 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
   // "profit_allocation" rows (the reserve's cut from a profit distribution) and the "opening"
   // balance brought forward from the paper registers count as money coming into the reserve,
   // same as a donation.
+  // A negative profit share is a year's bank charges beyond its profit, paid by the fund: money out.
   const transactionDonations = reserveTransactions
-    .filter((t) => t.type !== "expense")
+    .filter((t) => t.type !== "expense" && t.amount >= 0)
     .reduce((s, t) => s + t.amount, 0);
 
   const transactionExpenses = reserveTransactions
-    .filter((t) => t.type === "expense")
-    .reduce((s, t) => s + t.amount, 0);
+    .filter((t) => t.type === "expense" || t.amount < 0)
+    .reduce((s, t) => s + Math.abs(t.amount), 0);
 
   // Reserve fund is the net of reserve transactions only (independent of meetings)
   const reserveFund = transactionDonations - transactionExpenses;
@@ -543,6 +578,7 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
         totalExpenses: transactionExpenses,
         profitDistributions,
         bankProfits,
+        accountCharges,
         openingProfit,
         distributeYearEnd,
         refreshData,

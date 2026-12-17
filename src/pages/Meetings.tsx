@@ -40,6 +40,7 @@ import { TablePager, usePaged } from "@/components/TablePager";
 import YearGroups from "@/components/YearGroups";
 import { useSettledYear, yearOfDay } from "@/lib/openYears";
 import { addBankProfit, bankProfitProblem } from "@/hooks/useBankProfits";
+import { ACCOUNT_CHARGE_KINDS, ACCOUNT_CHARGE_LABEL, accountChargeProblem, addAccountCharge, type AccountChargeInput, type AccountChargeKind } from "@/hooks/useAccountCharges";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const meetingSchema = z.object({ date: z.date(), venue: z.string().trim().min(1, "Venue is required"), agenda: z.string().min(1, "Agenda is required"), decisions: z.string().optional() });
@@ -55,6 +56,12 @@ interface AttendanceEditRow { memberId: string; name: string; status: Attendance
 const NO_EDIT_ROWS: AttendanceEditRow[] = [];
 const NO_RESERVE: MeetingRecord["reserve"] = [];
 const NO_BANK_PROFITS: MeetingRecord["bankProfits"] = [];
+/** One bank charge in Add New Meeting, as typed. */
+type ChargeEntry = { amount: string; takenOn: Date | undefined; year: number | null };
+const NO_CHARGES: Record<AccountChargeKind, ChargeEntry> = {
+  sms: { amount: "", takenOn: undefined, year: null },
+  cheque_book: { amount: "", takenOn: undefined, year: null },
+};
 type ShareResult = { opened?: "app" | "web"; copied?: boolean; error?: string };
 type WhatsAppBridge = { shareWhatsApp?: (text: string) => Promise<ShareResult> };
 type MarkCounts = Record<AttendanceStatus, number>;
@@ -109,6 +116,12 @@ export default function Meetings() {
   const [bankAmount, setBankAmount] = useState("");
   const [bankCreditedOn, setBankCreditedOn] = useState<Date | undefined>(undefined);
   const [bankYear, setBankYear] = useState<number | null>(null);
+  // The bank's own charges reported at this meeting (optional): the yearly SMS alert charge and a
+  // cheque book's charge, each with the day the bank took it (the meeting date unless set) and the
+  // year whose profit it comes off (that day's year unless set).
+  const [charges, setCharges] = useState<Record<AccountChargeKind, ChargeEntry>>(NO_CHARGES);
+  const setCharge = (kind: AccountChargeKind, patch: Partial<ChargeEntry>) =>
+    setCharges((prev) => ({ ...prev, [kind]: { ...prev[kind], ...patch } }));
   const upcomingPaged = usePaged(upcomingMeetings);
   const addPaged = usePaged(memberContributions, isAddOpen ? "open" : "closed");
   // Only one meeting's details are open at a time, so their lists are paged here.
@@ -161,6 +174,7 @@ export default function Meetings() {
     setBankAmount("");
     setBankCreditedOn(undefined);
     setBankYear(null);
+    setCharges(NO_CHARGES);
     setIsAddOpen(true);
     // A fresh venue each time (not one typed before a Cancel); until the schedule loads, where the
     // last meeting was.
@@ -218,6 +232,16 @@ export default function Meetings() {
       const problem = await bankProfitProblem(bankInput, settings.dateFormat);
       if (problem) { toast.error("Bank profit not recorded", { description: problem }); return; }
     }
+    // So are the bank charges.
+    const chargeInputs: AccountChargeInput[] = ACCOUNT_CHARGE_KINDS.filter((kind) => charges[kind].amount.trim() !== "").map((kind) => {
+      const c = charges[kind];
+      const chargedOn = c.takenOn ? format(c.takenOn, "yyyy-MM-dd") : dateString;
+      return { kind, amount: Number(c.amount.replace(/,/g, "")), chargedOn, profitYear: c.year ?? Number(chargedOn.slice(0, 4)), meetingDate: dateString };
+    });
+    for (const input of chargeInputs) {
+      const problem = await accountChargeProblem(input, settings.dateFormat);
+      if (problem) { toast.error(`${ACCOUNT_CHARGE_LABEL[input.kind]} not recorded`, { description: problem }); return; }
+    }
     setIsSubmitting(true);
     const accepted = memberContributions.map(mc => ({ memberId: mc.memberId, amount: mc.status === "absent" ? 0 : mc.amount }));
     const newMeeting = await addMeeting({ meeting_date: dateString, venue: data.venue, agenda: data.agenda, decisions: data.decisions });
@@ -226,6 +250,15 @@ export default function Meetings() {
       await bulkAddContributions(newMeeting.id, accepted, dateString);
       if (bankValue > 0 && !(await addBankProfit(newMeeting.id, bankInput).catch(() => false))) {
         toast.error("Bank profit not recorded", { description: `The ${bankInput.profitYear} profit has already been distributed.` });
+      }
+      for (const input of chargeInputs) {
+        if (!(await addAccountCharge(newMeeting.id, input).catch(() => false))) {
+          toast.error(`${ACCOUNT_CHARGE_LABEL[input.kind]} not recorded`, {
+            description: input.kind === "sms"
+              ? `The ${input.profitYear} profit has already been distributed, or its SMS alert charges were recorded in the meantime.`
+              : `The ${input.profitYear} profit has already been distributed.`,
+          });
+        }
       }
       toast.success(`Meeting added! Total: ${settings.currency} ${accepted.reduce((s, c) => s + c.amount, 0).toLocaleString()}`);
       emitMeetingSaved();
@@ -499,7 +532,7 @@ export default function Meetings() {
           <span className="figure font-headline text-headline-md text-success">{formatAmount(record.totals.totalCollected)}</span>
         </div>
 
-        {(record.newLoans.length > 0 || record.reserve.length > 0 || record.bankProfits.length > 0) && (
+        {(record.newLoans.length > 0 || record.reserve.length > 0 || record.bankProfits.length > 0 || record.accountCharges.length > 0) && (
           <div className="grid items-start gap-6 lg:grid-cols-2">
             {record.newLoans.length > 0 && (
               <section>
@@ -523,8 +556,8 @@ export default function Meetings() {
                       {reservePaged.rows.map((t, i) => (
                         <TableRow key={reservePaged.offset + i}>
                           <TableCell className="px-4 text-body-md">{reserveLabel(t)}</TableCell>
-                          <TableCell className={cn("num figure px-4 font-semibold", t.transaction_type === "expense" ? "text-destructive" : "text-success")}>
-                            {t.transaction_type === "expense" ? "-" : "+"} {formatAmount(t.amount)}
+                          <TableCell className={cn("num figure px-4 font-semibold", t.transaction_type === "expense" || Number(t.amount) < 0 ? "text-destructive" : "text-success")}>
+                            {t.transaction_type === "expense" || Number(t.amount) < 0 ? "-" : "+"} {formatAmount(Math.abs(Number(t.amount)))}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -559,6 +592,34 @@ export default function Meetings() {
                     </TableBody>
                   </Table>
                   <TablePager paged={bankProfitsPaged} noun="bank profits" />
+                </div>
+              </section>
+            )}
+
+            {record.accountCharges.length > 0 && (
+              <section>
+                <SectionTitle>Bank charges</SectionTitle>
+                <div className="overflow-hidden rounded-lg border border-border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="px-4">Entry</TableHead>
+                        <TableHead className="num w-36 px-4">Amount</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {record.accountCharges.map((c, i) => (
+                        <TableRow key={i}>
+                          <TableCell className="px-4 text-body-md">
+                            {ACCOUNT_CHARGE_LABEL[c.kind]}, taken{" "}
+                            <span className="figure">{formatDay(c.charged_on, settings)}</span>, off the{" "}
+                            <span className="figure">{c.profit_year}</span> profit
+                          </TableCell>
+                          <TableCell className="num figure px-4 font-semibold text-destructive">- {formatAmount(c.amount)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
                 </div>
               </section>
             )}
@@ -839,6 +900,69 @@ export default function Meetings() {
                               );
                             })()}
                           </div>
+                        </div>
+                      </div>
+
+                      {/* The bank's own charges reported at this meeting (optional) */}
+                      <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/60 p-3">
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+                          <p className="text-label-lg text-foreground">Bank Charges (optional)</p>
+                          <p className="text-body-sm text-muted-foreground">
+                            Only if the bank has taken its yearly SMS alert charge, or a charge for a cheque book, since the last meeting. They come off the year's profit before it is shared.
+                          </p>
+                        </div>
+                        <div className="grid grid-cols-12 gap-x-3 gap-y-2">
+                          {ACCOUNT_CHARGE_KINDS.map((kind) => {
+                            const c = charges[kind];
+                            const taken = c.takenOn ?? form.watch("date");
+                            const y = taken ? taken.getFullYear() : new Date().getFullYear();
+                            // Open: not yet shared out at an AGM (a charge on a closed year is refused).
+                            const yearLabel = (n: number) => `${n} (${settledYear !== null && n <= settledYear ? "closed" : "open"})`;
+                            const id = `charge-${kind}`;
+                            return (
+                              <Fragment key={kind}>
+                                <div className="col-span-12 flex flex-col gap-1 sm:col-span-4">
+                                  <Label htmlFor={id} className={cn(FIELD_LABEL, "text-muted-foreground")}>
+                                    {kind === "sms" ? "SMS alerts Charges" : "Cheque book charges"}
+                                  </Label>
+                                  <Input
+                                    inputMode="decimal"
+                                    placeholder="0"
+                                    value={c.amount}
+                                    onChange={(e) => setCharge(kind, { amount: e.target.value })}
+                                    className="figure bg-card text-right"
+                                    id={id}
+                                  />
+                                </div>
+                                <div className="col-span-6 flex flex-col gap-1 sm:col-span-4">
+                                  <p className={cn(FIELD_LABEL, "text-muted-foreground")}>Taken by the bank on</p>
+                                  <DatePicker
+                                    date={taken}
+                                    onDateChange={(d) => setCharge(kind, { takenOn: d, year: null })}
+                                    placeholder="The meeting date"
+                                    disabledThrough={books.cutoverDate}
+                                    className="bg-card hover:bg-card"
+                                  />
+                                </div>
+                                <div className="col-span-6 flex flex-col gap-1 sm:col-span-4">
+                                  <p className={cn(FIELD_LABEL, "text-muted-foreground")}>Comes off the profit of</p>
+                                  <Select value={String(c.year ?? y)} onValueChange={(v) => setCharge(kind, { year: Number(v) })}>
+                                    <SelectTrigger className="figure bg-card" aria-label={`Year whose profit the ${ACCOUNT_CHARGE_LABEL[kind].toLowerCase()} comes off`}>
+                                      <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem value={String(y)} className="figure">
+                                        {yearLabel(y)}
+                                      </SelectItem>
+                                      <SelectItem value={String(y - 1)} className="figure">
+                                        {yearLabel(y - 1)}
+                                      </SelectItem>
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                              </Fragment>
+                            );
+                          })}
                         </div>
                       </div>
 

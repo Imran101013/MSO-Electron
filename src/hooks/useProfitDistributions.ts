@@ -21,6 +21,9 @@ export interface DbProfitDistribution {
   absence_fine?: number | null;
   /** Absence charges taken during the year from members who left MSO (part of total_profit). */
   leaver_charges?: number;
+  /** The bank's SMS alert and cheque-book charges for the year (hooks/useAccountCharges.ts), taken
+   * off total_profit before the split. */
+  bank_charges?: number;
   /** The bank profit came from the year's recorded bank profit entries (hooks/useBankProfits.ts). */
   bank_profit_recorded?: boolean;
   created_at: string;
@@ -95,13 +98,32 @@ export function useProfitDistributions() {
         toast({ title: "Bank profit has changed", description: `The bank profit recorded for ${plan.year} is now ${settings.currency} ${Number(recorded?.total || 0).toLocaleString()}. Check the figures again before distributing.`, variant: "destructive" });
         return null;
       }
+      // Likewise the year's bank charges (hooks/useAccountCharges.ts).
+      const [charged] = await dbQuery<{ total: number }>(
+        "SELECT COALESCE(SUM(amount), 0) AS total FROM public.account_charges WHERE profit_year = $1",
+        [plan.year]
+      );
+      if (Math.abs(Number(charged?.total || 0) - plan.bankCharges) > 0.005) {
+        toast({ title: "Bank charges have changed", description: `The bank charges recorded for ${plan.year} are now ${settings.currency} ${Number(charged?.total || 0).toLocaleString()}. Check the figures again before distributing.`, variant: "destructive" });
+        return null;
+      }
+      // A shortfall (bank charges more than the rest of the year's profit) is paid by the reserve fund.
+      if (plan.reserve < 0) {
+        const [fund] = await dbQuery<{ balance: number }>(
+          "SELECT COALESCE(SUM(CASE WHEN transaction_type = 'expense' THEN -amount ELSE amount END), 0) AS balance FROM public.reserve_transactions",
+        );
+        if (Number(fund?.balance || 0) + plan.reserve < -0.005) {
+          toast({ title: "Reserve fund too low", description: `The ${plan.year} bank charges are ${settings.currency} ${(-plan.reserve).toLocaleString()} more than its profit, and the reserve fund has only ${settings.currency} ${Number(fund?.balance || 0).toLocaleString()} to pay them.`, variant: "destructive" });
+          return null;
+        }
+      }
 
       const rows = plan.rows;
       const [result] = await dbQuery<{ id: string }>(
         `WITH d AS (
            INSERT INTO public.profit_distributions
-             (distribution_date, total_profit, reserve_allocation, profit_year, bank_profit, loan_interest, loan_penalties, absence_penalties, absence_fine, bank_profit_recorded, leaver_charges)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, true, $19) RETURNING id
+             (distribution_date, total_profit, reserve_allocation, profit_year, bank_profit, loan_interest, loan_penalties, absence_penalties, absence_fine, bank_profit_recorded, leaver_charges, bank_charges)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, true, $19, $20) RETURNING id
          ),
          a AS (
            INSERT INTO public.profit_allocations (distribution_id, member_id, amount, ratio, gross_amount, absences, absence_penalty, savings_basis)
@@ -117,7 +139,7 @@ export function useProfitDistributions() {
          r AS (
            INSERT INTO public.reserve_transactions (transaction_type, amount, donor_name, notes, transaction_date)
            SELECT 'profit_allocation', x.amount, 'Year-end profit distribution', x.note, $1
-           FROM unnest($17::numeric[], $18::text[]) AS x(amount, note) WHERE x.amount > 0
+           FROM unnest($17::numeric[], $18::text[]) AS x(amount, note) WHERE x.amount <> 0
            RETURNING id
          )
          SELECT (SELECT id FROM d) AS id, (SELECT COUNT(*) FROM a) AS allocations, (SELECT COUNT(*) FROM m) AS members, (SELECT COUNT(*) FROM r) AS reserve`,
@@ -126,14 +148,19 @@ export function useProfitDistributions() {
           rows.map((x) => x.memberId), rows.map((x) => x.net), rows.map((x) => x.ratio), rows.map((x) => x.dividend),
           rows.map((x) => x.absences), rows.map((x) => x.charge), rows.map((x) => x.savings),
           [plan.reserve],
-          [`Reserve share (${plan.reservePercent}%) of the ${plan.year} profit`],
+          [plan.reserve < 0
+            ? `The ${plan.year} bank charges beyond its profit, paid by the reserve fund`
+            : `Reserve share (${plan.reservePercent}%) of the ${plan.year} profit`],
           plan.leaverCharges,
+          plan.bankCharges,
         ]
       );
 
       toast({
         title: "Profit Distributed",
-        description: `${settings.currency} ${plan.totalProfit.toLocaleString()} for ${plan.year}: ${settings.currency} ${plan.dividends.toLocaleString()} in dividends to ${rows.length} member(s), ${settings.currency} ${plan.reserve.toLocaleString()} to the reserve fund${plan.absencePenalties > 0 ? `, and ${settings.currency} ${plan.absencePenalties.toLocaleString()} of absence charges taken from members' savings` : ""}.`,
+        description: plan.reserve < 0
+          ? `The ${plan.year} bank charges were ${settings.currency} ${(-plan.reserve).toLocaleString()} more than its profit; the reserve fund paid the difference and there are no dividends${plan.absencePenalties > 0 ? `. ${settings.currency} ${plan.absencePenalties.toLocaleString()} of absence charges was taken from members' savings` : ""}.`
+          : `${settings.currency} ${plan.totalProfit.toLocaleString()} for ${plan.year}: ${settings.currency} ${plan.dividends.toLocaleString()} in dividends to ${rows.length} member(s), ${settings.currency} ${plan.reserve.toLocaleString()} to the reserve fund${plan.absencePenalties > 0 ? `, and ${settings.currency} ${plan.absencePenalties.toLocaleString()} of absence charges taken from members' savings` : ""}.`,
       });
       await fetchDistributions();
       return result ?? null;

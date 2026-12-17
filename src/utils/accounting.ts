@@ -16,6 +16,7 @@
  *   Registration fee          Cash               / Reserve fund (paid by a new member on joining)
  *   Reserve expense           Reserve fund       / Cash
  *   Bank profit received      Cash               / Bank profit income
+ *   Bank charge on account    Bank charges       / Cash (SMS alerts, cheque books: off that year's profit)
  *   Profit to members         Accumulated surplus/ Members' savings
  *   Profit to reserve         Accumulated surplus/ Reserve fund
  *   Member leaves MSO:
@@ -42,6 +43,9 @@
  *   (utils/loanInterest.ts) — this drives the Interest & Penalties sections, not the postings.
  * - The bank's charge on a loan's cheque withdrawal leaves the bank on the loan date and is owed back
  *   by the member with the loan: it is part of the balance owed, but it is neither interest nor income.
+ * - The bank's own charges on the account (the yearly SMS alert charge and each cheque book's charge,
+ *   hooks/useAccountCharges.ts) are an expense on the day the bank takes them; they come off the profit
+ *   of their year before it is shared at the AGM (user, 17/12/2026).
  * - Loans flagged "defaulted" are provided for in full (100% of the balance still owed, which
  *   includes interest and penalties already taken to income) from the day the committee marked
  *   them defaulted; no late penalty is charged after that day.
@@ -50,6 +54,7 @@ import { addDays, differenceInCalendarDays, format } from "date-fns";
 import { loanDueDate } from "@/utils/loanPenalty";
 import { paidInFullOn } from "@/utils/loanInterest";
 import type {
+  AccountCharge,
   BankProfit,
   Member,
   Meeting,
@@ -65,6 +70,8 @@ export interface AccountingInput {
   profitDistributions: ProfitDistribution[];
   /** The bank's profit, counted on the day the bank credited it (hooks/useBankProfits.ts). */
   bankProfits?: BankProfit[];
+  /** The bank's SMS alert and cheque-book charges, counted on the day the bank took them (hooks/useAccountCharges.ts). */
+  accountCharges?: AccountCharge[];
   /** The year's profit not yet shared at the cut-over, from the paper registers. */
   openingProfit?: OpeningProfit | null;
 }
@@ -239,6 +246,9 @@ export type EntryKind =
   | "penalty_charge"
   /** The bank's charge on a loan's cheque withdrawal: paid out of the bank, owed back by the member. */
   | "bank_charge"
+  /** The bank's own charge on the account (SMS alerts once a year, a cheque book): an expense that
+   *  comes off the year's profit before it is shared. */
+  | "account_charge"
   /** Loan interest and penalties collected in the paper registers' last year, not yet shared at the cut-over. */
   | "opening_profit"
   /** A member who left MSO: their absence charges for the year so far, taken from their savings. */
@@ -264,6 +274,7 @@ const KIND_ORDER: Record<EntryKind, number> = {
   penalty_charge: 9,
   opening_profit: 10,
   bank_charge: 11,
+  account_charge: 11,
   leaving_charge: 12,
   membership_charge: 13,
   loan_offset: 14,
@@ -283,6 +294,7 @@ export const KIND_LABELS: Record<EntryKind, string> = {
   penalty_charge: "Late payment penalty charged",
   opening_profit: "Profit not yet shared, from the paper registers",
   bank_charge: "Bank charge on a loan withdrawal",
+  account_charge: "Bank charges on the account (SMS alerts, cheque books)",
   leaving_charge: "Absence charges of a member who left",
   membership_charge: "Leaving charge for years in MSO",
   loan_offset: "Loan set off against savings",
@@ -387,6 +399,8 @@ export interface Movements {
   disbursements: number;
   /** Bank charges on loan withdrawals: paid out of the bank, owed back by the borrowers. */
   bankCharges: number;
+  /** The bank's SMS alert and cheque-book charges on the account (an expense, off the year's profit). */
+  accountCharges: number;
   repayments: number;
   /** Loans cleared from the savings of members who left MSO (no money moved). */
   loanOffsets: number;
@@ -834,6 +848,23 @@ export function buildBooks(input: AccountingInput): Books {
     });
   }
 
+  // ── The bank's own charges on the account (SMS alerts, cheque books), counted when the bank took
+  // them; they come off the profit of their year at the following July AGM.
+  for (const c of input.accountCharges ?? []) {
+    const amount = r2(Number(c.amount) || 0);
+    if (amount <= EPS) continue;
+    entries.push({
+      ...base,
+      date: dayKey(c.chargedOn),
+      kind: "account_charge",
+      voucher: "",
+      particulars: `${c.kind === "sms" ? "SMS alert charges" : "Cheque book charge"} - taken by the bank, off the ${c.profitYear} profit`,
+      sourceId: `ac-${c.id}`,
+      amount,
+      cashOut: amount,
+    });
+  }
+
   // ── Loan interest and penalties the registers collected in their last year, not yet shared: the
   // money is in the bank at the cut-over and is part of that year's profit.
   const op = input.openingProfit;
@@ -982,7 +1013,7 @@ export function buildBooks(input: AccountingInput): Books {
     const netLoans = r2(loansReceivable - allowance);
     const savings = sum(es, savingsEffect);
     const reserve = r2(of("donation") + of("registration_fee") + of("membership_charge") + of("profit_reserve") - of("expense"));
-    const surplus = r2(of("disbursement", (e) => e.interest) + of("penalty_charge", (e) => e.penalty) + of("bank_profit") + of("opening_profit") + of("leaving_charge") - of("profit_member") - of("profit_reserve") - allowance);
+    const surplus = r2(of("disbursement", (e) => e.interest) + of("penalty_charge", (e) => e.penalty) + of("bank_profit") + of("opening_profit") + of("leaving_charge") - of("account_charge") - of("profit_member") - of("profit_reserve") - allowance);
     const totalAssets = r2(cash + netLoans);
     const totalFunds = r2(savings + reserve + surplus);
     return { asAt, cash, loansReceivable, allowance, netLoans, totalAssets, savings, reserve, surplus, totalFunds, difference: r2(totalAssets - totalFunds) };
@@ -996,6 +1027,7 @@ export function buildBooks(input: AccountingInput): Books {
       contributions: of("contribution"),
       disbursements: of("disbursement"),
       bankCharges: of("bank_charge"),
+      accountCharges: of("account_charge"),
       repayments: of("repayment"),
       loanOffsets: of("loan_offset"),
       leavingCharges: of("leaving_charge"),

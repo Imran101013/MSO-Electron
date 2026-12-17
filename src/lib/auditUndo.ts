@@ -2,6 +2,7 @@ import { dbQuery } from "@/lib/db";
 import { cutoverBlock } from "@/lib/books";
 import { owedWithPayment, syncLoanPenalties } from "@/hooks/useLoans";
 import { removeBankProfit } from "@/hooks/useBankProfits";
+import { removeAccountCharge } from "@/hooks/useAccountCharges";
 import { ATTENDANCE_LABEL, attendanceLockedYear, attendanceStatus, saveMeetingAttendance } from "@/hooks/useAttendance";
 import type { AuditLogEntry } from "@/hooks/useAuditLog";
 
@@ -31,6 +32,7 @@ export type UndoKind =
   | "default-undo" | "default-redo" | "bank-charge-undo"
   | "reserve-remove" | "reserve-restore"
   | "bank-profit-remove" | "bank-profit-restore"
+  | "account-charge-remove" | "account-charge-restore"
   | "attendance-revert"
   | "distribution-undo"
   | "payout-undo";
@@ -92,6 +94,10 @@ export function undoKind(e: AuditLogEntry): UndoCheck {
       if (row.is_opening) return no(OPENING);
       if (e.action === "insert") return { kind: "bank-profit-remove" };
       if (e.action === "delete") return { kind: "bank-profit-restore" };
+      return no(NOT_HERE);
+    case "account_charges":
+      if (e.action === "insert") return { kind: "account-charge-remove" };
+      if (e.action === "delete") return { kind: "account-charge-restore" };
       return no(NOT_HERE);
     case "attendance":
       if (e.action === "update") return { kind: "attendance-revert" };
@@ -182,6 +188,8 @@ export async function prepareUndo(e: AuditLogEntry, f: UndoFormat): Promise<Prep
     case "reserve-restore": return reserveRestore(before, f);
     case "bank-profit-remove": return bankProfitRemove(after, f);
     case "bank-profit-restore": return bankProfitRestore(before, f);
+    case "account-charge-remove": return accountChargeRemove(after, f);
+    case "account-charge-restore": return accountChargeRestore(before, f);
     case "attendance-revert": return attendanceRevert(e.record_id, before, after, f);
     case "distribution-undo": return distributionUndo(after, f);
     case "payout-undo": return payoutUndo(after, f);
@@ -598,6 +606,58 @@ async function bankProfitRestore(b: Row, f: UndoFormat): Promise<Prepared> {
   };
 }
 
+// ── Bank charges on the account (SMS alerts, cheque books): they come off the profit of their year at
+// the AGM, so, like bank profit, they can't change once that year is distributed.
+
+const chargeName = (b: Row) => (b.kind === "sms" ? "SMS alert charges" : "cheque book charge");
+
+async function accountChargeRemove(b: Row, f: UndoFormat): Promise<Prepared> {
+  const [cur] = await dbQuery("SELECT id FROM public.account_charges WHERE id = $1", [b.id]);
+  if (!cur) return { reason: "This bank charge is no longer in the records: it was already undone." };
+  if (await yearDistributed(b.profit_year)) {
+    return { reason: `The ${b.profit_year} profit has been distributed with this charge taken off it, so it can't be taken out. Undo the ${b.profit_year} distribution first.` };
+  }
+  return {
+    title: "Undo this bank charge?",
+    body: `Removes the ${chargeName(b)} of ${f.money(num(b.amount))} taken by the bank on ${f.day(key(b.charged_on))}, which came off the ${b.profit_year} profit.`,
+    run: async () => {
+      if (!(await removeAccountCharge(String(b.id)))) throw new Error(CHANGED);
+      return `The ${chargeName(b)} of ${f.money(num(b.amount))} was removed.`;
+    },
+  };
+}
+
+async function accountChargeRestore(b: Row, f: UndoFormat): Promise<Prepared> {
+  const [cur] = await dbQuery("SELECT id FROM public.account_charges WHERE id = $1", [b.id]);
+  if (cur) return { reason: "This bank charge is already back in the records." };
+  if (await yearDistributed(b.profit_year)) {
+    return { reason: `The ${b.profit_year} profit has been distributed, so no more bank charges can come off it. Undo the ${b.profit_year} distribution first.` };
+  }
+  const blocked = await cutoverBlock(key(b.charged_on), f.dateFormat);
+  if (blocked) return { reason: blocked };
+  if (b.kind === "sms") {
+    const [other] = await dbQuery("SELECT id FROM public.account_charges WHERE kind = 'sms' AND profit_year = $1", [Number(b.profit_year)]);
+    if (other) return { reason: `SMS alert charges for ${b.profit_year} have been recorded again since, and the bank takes them once a year.` };
+  }
+  return {
+    title: "Put this bank charge back?",
+    body: `Puts back the ${chargeName(b)} of ${f.money(num(b.amount))} taken by the bank on ${f.day(key(b.charged_on))}, to come off the ${b.profit_year} profit.`,
+    run: async () => {
+      const rows = await dbQuery(
+        `INSERT INTO public.account_charges (id, meeting_id, kind, amount, charged_on, profit_year, created_at)
+         SELECT $1::uuid, (SELECT id FROM public.meetings WHERE id = $2::uuid), $3::text, $4::numeric, $5::date, $6::int, COALESCE($7::timestamptz, now())
+         WHERE NOT EXISTS (SELECT 1 FROM public.account_charges WHERE id = $1::uuid)
+           AND NOT EXISTS (SELECT 1 FROM public.profit_distributions WHERE profit_year = $6::int)
+           AND ($3::text <> 'sms' OR NOT EXISTS (SELECT 1 FROM public.account_charges WHERE kind = 'sms' AND profit_year = $6::int))
+         RETURNING id`,
+        [b.id, b.meeting_id ?? null, b.kind, b.amount, key(b.charged_on), Number(b.profit_year), b.created_at ?? null],
+      );
+      if (!rows.length) throw new Error(CHANGED);
+      return `The ${chargeName(b)} of ${f.money(num(b.amount))} was put back.`;
+    },
+  };
+}
+
 // ── Attendance: absences are charged at the AGM, so a mark can't change once its year is distributed.
 
 async function attendanceRevert(id: string | null, before: Row, after: Row, f: UndoFormat): Promise<Prepared> {
@@ -672,7 +732,7 @@ async function distributionUndo(d: Row, f: UndoFormat): Promise<Prepared> {
   }
   return {
     title: `Undo the ${year} profit distribution?`,
-    body: `Takes back the ${year} profit shared on ${f.day(cur.distribution_date)}: ${f.money(num(cur.dividends))} of dividends off ${cur.members} members' savings${num(cur.charges) > 0 ? `, ${f.money(num(cur.charges))} of absence charges given back to their savings` : ""}, and ${f.money(reserve)} out of the reserve fund. The ${year} profit can then be distributed again, and its records, attendance and bank profit can be changed.`,
+    body: `Takes back the ${year} profit shared on ${f.day(cur.distribution_date)}: ${f.money(num(cur.dividends))} of dividends off ${cur.members} members' savings${num(cur.charges) > 0 ? `, ${f.money(num(cur.charges))} of absence charges given back to their savings` : ""}, and ${reserve < 0 ? `${f.money(-reserve)} of bank charges given back to the reserve fund` : `${f.money(reserve)} out of the reserve fund`}. The ${year} profit can then be distributed again, and its records, attendance, bank profit and bank charges can be changed.`,
     run: async () => {
       const [res] = await dbQuery<{ removed: number }>(
         `WITH d AS (

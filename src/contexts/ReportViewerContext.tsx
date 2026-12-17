@@ -63,7 +63,7 @@ type Viewing =
   | { request: ReportRequest; stage: "error"; error: string };
 
 export function ReportViewerProvider({ children }: { children: ReactNode }) {
-  const { members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit, refreshData } = useOrganization();
+  const { members, meetings, reserveTransactions, profitDistributions, bankProfits, accountCharges, openingProfit, refreshData } = useOrganization();
   const { settings } = useSettings();
   const [viewing, setViewing] = useState<Viewing | null>(null);
   const [refreshed, setRefreshed] = useState<{ id: number; request: ReportRequest } | null>(null);
@@ -102,7 +102,7 @@ export function ReportViewerProvider({ children }: { children: ReactNode }) {
     setRefreshed(null);
     (async () => {
       try {
-        const books = buildBooks({ members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit });
+        const books = buildBooks({ members, meetings, reserveTransactions, profitDistributions, bankProfits, accountCharges, openingProfit });
         const { doc, filename, subtitle } = await buildReport(books, request, settings);
         if (requestId.current !== id) return;
         setViewing({ request, stage: "ready", doc, filename, subtitle, url: URL.createObjectURL(doc.output("blob")) });
@@ -139,7 +139,7 @@ export function ReportViewerProvider({ children }: { children: ReactNode }) {
     if (!buildJobs.length) return;
     const jobs = buildJobs;
     setBuildJobs([]);
-    const books = buildBooks({ members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit });
+    const books = buildBooks({ members, meetings, reserveTransactions, profitDistributions, bankProfits, accountCharges, openingProfit });
     for (const job of jobs) {
       (async () => {
         const files: BuiltReport[] = [];

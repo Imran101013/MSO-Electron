@@ -22,7 +22,7 @@ export interface BalancePoint {
  * today (the Dashboard's line under the figure).
  */
 export function useTotalSavings(trendMonths = 0): { totalSavings: number; trend: BalancePoint[]; isLoading: boolean } {
-  const { members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit, refreshData } = useOrganization();
+  const { members, meetings, reserveTransactions, profitDistributions, bankProfits, accountCharges, openingProfit, refreshData } = useOrganization();
   const [isLoading, setIsLoading] = useState(true);
 
   // The organisation data loads once; refresh it so payments recorded on other pages are in.
@@ -37,7 +37,7 @@ export function useTotalSavings(trendMonths = 0): { totalSavings: number; trend:
   }, []);
 
   const { totalSavings, trend } = useMemo(() => {
-    const books = buildBooks({ members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit });
+    const books = buildBooks({ members, meetings, reserveTransactions, profitDistributions, bankProfits, accountCharges, openingProfit });
     const now = new Date();
     const today = format(now, "yyyy-MM-dd");
     const totalSavings = books.balancesAt(today).cash;
@@ -50,6 +50,6 @@ export function useTotalSavings(trendMonths = 0): { totalSavings: number; trend:
     if (dates.length < monthEnds.length && first < today && dates[0] !== first) dates.unshift(first);
     const trend = [...dates, today].map((date) => ({ date, cash: date === today ? totalSavings : books.balancesAt(date).cash }));
     return { totalSavings, trend };
-  }, [members, meetings, reserveTransactions, profitDistributions, bankProfits, openingProfit, trendMonths]);
+  }, [members, meetings, reserveTransactions, profitDistributions, bankProfits, accountCharges, openingProfit, trendMonths]);
   return { totalSavings, trend, isLoading };
 }

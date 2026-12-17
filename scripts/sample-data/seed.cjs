@@ -235,6 +235,7 @@ async function seedInApp(D) {
   const { useLoans, syncLoanPenalties } = await import('/src/hooks/useLoans.ts');
   const useReserveTransactions = (await import('/src/hooks/useReserveTransactions.ts')).useReserveTransactions;
   const { addBankProfit, bankProfitProblem, removeBankProfit } = await import('/src/hooks/useBankProfits.ts');
+  const { addAccountCharge, accountChargeProblem } = await import('/src/hooks/useAccountCharges.ts');
   const { useToast } = await import('/src/hooks/use-toast.ts');
   const books = await import('/src/lib/books.ts');
   const { dbQuery } = await import('/src/lib/db.ts');
@@ -430,11 +431,19 @@ async function seedInApp(D) {
         const problem = await bankProfitProblem(bankInput, S0.dateFormat);
         if (problem) throw new Error(`Bank profit at ${mt.date}: ${problem}`);
       }
+      const chargeInputs = (mt.bankCharges || []).map((c) => ({ kind: c.kind, amount: c.amount, chargedOn: c.chargedOn, profitYear: c.profitYear, meetingDate: mt.date }));
+      for (const c of chargeInputs) {
+        const problem = await accountChargeProblem(c, S0.dateFormat);
+        if (problem) throw new Error(`Bank charge at ${mt.date}: ${problem}`);
+      }
       const meeting = await act(`Meeting ${mt.date}`, (L) => L.meetings.addMeeting({ meeting_date: mt.date, venue, agenda: mt.agenda, decisions: mt.decisions }));
       meetingId[mt.date] = meeting.id;
       await act(`Attendance ${mt.date}`, (L) => L.attendance.bulkRecordAttendance(meeting.id, rows.map((r) => ({ memberId: r.memberId, status: r.status }))));
       await act(`Contributions ${mt.date}`, (L) => L.contributions.bulkAddContributions(meeting.id, rows.map((r) => ({ memberId: r.memberId, amount: r.amount })), mt.date));
       if (bankInput && !(await addBankProfit(meeting.id, bankInput))) throw new Error(`Bank profit at ${mt.date} was refused`);
+      for (const c of chargeInputs) {
+        if (!(await addAccountCharge(meeting.id, c))) throw new Error(`Bank charge at ${mt.date} was refused`);
+      }
 
       // Loans page: repayments, new loans, bank charges from the statement, defaults.
       for (const p of payments.filter((x) => x.date === mt.date)) {
@@ -490,10 +499,11 @@ async function seedInApp(D) {
         await live.org.refreshData();
         await tick(100);
         const o = live.org;
-        const bk = buildBooks({ members: o.members, meetings: o.meetings, reserveTransactions: o.reserveTransactions, profitDistributions: o.profitDistributions, bankProfits: o.bankProfits, openingProfit: o.openingProfit });
+        const bk = buildBooks({ members: o.members, meetings: o.meetings, reserveTransactions: o.reserveTransactions, profitDistributions: o.profitDistributions, bankProfits: o.bankProfits, accountCharges: o.accountCharges, openingProfit: o.openingProfit });
         const plan = planYearEnd(bk, {
           year: op.year,
           bankProfit: r2(o.bankProfits.filter((b) => b.profitYear === op.year).reduce((s, b) => s + b.amount, 0)),
+          bankCharges: r2(o.accountCharges.filter((c) => c.profitYear === op.year).reduce((s, c) => s + c.amount, 0)),
           reservePercent: live.settings.reservePercent,
           absenceFine: live.settings.absencePenaltyPerMeeting,
           registers: { interest: op.interest, penalties: op.penalties, absences: op.absences },
@@ -530,7 +540,7 @@ async function seedInApp(D) {
     await live.org.refreshData();
     await tick(100);
     const o = live.org;
-    const bk = buildBooks({ members: o.members, meetings: o.meetings, reserveTransactions: o.reserveTransactions, profitDistributions: o.profitDistributions, bankProfits: o.bankProfits, openingProfit: o.openingProfit });
+    const bk = buildBooks({ members: o.members, meetings: o.meetings, reserveTransactions: o.reserveTransactions, profitDistributions: o.profitDistributions, bankProfits: o.bankProfits, accountCharges: o.accountCharges, openingProfit: o.openingProfit });
     const today = todayKey();
     const [counts] = await dbQuery(`SELECT
       (SELECT COUNT(*) FROM public.members)::int AS members, (SELECT COUNT(*) FROM public.meetings)::int AS meetings,
@@ -550,6 +560,7 @@ async function seedInApp(D) {
     const pending = planYearEnd(bk, {
       year: lastYear,
       bankProfit: r2(o.bankProfits.filter((b) => b.profitYear === lastYear).reduce((s, b) => s + b.amount, 0)),
+      bankCharges: r2(o.accountCharges.filter((c) => c.profitYear === lastYear).reduce((s, c) => s + c.amount, 0)),
       reservePercent: live.settings.reservePercent,
       absenceFine: live.settings.absencePenaltyPerMeeting,
       registers: op && op.year === lastYear ? { interest: op.interest, penalties: op.penalties, absences: op.absences } : null,

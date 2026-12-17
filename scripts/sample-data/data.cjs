@@ -133,19 +133,23 @@ const VENUES = {
  * One row per monthly meeting (second Sunday). `absent` / `leave` / `out` (out of station) list
  * member keys; everyone else present. A member out of station sends their contribution unless they
  * are also in `outUnpaid`. A member who misses a meeting's contribution (absent, or out and sent
- * nothing) brings it at the next one they attend.
+ * nothing) brings it at the next one they attend. `bankProfit` and `bankCharges` (the bank's yearly
+ * SMS alert charge and cheque-book charges, which come off the year's profit) are entered with the
+ * meeting, as in Add New Meeting.
  */
 const meetings = [
   { date: '2026-01-11', time: '15:00', venue: 'hall', absent: [], leave: ['danish'],
     agenda: 'First meeting kept in the app; monthly contributions; bank profit for 2025; loan for Muhammad Ali (s/o Noor Ahmed)',
-    decisions: 'Opening balances from the paper registers (31/12/2025) were read out and accepted. From today every meeting is recorded in the app. The bank credited the July-December 2025 profit on 05/01/2026; it is counted with the 2025 profit. Loan of PKR 75,000 approved for Muhammad Ali (s/o Noor Ahmed), bank charge PKR 200.',
-    bankProfit: { amount: 63400, creditedOn: '2026-01-05', profitYear: 2025 } },
+    decisions: 'Opening balances from the paper registers (31/12/2025) were read out and accepted. From today every meeting is recorded in the app. The bank credited the July-December 2025 profit on 05/01/2026; it is counted with the 2025 profit. The bank took its yearly SMS alert charge for 2025 the same day; it comes off the 2025 profit. Loan of PKR 75,000 approved for Muhammad Ali (s/o Noor Ahmed), bank charge PKR 200.',
+    bankProfit: { amount: 63400, creditedOn: '2026-01-05', profitYear: 2025 },
+    bankCharges: [{ kind: 'sms', amount: 1200, chargedOn: '2026-01-05', profitYear: 2025 }] },
   { date: '2026-02-08', time: '15:00', venue: 'hall', absent: ['tariq', 'shahid'], leave: [], out: ['imran'], outUnpaid: ['imran'],
     agenda: 'Monthly contributions; new member; donation; loan for Asif Nawaz',
     decisions: 'Ehsan Ullah (s/o Hafeez Ullah) admitted as a member. Donation of PKR 10,000 received for the reserve fund. Loan of PKR 25,000 approved for Asif Nawaz, at 10% for 6 months.' },
   { date: '2026-03-08', time: '15:00', venue: 'masjid', absent: ['bilal'], leave: ['asif'],
     agenda: 'Monthly contributions; loan repayments; Shahid Iqbal leaves MSO',
-    decisions: 'Danish Kamal repaid his loan in full. Tariq Mehmood paid PKR 30,000 towards his overdue loan. Shahid Iqbal is moving to Peshawar and leaves MSO: his savings are paid out by cheque after his 2026 absence charge and his loan, and his share of the 2025 profit is paid after the AGM.' },
+    decisions: 'Danish Kamal repaid his loan in full. Tariq Mehmood paid PKR 30,000 towards his overdue loan. Shahid Iqbal is moving to Peshawar and leaves MSO: his savings are paid out by cheque after his 2026 absence charge and his loan, and his share of the 2025 profit is paid after the AGM. A new cheque book was ordered; the bank took its charge on 02/03/2026.',
+    bankCharges: [{ kind: 'cheque_book', amount: 750, chargedOn: '2026-03-02', profitYear: 2026 }] },
   { date: '2026-04-12', time: '15:00', venue: 'hall', absent: ['hamza'], leave: [],
     agenda: 'Monthly contributions; help from the reserve fund; loan for Rizwan Saeed',
     decisions: "PKR 12,000 paid from the reserve fund for funeral arrangements. Naveed Akhtar cleared his late loan with two months' penalties. Loan of PKR 20,000 approved for Rizwan Saeed, at 10% for 6 months." },

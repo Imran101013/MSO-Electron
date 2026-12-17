@@ -5,6 +5,7 @@ import { parseLocalDate } from "@/hooks/useLoans";
 import type { DbMeeting } from "@/hooks/useMeetings";
 import type { Settings } from "@/contexts/SettingsContext";
 import { figureBlock, footer, heading, letterhead } from "@/utils/whatsappFormat";
+import { ACCOUNT_CHARGE_LABEL, type AccountChargeKind } from "@/hooks/useAccountCharges";
 
 export type AmountRow = { memberId: string; name: string; amount: number };
 export type ReserveEntry = { transaction_type: string; amount: number; donor_name: string | null; notes: string | null };
@@ -31,6 +32,8 @@ export interface MeetingRecord {
   reserve: ReserveEntry[];
   /** The bank's profit recorded with this meeting (hooks/useBankProfits.ts). */
   bankProfits: { amount: number; credited_on: string; profit_year: number }[];
+  /** The bank's SMS alert and cheque-book charges recorded with this meeting (hooks/useAccountCharges.ts). */
+  accountCharges: { kind: AccountChargeKind; amount: number; charged_on: string; profit_year: number }[];
   next: { meeting_date: string; meeting_time: string | null; venue: string | null } | null;
   totals: { savings: number; collected: number; newLoans: number; totalCollected: number };
 }
@@ -48,7 +51,7 @@ export const reserveLabel = (t: ReserveEntry) => {
   const detail = [t.donor_name, t.notes].filter(Boolean).join(" - ");
   if (t.transaction_type === "registration_fee") return `Registration fee${t.donor_name ? ` (${t.donor_name})` : ""}`;
   if (t.transaction_type === "membership_charge") return `Leaving charge${t.donor_name ? ` (${t.donor_name}${t.notes ? `, ${t.notes}` : ""})` : ""}`;
-  const label = t.transaction_type === "expense" ? "Expense" : t.transaction_type === "profit_allocation" ? "Share of the year's profit" : t.transaction_type === "opening" ? "Balance brought forward from the paper registers" : "Donation";
+  const label = t.transaction_type === "expense" ? "Expense" : t.transaction_type === "profit_allocation" ? (Number(t.amount) < 0 ? "The year's bank charges beyond its profit" : "Share of the year's profit") : t.transaction_type === "opening" ? "Balance brought forward from the paper registers" : "Donation";
   return `${label}${detail && t.transaction_type !== "profit_allocation" && t.transaction_type !== "opening" ? ` (${detail})` : ""}`;
 };
 
@@ -70,7 +73,7 @@ export async function getMeetingRecord(meeting: DbMeeting): Promise<MeetingRecor
   const prev = prevRows[0]?.prev ?? null;
   const since = (col: string) => `${col} <= $1::date AND ($2::date IS NULL OR ${col} > $2::date)`;
 
-  const [attendance, savings, collected, newLoans, reserve, venueRows, nextRows, bankProfits] = await Promise.all([
+  const [attendance, savings, collected, newLoans, reserve, venueRows, nextRows, bankProfits, accountCharges] = await Promise.all([
     dbQuery<{ memberId: string; name: string; present: boolean; onLeave: boolean; outOfStation: boolean }>(
       `SELECT m.id AS "memberId", m.name, a.present, a.on_leave AS "onLeave", a.out_of_station AS "outOfStation" FROM public.attendance a JOIN public.members m ON m.id = a.member_id WHERE a.meeting_id = $1 ${byMember}`,
       [meeting.id],
@@ -118,6 +121,10 @@ export async function getMeetingRecord(meeting: DbMeeting): Promise<MeetingRecor
       "SELECT amount, credited_on::text AS credited_on, profit_year FROM public.bank_profits WHERE meeting_id = $1 ORDER BY credited_on, created_at",
       [meeting.id],
     ),
+    dbQuery<{ kind: AccountChargeKind; amount: number; charged_on: string; profit_year: number }>(
+      "SELECT kind, amount, charged_on::text AS charged_on, profit_year FROM public.account_charges WHERE meeting_id = $1 ORDER BY charged_on, created_at",
+      [meeting.id],
+    ),
   ]);
 
   return {
@@ -133,6 +140,7 @@ export async function getMeetingRecord(meeting: DbMeeting): Promise<MeetingRecor
     newLoans,
     reserve,
     bankProfits,
+    accountCharges,
     next: nextRows[0] ?? null,
     totals: {
       savings: sum(savings),
@@ -206,11 +214,15 @@ export function formatMeetingMessage(record: MeetingRecord, settings: ShareSetti
 
   if (reserve.length) {
     out.push("", heading("Reserve fund"));
-    for (const t of reserve) out.push(`• ${reserveLabel(t)}: ${t.transaction_type === "expense" ? "-" : "+"}${formatAmount(t.amount)}`);
+    for (const t of reserve) out.push(`• ${reserveLabel(t)}: ${t.transaction_type === "expense" || Number(t.amount) < 0 ? "-" : "+"}${formatAmount(Math.abs(Number(t.amount)))}`);
   }
   if (record.bankProfits.length) {
     out.push("", heading("Bank profit"));
     for (const b of record.bankProfits) out.push(`• Profit for ${b.profit_year}, credited ${date(b.credited_on)}: +${formatAmount(b.amount)}`);
+  }
+  if (record.accountCharges.length) {
+    out.push("", heading("Bank charges"));
+    for (const c of record.accountCharges) out.push(`• ${ACCOUNT_CHARGE_LABEL[c.kind]}, taken ${date(c.charged_on)} (off the ${c.profit_year} profit): -${formatAmount(c.amount)}`);
   }
 
   out.push(

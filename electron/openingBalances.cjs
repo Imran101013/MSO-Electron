@@ -77,7 +77,7 @@ async function writeTemplate(filePath, { cutoverDate, currency, absenceFine = 0 
     ['Open loans sheet', 'One row per loan that still had money owing at the cut-over date. Leave out loans already repaid in full. The member name and father\'s name must be written as on the Members sheet (capital letters and extra spaces don\'t matter). Interest is the interest charged on the loan as written in the register. Repaid so far is every repayment made up to the cut-over date. Penalties added so far are the late penalties already added to the loan. Outstanding is worked out for you: check it against the register. Write Yes under Defaulted for loans the committee has written off as defaulted; no late penalties are added to those after the cut-over date.'],
     ['Reserve sheet', `The reserve fund balance at the cut-over date, in ${currency}.`],
     Y
-      ? ['Profit not yet shared', `The ${Y} profit is shared at the July ${Y + 1} AGM, which is recorded in the app. On the "Profit not yet shared" sheet enter, from the registers, the bank's profit for ${Y} and the loan interest and late penalties collected in ${Y} on loans repaid in full that year. On the Members sheet, enter each member's number of meetings marked absent in ${Y}. The absence charges and the total profit for ${Y} are worked out on the sheet for checking. Leave them blank if the ${Y} profit was already shared on paper.`]
+      ? ['Profit not yet shared', `The ${Y} profit is shared at the July ${Y + 1} AGM, which is recorded in the app. On the "Profit not yet shared" sheet enter, from the registers, the bank's profit for ${Y} less the bank's SMS alert and cheque-book charges taken in ${Y}, and the loan interest and late penalties collected in ${Y} on loans repaid in full that year. On the Members sheet, enter each member's number of meetings marked absent in ${Y}. The absence charges and the total profit for ${Y} are worked out on the sheet for checking. Leave them blank if the ${Y} profit was already shared on paper.`]
       : ['Profit not yet shared', `The cut-over date isn't 31 December, so a year's profit not yet shared can't be brought in from the registers. To bring it in, use 31 December as the cut-over date.`],
     ['', ''],
     ['Dates', 'Use real dates (for example 15/03/2012). Text like "March 2012" cannot be read.'],
@@ -171,7 +171,7 @@ async function writeTemplate(filePath, { cutoverDate, currency, absenceFine = 0 
     const profit = wb.addWorksheet('Profit not yet shared');
     profit.columns = [{ header: `Profit for ${Y}, shared at the July ${Y + 1} AGM`, width: 64 }, { header: `Amount (${currency})`, width: 20, style: { numFmt: MONEY } }];
     styleHeader(profit);
-    profit.getRow(2).values = [`Bank profit for ${Y} (credited by the bank)`, null];
+    profit.getRow(2).values = [`Bank profit for ${Y} (credited by the bank), less the bank's SMS and cheque-book charges in ${Y}`, null];
     profit.getRow(3).values = [`Loan interest collected in ${Y} (loans repaid in full in ${Y})`, null];
     profit.getRow(4).values = [`Late penalties collected in ${Y} (loans repaid in full in ${Y})`, null];
     for (const c of ['B2', 'B3', 'B4']) profit.getCell(c).dataValidation = { type: 'decimal', operator: 'greaterThanOrEqual', allowBlank: true, formulae: [0] };
@@ -533,7 +533,7 @@ async function removeOpening(client) {
 // Every record except the admin login and the app's settings.
 const RECORD_TABLES = [
   'attendance', 'monthly_contributions', 'loan_installments', 'member_payouts', 'loan_penalties', 'loan_schedule', 'loans',
-  'profit_allocations', 'profit_distributions', 'reserve_transactions', 'bank_profits', 'meetings', 'upcoming_meetings',
+  'profit_allocations', 'profit_distributions', 'reserve_transactions', 'bank_profits', 'account_charges', 'meetings', 'upcoming_meetings',
   'members', 'audit_log',
 ];
 

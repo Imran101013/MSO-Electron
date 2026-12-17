@@ -7,7 +7,12 @@ import { savingsEffect, type Books } from "@/utils/accounting";
  *   in July of the following year.
  * - The year's profit = the bank's profit for the year (entered from the bank statement)
  *   + the interest and late penalties collected that year (loans repaid in full during the year)
- *   + the absence charges: a fixed amount for each meeting of the year a member was marked absent at.
+ *   + the absence charges: a fixed amount for each meeting of the year a member was marked absent at
+ *   − the bank's own charges on the account for the year: the SMS alert charge (once a year) and the
+ *   charge for each cheque book ordered (user, 17/12/2026; hooks/useAccountCharges.ts). They come off
+ *   before the split, so the reserve fund and the members bear them in the same shares as the profit.
+ *   Should a year's charges be more than everything else, the reserve fund pays the difference and
+ *   the members' dividends are nil.
  * - A fixed share of that total (Settings, 30%) goes to the reserve fund; the rest is shared among
  *   members in proportion to their savings balance on 31 December (past dividends included), and
  *   each member's dividend is credited to their savings in full.
@@ -62,6 +67,8 @@ export interface YearEndPlan {
   yearStart: string;
   yearEnd: string;
   bankProfit: number;
+  /** The bank's SMS alert and cheque-book charges for the year, taken off the total. */
+  bankCharges: number;
   loanInterest: number;
   loanPenalties: number;
   collectedLoans: CollectedLoan[];
@@ -75,10 +82,12 @@ export interface YearEndPlan {
   leavers: { memberId: string; name: string; leftOn: string; absences: number; charge: number }[];
   absences: number;
   absenceFine: number;
-  /** Bank profit + loan interest + late penalties + absence charges (members' and leavers'). */
+  /** Bank profit + loan interest + late penalties + absence charges (members' and leavers') − bank
+   *  charges. Below 0 only when the bank charges are more than all the rest. */
   totalProfit: number;
   reservePercent: number;
-  /** The reserve fund's share of the total. */
+  /** The reserve fund's share of the total; when the total is below 0, all of it (the reserve fund
+   *  pays the shortfall). */
   reserve: number;
   /** The members' share of the total: their dividends. */
   pool: number;
@@ -110,6 +119,8 @@ export function planYearEnd(
   opts: {
     year: number;
     bankProfit: number;
+    /** The year's SMS alert and cheque-book charges (hooks/useAccountCharges.ts). */
+    bankCharges?: number;
     reservePercent: number;
     absenceFine: number;
     /** For the year in the paper registers: its interest and penalties collected and each member's absences. */
@@ -123,6 +134,7 @@ export function planYearEnd(
   const problems: string[] = [];
 
   const bankProfit = r2(Math.max(0, Number(opts.bankProfit) || 0));
+  const bankCharges = r2(Math.max(0, Number(opts.bankCharges) || 0));
   const absenceFine = r2(Math.max(0, Number(opts.absenceFine) || 0));
   const reservePercent = Math.min(100, Math.max(0, Number(opts.reservePercent) || 0));
 
@@ -184,8 +196,9 @@ export function planYearEnd(
 
   // Each charge is taken in full from the member's savings, so the charges are known before the split.
   const charges = r2(members.reduce((s, m) => s + m.absences * absenceFine, 0));
-  const totalProfit = r2(base + charges + leaverCharges);
-  const reserve = r2((totalProfit * reservePercent) / 100);
+  const totalProfit = r2(base + charges + leaverCharges - bankCharges);
+  // A shortfall (the bank charges were more than all the rest) is the reserve fund's alone.
+  const reserve = totalProfit < 0 ? totalProfit : r2((totalProfit * reservePercent) / 100);
   const pool = r2(totalProfit - reserve);
   const shares = shareOut(Math.round(pool * 100), members.map((m) => m.savings)).map((p) => p / 100);
 
@@ -208,13 +221,15 @@ export function planYearEnd(
     })
     .sort((a, b) => books.memberOrder(a.memberId, b.memberId));
 
-  if (totalProfit <= EPS) problems.push(`There is no profit to distribute for ${year}: no bank profit is recorded for it and no loan was repaid in full that year.`);
+  // A year with only bank charges is still closed at the AGM, the reserve fund paying them.
+  if (totalProfit <= EPS && bankCharges <= EPS) problems.push(`There is no profit to distribute for ${year}: no bank profit is recorded for it and no loan was repaid in full that year.`);
 
   return {
     year,
     yearStart,
     yearEnd,
     bankProfit,
+    bankCharges,
     loanInterest,
     loanPenalties,
     collectedLoans,
