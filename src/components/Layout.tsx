@@ -145,7 +145,8 @@ export default function Layout({ children }: LayoutProps) {
         </SidebarContent>
 
         <SidebarFooter className="border-t border-sidebar-border p-3">
-          <p className="text-xs text-muted-foreground">Local ledger · Est. 2008</p>
+          <p className="text-xs text-muted-foreground">Local ledger · Est. 2005</p>
+          <p className="text-xs text-muted-foreground">Designed & Developed by: <br></br> <span className="font-semibold text-foreground">Imran Uddin</span></p>
         </SidebarFooter>
       </Sidebar>
 

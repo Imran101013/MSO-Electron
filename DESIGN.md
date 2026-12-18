@@ -107,7 +107,7 @@ The mockups' named sizes are Tailwind font sizes that carry their weight: `text-
 ## Layout
 
 A 228px sidebar (collapsible) and a sticky 52px header over a page padded 24px, content up to 1360px wide, blocks 16px apart.
-- **Sidebar** (`src/components/Layout.tsx`): white, with a hairline. The brand row (the 32px seal, "MSO", "Mogh Students Organisation") on the header's line; three labelled groups (Home; Record entries, set in a tinted bordered box with semibold names; Reports & settings in regular weight). Every icon is in its page's tone, and the open page is a solid row in that tone's fill with white text; a footer line "Local ledger · Est. 2008".
+- **Sidebar** (`src/components/Layout.tsx`): white, with a hairline. The brand row (the 32px seal, "MSO", "Mogh Students Organisation") on the header's line; three labelled groups (Home; Record entries, set in a tinted bordered box with semibold names; Reports & settings in regular weight). Every icon is in its page's tone, and the open page is a solid row in that tone's fill with white text; a footer line "Local ledger · Est. 2005".
 - **Header**: the sidebar toggle and the member search on the left; the theme switch, the seal with the signed-in name and username, the Login details key and Logout on the right, all as 32px hairline buttons.
 - **Page head**: the title (`text-headline-lg`), a description line ending in "· Amounts in PKR" (`AmountsNote`, small label text in the page's tone), actions on the right (outline buttons, then the one primary), closed by a 2px hairline (`.ledger-head`).
 
