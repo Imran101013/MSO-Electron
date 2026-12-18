@@ -6,7 +6,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useSettings } from "@/contexts/SettingsContext";
 import {
   LayoutDashboard, Users, Wallet, Banknote, PiggyBank, PieChart, type LucideIcon,
-  FileText, Settings, LogOut, KeyRound, Sun, Moon, CalendarDays, History, Menu,
+  FileText, Settings, LogOut, KeyRound, Sun, Moon, CalendarDays, History, Menu, Code2,
 } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
@@ -144,9 +144,19 @@ export default function Layout({ children }: LayoutProps) {
           ))}
         </SidebarContent>
 
-        <SidebarFooter className="border-t border-sidebar-border p-3">
-          <p className="text-xs text-muted-foreground">Local ledger · Est. 2005</p>
-          <p className="text-xs text-muted-foreground">Designed & Developed by: <br></br> <span className="font-semibold text-foreground">Imran Uddin</span></p>
+        {/* The developer's credit, on every screen: a navy card bound in the seal's gold, the name
+            in the heading face. Navy whatever page is open, like the brand above. */}
+        <SidebarFooter className="gap-2 border-t border-sidebar-border p-3">
+          <div className="tone-navy rounded-md border border-l-[3px] border-tone-line border-l-seal-gold bg-tone-soft px-3 py-2.5">
+            <p className="text-[10px] font-semibold uppercase leading-[14px] tracking-wider text-tone-sub">Designed &amp; Developed by</p>
+            <div className="mt-1.5 flex items-center gap-2">
+              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-tone-fill text-seal-gold">
+                <Code2 className="h-4 w-4" aria-hidden />
+              </span>
+              <p className="min-w-0 truncate font-headline text-headline-md font-bold text-tone-ink">Imran Uddin</p>
+            </div>
+          </div>
+          <p className="px-1 text-[11px] leading-[15px] text-muted-foreground">Local ledger · Est. 2005</p>
         </SidebarFooter>
       </Sidebar>
 
