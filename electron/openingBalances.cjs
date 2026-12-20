@@ -56,6 +56,8 @@ function styleHeader(sheet) {
   sheet.views = [{ state: 'frozen', ySplit: 1 }];
 }
 
+// absenceFine: the absence charge for the year kept in the registers (the old rule, Rs 50; Settings
+// "Absence penalty in the paper registers"), used only for the worked-out check on the profit sheet.
 async function writeTemplate(filePath, { cutoverDate, currency, absenceFine = 0 }) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'MSO';
@@ -63,6 +65,18 @@ async function writeTemplate(filePath, { cutoverDate, currency, absenceFine = 0 
   const asAt = displayDay(cutoverDate);
   const cutoverCellDate = new Date(`${cutoverDate}T00:00:00Z`);
   const Y = openingProfitYear(cutoverDate);
+  const fine = Math.max(0, Number(absenceFine) || 0);
+  const fineText = `${currency} ${fine.toLocaleString('en-US')}`;
+  // The month after the cut-over, when the cut-over is a month's last day (null otherwise).
+  const nextDay = new Date(Date.UTC(cutoverCellDate.getUTCFullYear(), cutoverCellDate.getUTCMonth(), cutoverCellDate.getUTCDate() + 1));
+  const firstMonth = nextDay.getUTCDate() === 1 ? nextDay.toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : null;
+  // A loan overdue at the cut-over is counted from it: the first penalty falls the day after one full
+  // month from the cut-over (31/12/2026 -> 01/02/2027), month ends clamped as in utils/loanPenalty.ts.
+  const firstCharge = (() => {
+    const y = cutoverCellDate.getUTCFullYear(), m = cutoverCellDate.getUTCMonth() + 1;
+    const day = Math.min(cutoverCellDate.getUTCDate(), new Date(Date.UTC(y, m + 1, 0)).getUTCDate());
+    return displayDay(new Date(Date.UTC(y, m, day + 1)).toISOString().slice(0, 10));
+  })();
 
   // Instructions
   const info = wb.addWorksheet('Instructions', { properties: { tabColor: { argb: 'FF99702A' } } });
@@ -74,10 +88,11 @@ async function writeTemplate(filePath, { cutoverDate, currency, absenceFine = 0 
     ['What this file is for', `Type in each member's savings, every loan still unpaid, and the reserve fund exactly as they stand in the paper registers at the end of ${asAt}. The app starts its books from these figures; everything after ${asAt} is recorded in the app.`],
     ['', ''],
     ['Members sheet', 'One row per member, including members with a zero balance. No two members may have the same name and father\'s name: loans are matched to members by the two together. Join date is the date the member joined (it can be years before the cut-over). Savings balance is everything the member has saved up to the cut-over date: all contributions plus any profit shares added to their account.'],
-    ['Open loans sheet', 'One row per loan that still had money owing at the cut-over date. Leave out loans already repaid in full. The member name and father\'s name must be written as on the Members sheet (capital letters and extra spaces don\'t matter). Interest is the interest charged on the loan as written in the register. Repaid so far is every repayment made up to the cut-over date. Penalties added so far are the late penalties already added to the loan. Outstanding is worked out for you: check it against the register. Write Yes under Defaulted for loans the committee has written off as defaulted; no late penalties are added to those after the cut-over date.'],
+    ['Open loans sheet', 'One row per loan that still had money owing at the cut-over date. Leave out loans already repaid in full. The member name and father\'s name must be written as on the Members sheet (capital letters and extra spaces don\'t matter). Interest is the interest charged on the loan as written in the register. Repaid so far is every repayment made up to the cut-over date. Penalties added so far are the late penalties already added to the loan in the register (blank if none). Outstanding is worked out for you: check it against the register. Write Yes under Defaulted for loans the committee has written off as defaulted; no late penalties are added to those after the cut-over date.'],
+    ['Late loans', `A loan already past its due date (12 months after the loan date) at the end of ${asAt} has its late penalties counted in the app from ${asAt} instead of its due date: the first${firstMonth ? ` (for ${firstMonth})` : ''} is added on ${firstCharge} if anything is still owed at the end of the day before, and one more each month after that until everything owed is paid. Other loans are charged for each full month they stay unpaid after their own due date.`],
     ['Reserve sheet', `The reserve fund balance at the cut-over date, in ${currency}.`],
     Y
-      ? ['Profit not yet shared', `The ${Y} profit is shared at the July ${Y + 1} AGM, which is recorded in the app. On the "Profit not yet shared" sheet enter, from the registers, the bank's profit for ${Y} less the bank's SMS alert and cheque-book charges taken in ${Y}, and the loan interest and late penalties collected in ${Y} on loans repaid in full that year. On the Members sheet, enter each member's number of meetings marked absent in ${Y}. The absence charges and the total profit for ${Y} are worked out on the sheet for checking. Leave them blank if the ${Y} profit was already shared on paper.`]
+      ? ['Profit not yet shared', `The ${Y} profit is shared at the July ${Y + 1} AGM, which is recorded in the app. On the "Profit not yet shared" sheet enter, from the registers, the bank's profit for ${Y} less the bank's SMS alert and cheque-book charges taken in ${Y}, and the loan interest and late penalties collected in ${Y} on loans repaid in full that year. On the Members sheet, enter each member's number of meetings marked absent in ${Y}: at the July ${Y + 1} AGM each absence is charged ${fineText}, the old rule, from the member's savings (meetings in the app are charged the absence penalty in Settings). The absence charges and the total profit for ${Y} are worked out on the sheet for checking. Leave them blank if the ${Y} profit was already shared on paper.`]
       : ['Profit not yet shared', `The cut-over date isn't 31 December, so a year's profit not yet shared can't be brought in from the registers. To bring it in, use 31 December as the cut-over date.`],
     ['', ''],
     ['Dates', 'Use real dates (for example 15/03/2012). Text like "March 2012" cannot be read.'],
@@ -177,16 +192,15 @@ async function writeTemplate(filePath, { cutoverDate, currency, absenceFine = 0 
     for (const c of ['B2', 'B3', 'B4']) profit.getCell(c).dataValidation = { type: 'decimal', operator: 'greaterThanOrEqual', allowBlank: true, formulae: [0] };
     // Worked out for checking only: the import reads B2:B4 and the absences on the Members sheet,
     // never these two cells. Members with no savings get no share at the AGM, so pay no charges.
-    const fine = Math.max(0, Number(absenceFine) || 0);
     const last = MEMBER_ROWS + 1;
-    profit.getRow(5).values = [`Absence charges for ${Y}, worked out (absences on the Members sheet × ${currency} ${fine.toLocaleString('en-US')})`, null];
+    profit.getRow(5).values = [`Absence charges for ${Y}, worked out (absences on the Members sheet × ${fineText}, the registers' rule)`, null];
     profit.getCell('B5').value = { formula: `SUMIFS(Members!G2:G${last},Members!F2:F${last},">0")*${fine}` };
     profit.getRow(6).values = [`Total profit for ${Y}, worked out`, null];
     profit.getCell('B6').value = { formula: 'SUM(B2:B5)' };
     profit.getRow(6).font = { bold: true };
     for (const c of ['B5', 'B6']) profit.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F2F2' } };
     profit.getCell('B5').font = { color: { argb: 'FF555555' } };
-    profit.getRow(8).values = [`Each member's absences in ${Y} go in the last column of the Members sheet. The two grey rows are worked out for checking; don't type over them. At the AGM each member's absence charges are taken from their savings. Leave everything blank if the ${Y} profit was already shared on paper.`];
+    profit.getRow(8).values = [`Each member's absences in ${Y} go in the last column of the Members sheet. The two grey rows are worked out for checking; don't type over them. At the AGM each member's absence charges (${fineText} an absence, the old rule) are taken from their savings. Leave everything blank if the ${Y} profit was already shared on paper.`];
     profit.getRow(8).getCell(1).alignment = { wrapText: true };
     profit.getRow(8).height = 64;
   }

@@ -165,17 +165,20 @@ export default function ProfitDistribution() {
   const registers = openingProfit && openingProfit.year === selectedYear
     ? { interest: openingProfit.interest, penalties: openingProfit.penalties, absences: openingProfit.absences }
     : null;
+  // The year in the paper registers is charged its absences under the old rule (Rs 50, user
+  // 20/12/2026); years kept in the app, the absence penalty in Settings.
+  const absenceFine = registers ? settings.registersAbsencePenaltyPerMeeting : settings.absencePenaltyPerMeeting;
   const plan = useMemo(
     () => planYearEnd(books, {
       year: selectedYear,
       bankProfit,
       bankCharges,
       reservePercent: settings.reservePercent,
-      absenceFine: settings.absencePenaltyPerMeeting,
+      absenceFine,
       registers,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [books, selectedYear, bankProfit, bankCharges, settings.reservePercent, settings.absencePenaltyPerMeeting, openingProfit],
+    [books, selectedYear, bankProfit, bankCharges, settings.reservePercent, absenceFine, openingProfit],
   );
   // A year already distributed shows what was saved; any other year shows the live preview.
   const saved = history.find((d) => yearOf(d) === selectedYear);
@@ -205,7 +208,7 @@ export default function ProfitDistribution() {
       setSavingReports(false);
     }
   };
-  const view = saved ? savedView(saved, books, plan, settings.absencePenaltyPerMeeting) : plan;
+  const view = saved ? savedView(saved, books, plan, absenceFine) : plan;
   // For the details under the breakdown: each loan's interest and penalties.
   const loanInterestListed = r2(view.collectedLoans.reduce((s, l) => s + l.interest, 0));
   const loanPenaltiesListed = r2(view.collectedLoans.reduce((s, l) => s + l.penalties, 0));
@@ -614,7 +617,7 @@ export default function ProfitDistribution() {
             />
             <Line
               label="Absence charges"
-              note={`${plural(view.absences, "absence")} × ${amount(view.absenceFine)}, from members' savings`}
+              note={`${plural(view.absences, "absence")} × ${amount(view.absenceFine)}${view.fromRegisters ? " (the registers' rule)" : ""}, from members' savings`}
               value={amount(view.absencePenalties)}
             />
             {view.leaverCharges > EPS && (
@@ -771,10 +774,11 @@ export default function ProfitDistribution() {
                 </span>{" "}
                 of the total; absence charge{" "}
                 <span className="figure text-foreground">
-                  {amount(settings.absencePenaltyPerMeeting)}
+                  {amount(absenceFine)}
                 </span>{" "}
-                for each meeting missed, taken from the member's savings at the
-                AGM (Settings → Money rules).
+                for each meeting missed
+                {plan.fromRegisters ? `, the old rule for ${selectedYear}, the year in the paper registers` : ""}, taken from the
+                member's savings at the AGM (Settings → Money rules).
               </p>
             )}
 

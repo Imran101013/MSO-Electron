@@ -34,6 +34,7 @@ import { ClearRecordsStrip, PaperRegistersCard } from "@/components/PaperRegiste
 import CircularShareDialog from "@/components/CircularShareDialog";
 import { CIRCULAR_FIELDS, circularValues, type CircularMeeting } from "@/lib/circular";
 import { dbQuery } from "@/lib/db";
+import { useBooksConfig } from "@/lib/books";
 
 const DATE_FORMATS = ["dd/MM/yyyy", "MM/dd/yyyy", "yyyy-MM-dd"] as const;
 const DATE_FORMAT_NAMES: Record<(typeof DATE_FORMATS)[number], string> = {
@@ -68,6 +69,7 @@ const rowsPerPage = z
 const settingsSchema = z.object({
   latePenaltyPerMonth: z.number({ invalid_type_error: "Enter an amount" }).min(0, "Can't be negative"),
   absencePenaltyPerMeeting: z.number({ invalid_type_error: "Enter an amount" }).min(0, "Can't be negative"),
+  registersAbsencePenaltyPerMeeting: z.number({ invalid_type_error: "Enter an amount" }).min(0, "Can't be negative"),
   reservePercent: percent,
   bankChargeThreshold: z.number({ invalid_type_error: "Enter an amount" }).min(0, "Can't be negative"),
   registrationFee: z.number({ invalid_type_error: "Enter an amount" }).min(0, "Can't be negative"),
@@ -87,7 +89,7 @@ const settingsSchema = z.object({
 type FormValues = z.infer<typeof settingsSchema>;
 
 const SECTIONS: Record<string, Array<keyof FormValues>> = {
-  "Money rules": ["latePenaltyPerMonth", "absencePenaltyPerMeeting", "reservePercent", "bankChargeThreshold", "registrationFee", "leavingChargePerYear"],
+  "Money rules": ["latePenaltyPerMonth", "absencePenaltyPerMeeting", "registersAbsencePenaltyPerMeeting", "reservePercent", "bankChargeThreshold", "registrationFee", "leavingChargePerYear"],
   "Display & lists": ["theme", "dateFormat", "timeFormat", "currency", "enableAnimations", "membersPerPage", "itemsPerPage"],
   "Meeting circular": ["circularTemplate"],
   "Data safety": ["backupReminderDays", "backupReminderTrigger"],
@@ -96,6 +98,7 @@ const SECTIONS: Record<string, Array<keyof FormValues>> = {
 const toForm = (s: AppSettings): FormValues => ({
   latePenaltyPerMonth: s.latePenaltyPerMonth,
   absencePenaltyPerMeeting: s.absencePenaltyPerMeeting,
+  registersAbsencePenaltyPerMeeting: s.registersAbsencePenaltyPerMeeting,
   reservePercent: s.reservePercent,
   bankChargeThreshold: s.bankChargeThreshold,
   registrationFee: s.registrationFee,
@@ -126,6 +129,10 @@ export default function SettingsPage() {
   // The next scheduled meeting, whose details fill the circular's fields (null: none scheduled).
   const [nextMeeting, setNextMeeting] = useState<CircularMeeting | null>(null);
   const circularRef = useRef<HTMLTextAreaElement | null>(null);
+  // The year kept in the paper registers whose profit is shared in the app: the cut-over's year, when
+  // the cut-over is 31 December (only then can its profit be brought in).
+  const { config: books } = useBooksConfig();
+  const registersYear = books.cutoverDate?.endsWith("-12-31") ? Number(books.cutoverDate.slice(0, 4)) : null;
   useEffect(() => {
     dbQuery<CircularMeeting>(
       "SELECT meeting_date::text AS meeting_date, meeting_time::text AS meeting_time, venue FROM public.upcoming_meetings WHERE meeting_date >= CURRENT_DATE ORDER BY meeting_date, meeting_time LIMIT 1",
@@ -267,7 +274,7 @@ export default function SettingsPage() {
           <SettingRow
             holdHint
             label="Late penalty on loans"
-            help="Added for each full month after a loan's due date."
+            help="Added for each full month after a loan's due date. A loan from the paper registers already past its due date at the cut-over is counted from the cut-over instead: the first month after it is the first charged."
             htmlFor="latePenaltyPerMonth"
             error={errors.latePenaltyPerMonth?.message}
             hint={was("latePenaltyPerMonth", `${money(settings.latePenaltyPerMonth)} a month`)}
@@ -294,6 +301,22 @@ export default function SettingsPage() {
               inputMode="decimal"
               invalid={!!errors.absencePenaltyPerMeeting}
               {...register("absencePenaltyPerMeeting", { setValueAs: asNumber })}
+            />
+          </SettingRow>
+          <SettingRow
+            holdHint
+            label="Absence penalty in the paper registers"
+            help={`The old rule, for ${registersYear ? `${registersYear}, ` : ""}the last year kept on paper: the absences entered in the opening-balances file are charged at this rate, from savings at ${registersYear ? `the July ${registersYear + 1}` : "that year's"} AGM. Meetings in the app are charged the absence penalty above.`}
+            htmlFor="registersAbsencePenaltyPerMeeting"
+            error={errors.registersAbsencePenaltyPerMeeting?.message}
+            hint={was("registersAbsencePenaltyPerMeeting", `${money(settings.registersAbsencePenaltyPerMeeting)} a meeting`)}
+          >
+            <UnitInput
+              id="registersAbsencePenaltyPerMeeting"
+              suffix="/ meeting"
+              inputMode="decimal"
+              invalid={!!errors.registersAbsencePenaltyPerMeeting}
+              {...register("registersAbsencePenaltyPerMeeting", { setValueAs: asNumber })}
             />
           </SettingRow>
           <SettingRow

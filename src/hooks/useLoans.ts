@@ -96,12 +96,12 @@ interface PenaltySnapshot {
   opening_as_at: string | null;
   status: string;
   defaulted_on: string | null;
-  penalties: { month: number; amount: number }[];
+  penalties: { month: number; date: string; amount: number }[];
   payments: { date: string; amount: number }[];
 }
 
 const SNAPSHOT_SQL = `SELECT l.id, l.amount, l.loan_date, l.term_months, l.total_payable, l.bank_charge, l.remaining_amount, l.penalty_per_month, l.opening_as_at, l.status, l.defaulted_on,
-  COALESCE((SELECT json_agg(json_build_object('month', p.penalty_month, 'amount', p.amount)) FROM public.loan_penalties p WHERE p.loan_id = l.id), '[]') AS penalties,
+  COALESCE((SELECT json_agg(json_build_object('month', p.penalty_month, 'date', p.charge_date, 'amount', p.amount)) FROM public.loan_penalties p WHERE p.loan_id = l.id), '[]') AS penalties,
   COALESCE((SELECT json_agg(json_build_object('date', i.payment_date, 'amount', i.amount)) FROM public.loan_installments i WHERE i.loan_id = l.id), '[]') AS payments
   FROM public.loans l`;
 
@@ -183,7 +183,8 @@ export async function memberLoansOwedOn(memberId: string, date: string): Promise
 
 // Brings stored late penalties in line with penaltiesDue() for every unpaid loan (or just one).
 // Charges are added as months pass and removed if a back-dated payment means they no longer
-// apply. Each loan is updated in one statement that changes the charges and remaining_amount
+// apply; a charge stored on another day than the rule now gives (one made before the rule for loans
+// overdue at the cut-over, 20/12/2026) is moved to that day. Each loan is updated in one statement that changes the charges and remaining_amount
 // together, and only if remaining_amount still matches what was read, so two screens syncing
 // at once can't apply a charge twice.
 export async function syncLoanPenalties(loanId?: string) {
@@ -200,16 +201,24 @@ export async function syncLoanPenalties(loanId?: string) {
       const expected = penaltiesDue(penaltyInput(s), today);
       const expectedMonths = new Set(expected.map((c) => c.month));
       // Month 0 (penalties brought forward from the paper registers) is never recalculated.
-      const charged = new Set(s.penalties.filter((p) => p.month !== 0).map((p) => p.month));
+      const chargedOn = new Map(s.penalties.filter((p) => p.month !== 0).map((p) => [p.month, String(p.date).slice(0, 10)]));
+      const charged = new Set(chargedOn.keys());
       const missing = expected.filter((c) => !charged.has(c.month));
       const hasExtra = [...charged].some((m) => !expectedMonths.has(m));
-      if (!missing.length && !hasExtra) continue;
+      const misdated = expected.some((c) => charged.has(c.month) && chargedOn.get(c.month) !== c.chargeDate);
+      if (!missing.length && !hasExtra && !misdated) continue;
       await dbQuery(
         `WITH cur AS (SELECT 1 FROM public.loans WHERE id = $1 AND remaining_amount = $2),
          del AS (
            DELETE FROM public.loan_penalties
            WHERE loan_id = $1 AND penalty_month <> 0 AND NOT (penalty_month = ANY($3::int[])) AND EXISTS (SELECT 1 FROM cur)
            RETURNING -amount AS change
+         ),
+         moved AS (
+           UPDATE public.loan_penalties p SET charge_date = t.charge_date
+           FROM unnest($3::int[], $7::date[]) AS t(month, charge_date)
+           WHERE p.loan_id = $1 AND p.penalty_month = t.month AND p.charge_date <> t.charge_date AND EXISTS (SELECT 1 FROM cur)
+           RETURNING p.id
          ),
          ins AS (
            INSERT INTO public.loan_penalties (loan_id, penalty_month, charge_date, amount)
@@ -224,7 +233,7 @@ export async function syncLoanPenalties(loanId?: string) {
          SET remaining_amount = l.remaining_amount + delta.change,
              status = CASE WHEN l.remaining_amount + delta.change <= 0.005 THEN 'paid' ELSE l.status END
          FROM delta WHERE l.id = $1 AND delta.change <> 0`,
-        [s.id, s.remaining_amount, expected.map((c) => c.month), missing.map((c) => c.month), missing.map((c) => c.chargeDate), missing.map((c) => c.amount)]
+        [s.id, s.remaining_amount, expected.map((c) => c.month), missing.map((c) => c.month), missing.map((c) => c.chargeDate), missing.map((c) => c.amount), expected.map((c) => c.chargeDate)]
       );
     }
   } catch (err) {

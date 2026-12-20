@@ -11,8 +11,13 @@ import { DEFAULT_CIRCULAR } from "@/lib/circular";
 export interface Settings {
   /** Penalty per full month late, recorded on each loan when it is issued. */
   latePenaltyPerMonth: number;
-  /** Taken from a member's dividend for each meeting of the year they missed; part of the year's profit. */
+  /** Taken from a member's savings at the AGM for each meeting of the year they were marked absent at;
+   *  part of the year's profit. */
   absencePenaltyPerMeeting: number;
+  /** The same, under the old rule, for the last year kept in the paper registers: its absences, entered
+   *  in the opening-balances file, are charged at this rate at its AGM (user, 20/12/2026: Rs 50 for
+   *  2026, Rs 250 from the first meeting in the app). The distribution saves the rate it used. */
+  registersAbsencePenaltyPerMeeting: number;
   /** Share (%) of the year's profit credited to the reserve fund at the AGM; members share the rest.
    *  (A new key: the old reserveSharePercent held a 10% share of bank profit only.) */
   reservePercent: number;
@@ -65,6 +70,7 @@ const STORAGE_KEY = "hc_settings_v1";
 export const DEFAULT_SETTINGS: Settings = {
   latePenaltyPerMonth: ORGANIZATION_CONFIG.LATE_PENALTY_PER_MONTH,
   absencePenaltyPerMeeting: ORGANIZATION_CONFIG.ABSENCE_PENALTY_PER_MEETING,
+  registersAbsencePenaltyPerMeeting: ORGANIZATION_CONFIG.REGISTERS_ABSENCE_PENALTY_PER_MEETING,
   reservePercent: ORGANIZATION_CONFIG.RESERVE_PERCENT_OF_PROFIT,
   bankChargeThreshold: ORGANIZATION_CONFIG.BANK_CHARGE_THRESHOLD,
   registrationFee: ORGANIZATION_CONFIG.REGISTRATION_FEE,

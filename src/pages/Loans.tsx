@@ -19,7 +19,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { useLoans, LoanWithMember, parseLocalDate } from "@/hooks/useLoans";
-import { dueIn, loanDueDate } from "@/utils/loanPenalty";
+import { dueIn, endsMonth, loanDueDate, penaltyMonthFor, registersOverdueFrom } from "@/utils/loanPenalty";
 import { loanIncome } from "@/utils/loanInterest";
 import { useMembers } from "@/hooks/useMembers";
 import { useAuth } from "@/contexts/AuthContext";
@@ -178,6 +178,8 @@ export default function Loans() {
     if (ok) { setDefaultOpen(false); setViewLoan(null); }
   };
   const viewDueDate = viewLoan ? loanDueDate(viewLoan.loan_date, viewLoan.term_months) : null;
+  // Already past due when brought in from the paper registers: penalties counted from the cut-over.
+  const viewOverdueFrom = viewLoan ? registersOverdueFrom(viewLoan.loan_date, viewLoan.term_months, viewLoan.opening_as_at) : null;
   const viewPenalties = viewLoan ? penalties.filter((p) => p.loan_id === viewLoan.id) : [];
   const viewRepayments = (() => {
     if (!viewLoan) return [];
@@ -796,7 +798,11 @@ export default function Loans() {
                   </dl>
                   {Number(viewLoan.penalty_per_month) > 0 && (
                     <p className="figure mt-2 text-xs text-muted-foreground">
-                      Repaid in any amounts, at any time, until it is all paid by the due date. Late penalty after that: {Number(viewLoan.penalty_per_month).toLocaleString()} for each full month unpaid.
+                      {viewOverdueFrom ? (
+                        <>Already past its due date when brought in from the paper registers, so its late penalties are counted from the cut-over date, {format(parseLocalDate(viewOverdueFrom), settings.dateFormat)}: {Number(viewLoan.penalty_per_month).toLocaleString()} for each full month it stays unpaid after that.</>
+                      ) : (
+                        <>Repaid in any amounts, at any time, until it is all paid by the due date. Late penalty after that: {Number(viewLoan.penalty_per_month).toLocaleString()} for each full month unpaid.</>
+                      )}
                       {viewLoan.status === "defaulted" && viewLoan.defaulted_on && (
                         <> Marked defaulted on {format(parseLocalDate(viewLoan.defaulted_on), settings.dateFormat)}: no penalties after that date.</>
                       )}
@@ -842,7 +848,7 @@ export default function Loans() {
                     <Table className={TABLE_EDGES}>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>Month Late</TableHead>
+                          <TableHead>{viewOverdueFrom ? (endsMonth(viewOverdueFrom) ? "For" : "Month After Cut-over") : "Month Late"}</TableHead>
                           <TableHead>Charged On</TableHead>
                           <TableHead className="num">Amount</TableHead>
                         </TableRow>
@@ -850,7 +856,7 @@ export default function Loans() {
                       <TableBody>
                         {penaltiesPaged.rows.map((p) => (
                           <TableRow key={p.id}>
-                            <TableCell className="figure">{p.penalty_month === 0 ? "From registers" : p.penalty_month}</TableCell>
+                            <TableCell className="figure">{p.penalty_month === 0 ? "From registers" : viewOverdueFrom && endsMonth(viewOverdueFrom) ? penaltyMonthFor(p.charge_date) : p.penalty_month}</TableCell>
                             <TableCell className="figure">{format(parseLocalDate(p.charge_date), settings.dateFormat)}</TableCell>
                             <TableCell className="figure num text-destructive">{Number(p.amount).toLocaleString()}</TableCell>
                           </TableRow>

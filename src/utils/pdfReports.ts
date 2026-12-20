@@ -60,8 +60,10 @@ export interface ReportSettings {
   dateFormat?: string;
   timeFormat?: string;
   currency?: string;
-  /** Taken from a member's year-end dividend for each meeting missed. */
+  /** Taken from a member's savings at the AGM for each meeting of the year they were absent at. */
   absencePenaltyPerMeeting?: number;
+  /** The same for the last year kept in the paper registers (the old rule). */
+  registersAbsencePenaltyPerMeeting?: number;
 }
 
 // ───────────────────────── Formatting ─────────────────────────
@@ -156,6 +158,8 @@ interface ReportContext {
   currency: string;
   /** Absence penalty per meeting as currently set. */
   absenceFine: number;
+  /** The absence penalty for the last year kept in the paper registers (the old rule). */
+  registersAbsenceFine: number;
   logo: string | null;
   generatedAt: Date;
 }
@@ -902,12 +906,16 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
   );
   r.subheading("2. Significant accounting policies");
   const fineText = amt(cur, r.ctx.absenceFine);
+  // The last year kept in the paper registers is charged its absences under the old rule.
+  const registersFine = Math.abs(r.ctx.registersAbsenceFine - r.ctx.absenceFine) > EPS
+    ? ` (for the last year kept in the paper registers, ${amt(cur, r.ctx.registersAbsenceFine)} for each absence entered from them, the rule then)`
+    : "";
   const policies: Array<[string, string]> = [
-    ["2.1 Interest and late penalties on loans", "Each loan is issued at the interest rate and for the duration (in months) agreed for it, and may be repaid in any amounts, at any time, until its due date at the end of that duration; there is no instalment plan. Loans brought forward from the paper registers run for one year. Interest is a flat charge calculated once, on the amount lent, when the loan is issued, whatever the duration; it is recognised as income on the issue date. The amount lent plus that interest is the loan's total payable. A late payment penalty, fixed per month when the loan is issued, is added to the balance owed for each full month after the due date that the loan has not been paid in full, penalties already added included, and is recognised as income when charged. No penalty is added after the date the committee marks a loan as defaulted. Repayments reduce the balance owed and are not split between the amount lent, interest and penalties; no interest is calculated on individual instalments. A loan's interest and penalties are collected when the loan is repaid in full; until then they are part of the balance owed, not an amount owed in addition to it. Interest and penalties charged, collected and still to collect are analysed in note 5."],
+    ["2.1 Interest and late penalties on loans", "Each loan is issued at the interest rate and for the duration (in months) agreed for it, and may be repaid in any amounts, at any time, until its due date at the end of that duration; there is no instalment plan. Loans brought forward from the paper registers run for one year. Interest is a flat charge calculated once, on the amount lent, when the loan is issued, whatever the duration; it is recognised as income on the issue date. The amount lent plus that interest is the loan's total payable. A late payment penalty, fixed per month when the loan is issued, is added to the balance owed for each full month after the due date that the loan has not been paid in full, penalties already added included, and is recognised as income when charged. For a loan brought forward from the paper registers that was already past its due date at the cut-over, the full months are counted from the cut-over instead, the first month after it being the first charged; penalties before the cut-over are the registers' figure. No penalty is added after the date the committee marks a loan as defaulted. Repayments reduce the balance owed and are not split between the amount lent, interest and penalties; no interest is calculated on individual instalments. A loan's interest and penalties are collected when the loan is repaid in full; until then they are part of the balance owed, not an amount owed in addition to it. Interest and penalties charged, collected and still to collect are analysed in note 5."],
     ["2.2 Loans to members and impairment", "Loans are stated at the balance still owed (the amount lent plus interest and penalties charged, less repayments) less an allowance for impairment. Loans marked defaulted by the committee are provided for in full from the date they were marked, including the interest and penalties already recognised. Loans are aged by the number of days since their due date; nothing is in arrears before then, as there is no instalment plan."],
     ["2.3 Members' savings", `Members' savings comprise contributions received and profit shares credited to each member's account, less the absence charges taken from them. Individual balances are set out in Schedule A. A member who leaves MSO is settled: the absence charges for the meetings of the year so far that they were absent at (${fineText} each) are taken from their savings and recognised as income, as part of that year's profit; a leaving charge, a fixed amount for each year they were a member (any part of a year counting as a whole year), is taken from their savings and credited to the reserve fund; everything they owe on their loans is set off against their savings; and the rest is paid out to them by cheque, the bank's charge on the cheque coming out of their money. When their loans are more than their savings, the committee decides whether they pay the rest, it stays owing, or the loan is marked defaulted.`],
     ["2.4 Reserve fund", "The reserve fund is a restricted fund. It is credited with donations, with the registration fee each new member pays in full on joining (not part of their savings, and not paid back when they leave), with the leaving charge taken from the savings of each member who leaves (policy 2.3), and with its share of each year's profit, and charged with expenses approved against it."],
-    ["2.5 Annual profit and its distribution", `The profit for each year from January to December is shared out at the Annual General Meeting held in July of the following year. It is the bank's profit on the funds held in the account (recognised as income on the day the bank credits it, and recorded with the meeting at which it is reported), the interest and late penalties collected on loans repaid in full during the year, and the absence charges: ${fineText} for each meeting of the year a member was marked absent at, less the bank's own charges on the account for the year (the SMS alert charge, taken once a year, and the charge for each cheque book ordered), which are an expense on the day the bank takes them. A fixed share of the total is credited to the reserve fund and the rest is shared among members in proportion to their savings on 31 December, each member's dividend being credited to their savings in full; should a year's bank charges be more than the rest of its profit, the reserve fund bears the difference and there are no dividends. Each member's absence charges for the year are taken from their savings at the same Annual General Meeting. The absence charges taken from members who left during the year are part of its profit. A member who left before 31 December has no share in that year's profit; one who left on 31 December completed the year and shares in it, on their savings that day before they were paid out; and a member who leaves before the Annual General Meeting still shares in the previous year's profit. The interest and penalties shared out were recognised as income when charged (policy 2.1), so their distribution is an appropriation of the accumulated surplus.`],
+    ["2.5 Annual profit and its distribution", `The profit for each year from January to December is shared out at the Annual General Meeting held in July of the following year. It is the bank's profit on the funds held in the account (recognised as income on the day the bank credits it, and recorded with the meeting at which it is reported), the interest and late penalties collected on loans repaid in full during the year, and the absence charges: ${fineText} for each meeting of the year a member was marked absent at${registersFine}, less the bank's own charges on the account for the year (the SMS alert charge, taken once a year, and the charge for each cheque book ordered), which are an expense on the day the bank takes them. A fixed share of the total is credited to the reserve fund and the rest is shared among members in proportion to their savings on 31 December, each member's dividend being credited to their savings in full; should a year's bank charges be more than the rest of its profit, the reserve fund bears the difference and there are no dividends. Each member's absence charges for the year are taken from their savings at the same Annual General Meeting. The absence charges taken from members who left during the year are part of its profit. A member who left before 31 December has no share in that year's profit; one who left on 31 December completed the year and shares in it, on their savings that day before they were paid out; and a member who leaves before the Annual General Meeting still shares in the previous year's profit. The interest and penalties shared out were recognised as income when charged (policy 2.1), so their distribution is an appropriation of the accumulated surplus.`],
     ["2.6 Cash and cash equivalents", "Cash and cash equivalents represent the net of all recorded receipts and payments. The records do not separate cash in hand from bank balances, so this balance should be agreed to a physical cash count and bank statements at each reporting date."],
   ];
   for (const [h, body] of policies) {
@@ -1796,7 +1804,7 @@ function loanStatement(r: Report, books: Books, p: ReportPeriod, loanId: string)
     ["Duration", `${loan.termMonths} month${loan.termMonths === 1 ? "" : "s"}`],
     ["Due date", `${r.d(loan.maturityDate)}${pos.state === "active" && pos.daysPastDue === 0 ? ` (${dueIn(loan.maturityDate, asAt).text})` : ""}`],
     ["Repayment", "In any amounts, by the due date"],
-    ["Late penalty", loan.penaltyPerMonth > EPS ? `${amt(cur, loan.penaltyPerMonth)} per full month unpaid after the due date${pos.state === "defaulted" && loan.defaultedOn ? `; stopped ${r.d(loan.defaultedOn)}, when marked defaulted` : ""}` : "None"],
+    ["Late penalty", loan.penaltyPerMonth > EPS ? `${loan.registersOverdueFrom ? `${amt(cur, loan.penaltyPerMonth)} per full month unpaid after the cut-over date, ${r.d(loan.registersOverdueFrom)} (already past due when brought in from the paper registers)` : `${amt(cur, loan.penaltyPerMonth)} per full month unpaid after the due date`}${pos.state === "defaulted" && loan.defaultedOn ? `; stopped ${r.d(loan.defaultedOn)}, when marked defaulted` : ""}` : "None"],
     ["Status", `${loanStatus(pos)}${pos.daysPastDue > 0 ? ` - ${pos.daysPastDue} days past due` : ""}`],
   ], 2);
   const owedInAll = r2(loan.totalPayable + loan.bankCharge + pos.penaltiesCharged);
@@ -1814,14 +1822,19 @@ function loanStatement(r: Report, books: Books, p: ReportPeriod, loanId: string)
   r.heading("How the balance is made up");
   const collected = paidInFull ? `collected ${r.d(loan.paidInFullOn!)}, when the loan was repaid in full` : "collected when the loan is repaid in full";
   const interestBasis = loan.interest <= EPS ? "No interest charged" : `${loan.interestRate}% flat, charged ${r.d(loan.date)}; ${collected}`;
+  // A loan already past due when brought in from the paper registers is counted from the cut-over, not
+  // from its due date (utils/loanPenalty.ts).
+  const penaltyRun = loan.registersOverdueFrom
+    ? `each full month unpaid after the cut-over date, ${r.d(loan.registersOverdueFrom)} (penalties before then are the registers' figure)`
+    : `each full month unpaid after ${r.d(loan.maturityDate)}`;
   const penaltyBasis =
     loan.penaltyPerMonth <= EPS
       ? "No late penalty on this loan"
       : pos.state === "defaulted" && loan.defaultedOn
-        ? `${amt(cur, loan.penaltyPerMonth)} added each full month unpaid after ${r.d(loan.maturityDate)} until the loan was marked defaulted on ${r.d(loan.defaultedOn)}; ${collected}`
+        ? `${amt(cur, loan.penaltyPerMonth)} added ${penaltyRun} until the loan was marked defaulted on ${r.d(loan.defaultedOn)}; ${collected}`
       : pos.penaltiesCharged > EPS
-        ? `${amt(cur, loan.penaltyPerMonth)} added each full month unpaid after ${r.d(loan.maturityDate)}; ${collected}`
-        : `${amt(cur, loan.penaltyPerMonth)} will be added each full month the loan is unpaid after ${r.d(loan.maturityDate)}`;
+        ? `${amt(cur, loan.penaltyPerMonth)} added ${penaltyRun}; ${collected}`
+        : `${amt(cur, loan.penaltyPerMonth)} will be added ${penaltyRun}`;
   r.table({
     head: ["", `Amount (${cur})`, "Basis"],
     align: ["l", "r", "l"],
@@ -2414,7 +2427,8 @@ export async function buildReport(books: Books, req: ReportRequest, settings: Re
     orgName: resolveOrgName(settings.organizationName),
     dateFormat: settings.dateFormat || "dd/MM/yyyy",
     timeFormat: settings.timeFormat || "12",
-    absenceFine: settings.absencePenaltyPerMeeting ?? 50,
+    absenceFine: settings.absencePenaltyPerMeeting ?? 250,
+    registersAbsenceFine: settings.registersAbsencePenaltyPerMeeting ?? 50,
     currency: settings.currency || "PKR",
     logo: await loadLogo(),
     generatedAt: now,

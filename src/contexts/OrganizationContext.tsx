@@ -103,6 +103,8 @@ export interface Loan {
   bankCharge?: number;
   /** Late penalties charged after the loan's due date, oldest first. */
   penalties: LoanPenalty[];
+  /** Set on a loan brought in from the paper registers: the cut-over date it was open at. */
+  openingAsAt?: string | null;
 }
 
 export interface MeetingContribution {
@@ -397,6 +399,7 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
               penaltyPerMonth: Number(loan.penalty_per_month) || 0,
               defaultedOn: loan.defaulted_on ?? null,
               bankCharge: Number(loan.bank_charge) || 0,
+              openingAsAt: loan.opening_as_at ? String(loan.opening_as_at).slice(0, 10) : null,
               penalties: dbPenalties
                 .filter((p) => p.loan_id === loan.id)
                 .map((p) => ({ month: p.penalty_month, chargeDate: p.charge_date, amount: Number(p.amount) })),

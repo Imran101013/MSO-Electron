@@ -100,7 +100,7 @@ async function readAppSettings() {
 async function writeOpeningFile(settings) {
   const rate = data.REGISTER_INTEREST_RATE;
   const interest = (amount) => Math.round(amount * rate) / 100;
-  await writeTemplate(XLSX, { cutoverDate: data.CUTOVER, currency: settings.currency || 'PKR', absenceFine: settings.absencePenaltyPerMeeting });
+  await writeTemplate(XLSX, { cutoverDate: data.CUTOVER, currency: settings.currency || 'PKR', absenceFine: settings.registersAbsencePenaltyPerMeeting ?? 50 });
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.readFile(XLSX);
   const day = (key) => new Date(`${key}T00:00:00Z`);
@@ -505,7 +505,8 @@ async function seedInApp(D) {
           bankProfit: r2(o.bankProfits.filter((b) => b.profitYear === op.year).reduce((s, b) => s + b.amount, 0)),
           bankCharges: r2(o.accountCharges.filter((c) => c.profitYear === op.year).reduce((s, c) => s + c.amount, 0)),
           reservePercent: live.settings.reservePercent,
-          absenceFine: live.settings.absencePenaltyPerMeeting,
+          // The year in the registers: its absences at the old rule (Settings, Rs 50).
+          absenceFine: live.settings.registersAbsencePenaltyPerMeeting,
           registers: { interest: op.interest, penalties: op.penalties, absences: op.absences },
         });
         if (plan.problems.length) throw new Error(`${op.year} profit: ${plan.problems.join(' ')}`);
@@ -562,7 +563,7 @@ async function seedInApp(D) {
       bankProfit: r2(o.bankProfits.filter((b) => b.profitYear === lastYear).reduce((s, b) => s + b.amount, 0)),
       bankCharges: r2(o.accountCharges.filter((c) => c.profitYear === lastYear).reduce((s, c) => s + c.amount, 0)),
       reservePercent: live.settings.reservePercent,
-      absenceFine: live.settings.absencePenaltyPerMeeting,
+      absenceFine: op && op.year === lastYear ? live.settings.registersAbsencePenaltyPerMeeting : live.settings.absencePenaltyPerMeeting,
       registers: op && op.year === lastYear ? { interest: op.interest, penalties: op.penalties, absences: op.absences } : null,
     });
     const lastYearShared = o.profitDistributions.some((d) => d.profitYear === lastYear);

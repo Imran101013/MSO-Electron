@@ -100,7 +100,8 @@ export function PaperRegistersCard() {
     if (!cutover) return;
     setBusy("template");
     try {
-      const res = await saveOpeningTemplate(cutover, cur, settings.absencePenaltyPerMeeting);
+      // The registers' year is charged its absences under the old rule (Settings, Rs 50).
+      const res = await saveOpeningTemplate(cutover, cur, settings.registersAbsencePenaltyPerMeeting);
       if (res.error) toast.error("Template not saved", { description: res.error });
       else if (res.success) toast.success("Template saved", { description: res.path });
     } finally {
@@ -362,8 +363,9 @@ function ImportPreview({ check, replacing, onClose }: { check: OpeningCheck | nu
 
   const t = check?.totals;
   // Shown for checking only: the import saves the absences, and the AGM works the charges out from
-  // them. Members with no savings get no share at the AGM, so pay no charges.
-  const fine = Math.max(0, Number(settings.absencePenaltyPerMeeting) || 0);
+  // them, at the registers' rate (the old rule). Members with no savings get no share at the AGM, so
+  // pay no charges.
+  const fine = Math.max(0, Number(settings.registersAbsencePenaltyPerMeeting) || 0);
   const chargedAbsences = check ? check.members.filter((m) => m.savings > 0.005).reduce((s, m) => s + m.absences, 0) : 0;
   const absenceCharges = Math.round(chargedAbsences * fine * 100) / 100;
   const profitTotal = check?.profit
@@ -405,7 +407,7 @@ function ImportPreview({ check, replacing, onClose }: { check: OpeningCheck | nu
                     <Total label="Loan interest collected" value={money(check.profit.interest)} />
                     <Total label="Late penalties collected" value={money(check.profit.penalties)} />
                     <Total label="Absences" note="meetings members were marked absent at" value={t.absences.toLocaleString()} />
-                    <Total label="Absence charges" note={`${chargedAbsences.toLocaleString()} × ${fine.toLocaleString()}`} value={money(absenceCharges)} />
+                    <Total label="Absence charges" note={`${chargedAbsences.toLocaleString()} × ${fine.toLocaleString()}, the registers' rule`} value={money(absenceCharges)} />
                     <Total label={`Total profit for ${check.profit.year}`} value={money(profitTotal)} strong />
                   </Totals>
                   <p className="text-body-sm text-muted-foreground">

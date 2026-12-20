@@ -51,7 +51,7 @@
  *   them defaulted; no late penalty is charged after that day.
  */
 import { addDays, differenceInCalendarDays, format } from "date-fns";
-import { loanDueDate } from "@/utils/loanPenalty";
+import { loanDueDate, registersOverdueFrom } from "@/utils/loanPenalty";
 import { paidInFullOn } from "@/utils/loanInterest";
 import type {
   AccountCharge,
@@ -178,6 +178,10 @@ export interface LoanRecord {
   /** Date the loan must be repaid by: its duration (termMonths) after disbursement. */
   maturityDate: string;
   penaltyPerMonth: number;
+  /** For a loan already past its due date when brought in from the paper registers: the cut-over
+   * date, from which its late penalties are counted instead of the due date (utils/loanPenalty.ts).
+   * Null for every other loan. */
+  registersOverdueFrom: string | null;
   /** Late penalties charged, oldest first. */
   penalties: PenaltyRow[];
   penaltyTotal: number;
@@ -585,6 +589,7 @@ export function buildBooks(input: AccountingInput): Books {
       receipts,
       maturityDate: loanDueDate(date, termMonths),
       penaltyPerMonth: r2(Number(loan.penaltyPerMonth) || 0),
+      registersOverdueFrom: registersOverdueFrom(date, termMonths, loan.openingAsAt),
       penalties,
       penaltyTotal,
       paidInFullOn: paidInFullOn(r2(owedBase + penaltyTotal), date, rawReceipts),
