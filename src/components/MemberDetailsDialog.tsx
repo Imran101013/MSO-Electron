@@ -23,6 +23,7 @@ import { yearOfDay } from "@/lib/openYears";
 import { PHOTO_ACCEPT, photoFromFile } from "@/lib/memberPhoto";
 import { ageFrom, durationSince, formatMemberSummary, getMemberRecord, type LoanState, type MemberLoan, type MemberRecord, type SavingsEntry } from "@/utils/memberRecord";
 import SettleMemberDialog from "@/components/SettleMemberDialog";
+import CountUp from "@/components/CountUp";
 
 type ShareResult = { opened?: "app" | "web"; copied?: boolean; error?: string };
 type Bridge = { shareWhatsApp?: (text: string, phone?: string) => Promise<ShareResult> };
@@ -495,7 +496,9 @@ function SummaryTile({ label, value, sub, tone, color }: { label: string; value:
   return (
     <div className={cn("min-w-0 rounded-lg border p-3", tinted(bad ? "rose" : color))}>
       <p className="text-[11px] font-semibold uppercase leading-[15px] tracking-wider text-tone-ink">{label}</p>
-      <p className={cn("figure mt-0.5 break-all font-headline text-headline-md", tone === "good" ? "text-success" : bad ? "text-destructive" : "text-foreground")}>{value}</p>
+      <p className={cn("figure mt-0.5 break-all font-headline text-headline-md", tone === "good" ? "text-success" : bad ? "text-destructive" : "text-foreground")}>
+        <CountUp value={value} />
+      </p>
       <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{sub}</p>
     </div>
   );

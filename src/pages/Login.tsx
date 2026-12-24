@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle, Banknote, CalendarDays, Loader2, Moon, PieChart, PiggyBank, Sun, Users, Wallet, type LucideIcon } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
@@ -11,13 +11,17 @@ import { toneClass, type Tone } from "@/lib/tones";
 import { cn } from "@/lib/utils";
 
 /** The seal on a white disc ringed in sun gold, as on the cover of the register. */
-function Seal({ className, ring = "ring-2" }: { className: string; ring?: string }) {
+function Seal({ className, ring = "ring-2", frameClassName, style }: { className: string; ring?: string; frameClassName?: string; style?: CSSProperties }) {
   return (
-    <span className={cn("inline-flex shrink-0 rounded-full bg-white p-1", ring, "ring-seal-gold")}>
+    <span className={cn("inline-flex shrink-0 rounded-full bg-white p-1", ring, "ring-seal-gold", frameClassName)} style={style}>
       <MsoMark className={className} />
     </span>
   );
 }
+
+/** When a part of the page settles in (index.css .login-enter), in ms after it opens: the cover's
+ *  words follow the ribbons down, and the sign-in sheet is laid beside them. */
+const enterAt = (ms: number) => ({ "--enter-delay": `${ms}ms` }) as CSSProperties;
 
 /** The parts of the register, each in its colour in the app (src/lib/tones.ts), in an order where
  *  no two neighbours look alike. They are the cover's ribbon bookmarks and its list of contents. */
@@ -75,15 +79,15 @@ export default function Login() {
         </div>
 
         <div className="flex flex-1 flex-col items-center justify-center gap-[min(1.25rem,2.5vh)] py-[min(2.5rem,5vh)]">
-          <Seal className="h-[min(7rem,14vh)] w-[min(7rem,14vh)]" ring="ring-[3px]" />
-          <div className="flex flex-col items-center gap-2">
+          <Seal className="h-[min(7rem,14vh)] w-[min(7rem,14vh)]" ring="ring-[3px]" frameClassName="login-enter" style={enterAt(160)} />
+          <div className="login-enter flex flex-col items-center gap-2" style={enterAt(260)}>
             <h1 className="text-balance font-headline text-headline-lg text-white lg:text-display-lg">Mogh Students Organisation</h1>
             <p className="text-body-md text-white/75">
               Savings &amp; Loan Register · Est. <span className="figure">2008</span>
             </p>
           </div>
-          <span aria-hidden className="h-0.5 w-12 rounded-full bg-seal-gold" />
-          <div className="flex max-w-md flex-col items-center gap-2">
+          <span aria-hidden className="login-rule h-0.5 w-12 rounded-full bg-seal-gold" />
+          <div className="login-enter flex max-w-md flex-col items-center gap-2" style={enterAt(420)}>
             <p className="text-balance font-headline text-headline-md text-white">
               Manage members, finances, and meetings, all in one place.
             </p>
@@ -94,7 +98,7 @@ export default function Login() {
         </div>
 
         {/* The contents of the register, in the colours they have in the app. */}
-        <ul className="flex w-full max-w-lg flex-wrap justify-center gap-2 border-t border-white/15 pt-[min(1.5rem,3vh)]">
+        <ul className="login-enter flex w-full max-w-lg flex-wrap justify-center gap-2 border-t border-white/15 pt-[min(1.5rem,3vh)]" style={enterAt(520)}>
           {AREAS.map((a) => (
             <li
               key={a.name}
@@ -114,7 +118,7 @@ export default function Login() {
       <main className="flex overflow-y-auto p-6 sm:px-10 lg:px-12">
         <div className="m-auto flex w-full max-w-[400px] flex-col items-center gap-6">
           {/* Narrow windows: the cover is hidden, so the seal and name head the form. */}
-          <div className="flex flex-col items-center gap-2 text-center md:hidden">
+          <div className="login-enter flex flex-col items-center gap-2 text-center md:hidden" style={enterAt(80)}>
             <Seal className="h-16 w-16" />
             <div>
               <p className="font-headline text-headline-md text-foreground">Mogh Students Organisation</p>
@@ -122,7 +126,7 @@ export default function Login() {
             </div>
           </div>
 
-          <div className="ledger-sheet w-full overflow-hidden rounded-lg border bg-card text-card-foreground">
+          <div className="login-enter ledger-sheet w-full overflow-hidden rounded-lg border bg-card text-card-foreground" style={enterAt(200)}>
             <div className="flex flex-col items-center px-6 pt-7 text-center sm:px-8">
               <h2 className="font-headline text-headline-lg text-foreground">Welcome back</h2>
               <p className="mt-1 text-body-md text-muted-foreground">Sign in to your MSO account</p>

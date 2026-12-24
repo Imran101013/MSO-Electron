@@ -1,4 +1,4 @@
-import { ReactNode, useEffect } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { areaTone, toneClass } from "@/lib/tones";
@@ -62,6 +62,24 @@ function SidebarToggle() {
   );
 }
 
+// How long a page counts as opening (index.css "Motion"): its blocks, slips and first rows come
+// in by reading order meanwhile; whatever appears after that comes in at once.
+const PAGE_ENTERING_MS = 1400;
+
+/** A page's content, marked as opening for its first moments. Remounted for each page. */
+function PageTurn({ children }: { children: ReactNode }) {
+  const [entering, setEntering] = useState(true);
+  useEffect(() => {
+    const id = window.setTimeout(() => setEntering(false), PAGE_ENTERING_MS);
+    return () => window.clearTimeout(id);
+  }, []);
+  return (
+    <div data-entering={entering ? "" : undefined} className="page-turn mx-auto flex w-full max-w-[1360px] flex-1 flex-col gap-4">
+      {children}
+    </div>
+  );
+}
+
 export default function Layout({ children }: LayoutProps) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -87,14 +105,14 @@ export default function Layout({ children }: LayoutProps) {
       <Sidebar className="border-r border-sidebar-border">
         {/* The brand: the seal, MSO and the organisation's name, on the header's 52px line. */}
         <SidebarHeader className="flex-row items-center gap-3 border-b border-sidebar-border p-4">
-          <MsoMark className="h-14 w-14 shrink-0 rounded-full border border-sidebar-border" />
-          <div className="min-w-0">
+          <MsoMark className="nav-enter-brand h-14 w-14 shrink-0 rounded-full border border-sidebar-border" />
+          <div className="nav-enter-brand min-w-0">
             <p className="font-bold text-title-md leading-tight text-primary">MSO</p>
             <p className="truncate text-md font-semibold text-muted-foreground">Mogh Students <br></br>Organisation</p>
           </div>
         </SidebarHeader>
 
-        <SidebarContent className="gap-5 p-3">
+        <SidebarContent className="nav-enter gap-5 p-3">
           {navSections.map((section) => (
             <SidebarGroup
               key={section.label}
@@ -150,10 +168,10 @@ export default function Layout({ children }: LayoutProps) {
           <div className="tone-navy rounded-md border border-l-[3px] border-tone-line border-l-seal-gold bg-tone-soft px-3 py-2.5">
             <p className="text-[10px] font-semibold uppercase leading-[14px] tracking-wider text-tone-sub">Designed &amp; Developed by</p>
             <div className="mt-1.5 flex items-center gap-2">
-              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-tone-fill text-seal-gold">
-                <Code2 className="h-4 w-4" aria-hidden />
+              <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-sm bg-tone-fill text-seal-gold">
+                <Code2 className="h-2 w-2" aria-hidden />
               </span>
-              <p className="min-w-0 truncate font-headline text-headline-md font-bold text-tone-ink">Imran Uddin</p>
+              <p className="min-w-0 truncate font-headline text-md font-bold text-tone-ink">Imran Uddin</p>
             </div>
           </div>
           <p className="px-1 text-[11px] leading-[15px] text-muted-foreground">Local ledger · Est. 2005</p>
@@ -212,11 +230,9 @@ export default function Layout({ children }: LayoutProps) {
           </div>
         </header>
 
-        {/* Page content. Keyed by the page, so each page settles in when it opens. */}
+        {/* Page content. Keyed by the page, so each page is written up afresh when it opens. */}
         <main className="flex flex-1 flex-col bg-background p-6">
-          <div key={location.pathname} className="page-turn mx-auto flex w-full max-w-[1360px] flex-1 flex-col gap-4">
-            {children}
-          </div>
+          <PageTurn key={location.pathname}>{children}</PageTurn>
         </main>
       </SidebarInset>
     </SidebarProvider>

@@ -5,6 +5,7 @@ import { TablePager, usePaged } from "@/components/TablePager";
 import { useMemo, useEffect, useState } from "react";
 import StatCard from "@/components/StatCard";
 import AmountsNote from "@/components/AmountsNote";
+import { chartMotion, useMotionAllowed } from "@/lib/motion";
 import ViewReportButton from "@/components/ViewReportButton";
 import { thisYearToDate } from "@/utils/accounting";
 import { format } from "date-fns";
@@ -37,6 +38,8 @@ export default function Savings() {
   const { installments, isLoading: loansLoading } = useLoans();
   const { attendance, fetchAttendance } = useAttendance();
   const { settings } = useSettings();
+  // The chart's bars grow in when the page opens (lib/motion.ts).
+  const motion = useMotionAllowed();
   const location = useLocation();
   const isLoading = membersLoading || contributionsLoading || meetingsLoading || loansLoading;
 
@@ -141,7 +144,7 @@ export default function Savings() {
       </div>
 
       {/* Summary slips */}
-      <section className="grid gap-4 md:grid-cols-3" aria-label="Balances">
+      <section className="stagger grid gap-4 md:grid-cols-3" aria-label="Balances">
         <StatCard
           title="Total Savings"
           color="navy"
@@ -289,7 +292,7 @@ export default function Savings() {
                       width={44}
                     />
                     <Tooltip cursor={{ fill: "hsl(var(--muted))", fillOpacity: 0.6 }} content={<TrendTooltip />} />
-                    <Bar dataKey="total" fill="hsl(var(--tone-cyan))" name="Collected" radius={[3, 3, 0, 0]} maxBarSize={28}>
+                    <Bar dataKey="total" fill="hsl(var(--tone-cyan))" name="Collected" radius={[3, 3, 0, 0]} maxBarSize={28} {...chartMotion(motion, 650, 120)}>
                       {/* The latest month in full cyan; the months before it a shade lighter. */}
                       {monthlyTrend.map((d, i) => (
                         <Cell key={d.key} fillOpacity={i === monthlyTrend.length - 1 ? 1 : 0.85} />

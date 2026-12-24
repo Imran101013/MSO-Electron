@@ -327,18 +327,133 @@
     letter-spacing: 0.06em;
     font-weight: 600;
   }
-  /* The page head: title, description and actions, closed by a 2px rule in the page's colour. */
+  /* The page head: title, description and actions, closed by a 2px rule in the page's colour.
+     The rule is painted under a transparent border rather than as the border itself, so it can
+     be drawn across when the page opens (Motion, below). */
   .ledger-head {
-    border-bottom: 2px solid hsl(var(--t) / 0.4);
+    border-bottom: 2px solid transparent;
+    background-image: linear-gradient(hsl(var(--t) / 0.4), hsl(var(--t) / 0.4));
+    background-position: left bottom;
+    background-size: 100% 2px;
+    background-repeat: no-repeat;
+    background-origin: border-box;
   }
-  /* A page settles in when it opens: a short, plain fade (surface-enter, 180ms). */
-  .page-turn {
-    animation: page-enter 180ms cubic-bezier(0.2, 0, 0, 1) both;
+
+  /* ── Motion (2026-12-24) ────────────────────────────────────────────────────────────────────
+     A page opens like a page of the register being written up: the head's rule is drawn across,
+     the sheets are laid down in reading order, summary slips and cards follow one another
+     (`stagger`), table entries ink in under rules already printed, and the headline figures are
+     totted up (components/CountUp.tsx). Layout keys .page-turn by the page and marks it
+     data-entering for its first moments, while the reading-order delays apply; anything that
+     appears later (a strip, the next page of a table, a year opened) comes in at once.
+     Every entrance fills `backwards` only, so once it ends nothing of it is left applied.
+     Settings → Animations off zeroes it all (above); reduced motion keeps the fades and drops
+     the movement (end of file). */
+
+  /* The page's blocks, in order: each takes its place in the reading order. */
+  .page-turn > * > * {
+    --section-i: 0;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .page-turn {
-      animation: none;
-    }
+  .page-turn > * > :nth-child(2) { --section-i: 1; }
+  .page-turn > * > :nth-child(3) { --section-i: 2; }
+  .page-turn > * > :nth-child(4) { --section-i: 3; }
+  .page-turn > * > :nth-child(5) { --section-i: 4; }
+  .page-turn > * > :nth-child(6) { --section-i: 5; }
+  .page-turn > * > :nth-child(n + 7) { --section-i: 6; }
+  .page-turn[data-entering] > * > * {
+    --section-delay: calc(var(--section-i) * 65ms);
+  }
+
+  /* A sheet is laid down: it rises a little into place. */
+  .page-turn > * > :not(.stagger, .ledger-head) {
+    animation: sheet-enter 460ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    animation-delay: var(--section-delay, 0ms);
+  }
+
+  /* The head stays put and fades up while its rule is drawn from the left. */
+  .page-turn .ledger-head {
+    animation:
+      fade-enter 260ms ease-out backwards,
+      rule-draw 640ms cubic-bezier(0.16, 1, 0.3, 1) 60ms backwards;
+  }
+
+  /* Slips, report sections, member cards, settings panels: one after another. */
+  .page-turn .stagger > :not(.ledger-head) {
+    --enter-y: 8px;
+    animation: sheet-enter 420ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    animation-delay: calc(var(--stagger-i, 0) * 35ms);
+  }
+  .page-turn[data-entering] .stagger > :not(.ledger-head) {
+    animation-delay: calc(var(--section-delay, 0ms) + 40ms + var(--stagger-i, 0) * 60ms);
+  }
+  .stagger > :nth-child(2) { --stagger-i: 1; }
+  .stagger > :nth-child(3) { --stagger-i: 2; }
+  .stagger > :nth-child(4) { --stagger-i: 3; }
+  .stagger > :nth-child(5) { --stagger-i: 4; }
+  .stagger > :nth-child(6) { --stagger-i: 5; }
+  .stagger > :nth-child(7) { --stagger-i: 6; }
+  .stagger > :nth-child(n + 8) { --stagger-i: 7; }
+
+  /* Table entries ink in, top to bottom, under rules that are already there (opacity only: the
+     rows' borders belong to the table, so moving a row would part it from its rule). */
+  .page-turn .ledger-table > tbody > tr {
+    animation: fade-enter 280ms ease-out backwards;
+    animation-delay: calc(var(--row-i, 0) * 16ms);
+  }
+  .page-turn[data-entering] .ledger-table > tbody > tr {
+    animation-delay: calc(var(--section-delay, 0ms) + 120ms + var(--row-i, 0) * 24ms);
+  }
+  .ledger-table > tbody > tr:nth-child(2) { --row-i: 1; }
+  .ledger-table > tbody > tr:nth-child(3) { --row-i: 2; }
+  .ledger-table > tbody > tr:nth-child(4) { --row-i: 3; }
+  .ledger-table > tbody > tr:nth-child(5) { --row-i: 4; }
+  .ledger-table > tbody > tr:nth-child(6) { --row-i: 5; }
+  .ledger-table > tbody > tr:nth-child(7) { --row-i: 6; }
+  .ledger-table > tbody > tr:nth-child(8) { --row-i: 7; }
+  .ledger-table > tbody > tr:nth-child(9) { --row-i: 8; }
+  .ledger-table > tbody > tr:nth-child(10) { --row-i: 9; }
+  .ledger-table > tbody > tr:nth-child(n + 11) { --row-i: 10; }
+
+  /* After signing in, the register's contents are listed down the sidebar, once. */
+  .nav-enter [data-sidebar="menu-item"],
+  .nav-enter-brand {
+    animation: nav-enter 380ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    animation-delay: calc(80ms + var(--group-i, 0) * 90ms + var(--item-i, 0) * 40ms);
+  }
+  .nav-enter-brand {
+    animation-delay: 0ms;
+  }
+  .nav-enter [data-sidebar="group"]:nth-child(2) { --group-i: 1; }
+  .nav-enter [data-sidebar="group"]:nth-child(3) { --group-i: 2; }
+  .nav-enter [data-sidebar="menu-item"]:nth-child(2) { --item-i: 1; }
+  .nav-enter [data-sidebar="menu-item"]:nth-child(3) { --item-i: 2; }
+  .nav-enter [data-sidebar="menu-item"]:nth-child(4) { --item-i: 3; }
+  .nav-enter [data-sidebar="menu-item"]:nth-child(5) { --item-i: 4; }
+
+  /* Login: the cover's words and the sign-in sheet settle in after the ribbons start to drop. */
+  .login-enter {
+    animation: sheet-enter 620ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    animation-delay: var(--enter-delay, 0ms);
+  }
+  /* The short gold rule under the name is drawn out from its middle. */
+  .login-rule {
+    animation: rule-grow 560ms cubic-bezier(0.16, 1, 0.3, 1) 380ms backwards;
+  }
+
+  /* A figure counting up (CountUp): the finished figure, hidden, holds the width; the count sits
+     over it, from the right edge when it is a lone number. */
+  .count-up {
+    display: inline-grid;
+    justify-items: start;
+  }
+  .count-up-end {
+    justify-items: end;
+  }
+  .count-up > :not(.sr-only) {
+    grid-area: 1 / 1;
+  }
+  .count-up-sizer {
+    visibility: hidden;
   }
   /* Login: the cover's ribbon bookmarks, one per part of the register in its colour (the element
      sets the colour with `bg-tone`). A cloth ribbon with a notched end and a soft fold at each
@@ -366,9 +481,39 @@
   to { transform: none; }
 }
 
-@keyframes page-enter {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: none; }
+/* Motion (2026-12-24): entrances name only their starting point; they end on the element's own
+   values, and fill backwards, so nothing is left applied afterwards. */
+@keyframes sheet-enter {
+  from { opacity: 0; transform: translateY(var(--enter-y, 12px)); }
+}
+@keyframes fade-enter {
+  from { opacity: 0; }
+}
+@keyframes rule-draw {
+  from { background-size: 0% 2px; }
+}
+@keyframes nav-enter {
+  from { opacity: 0; transform: translateX(-8px); }
+}
+@keyframes rule-grow {
+  from { transform: scaleX(0); }
+}
+
+/* Reduced motion asked for (Windows: Settings → Accessibility → Visual effects → Animation
+   effects off): the same order of fades, with nothing moving or being drawn. */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes sheet-enter {
+    from { opacity: 0; }
+  }
+  @keyframes nav-enter {
+    from { opacity: 0; }
+  }
+  @keyframes rule-draw {
+    from { background-size: 100% 2px; }
+  }
+  @keyframes rule-grow {
+    from { opacity: 0; }
+  }
 }
 
 /* ── Colours by area (2026-12-10) ──────────────────────────────────────────────────────────

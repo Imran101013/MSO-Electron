@@ -4,6 +4,7 @@ import { Plus, Loader2, Ban, ArrowRight, Landmark } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import AmountsNote from "@/components/AmountsNote";
+import CountUp from "@/components/CountUp";
 import ViewReportButton from "@/components/ViewReportButton";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSettings } from "@/contexts/SettingsContext";
@@ -500,7 +501,7 @@ export default function Loans() {
           Outstanding column below), not an extra amount owed; they are collected together when the
           loan is repaid in full. Each year's loans are listed on the Profit Distribution page. */}
       <section aria-label="Interest and penalties" className="space-y-2">
-        <div className={cn("grid grid-cols-1 gap-4", defaultedRows.length > 0 ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
+        <div className={cn("stagger grid grid-cols-1 gap-4", defaultedRows.length > 0 ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
           <Slip
             label="Interest & penalties collected"
             value={collectedTotal.toLocaleString()}
@@ -546,7 +547,7 @@ export default function Loans() {
       <Card tone="teal" className="ledger-sheet overflow-hidden">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-1 border-b border-border px-4 py-3">
           <div>
-            <CardTitle className="figure">Active Loans ({loanStats.activeLoansCount})</CardTitle>
+            <CardTitle className="figure">Active Loans (<CountUp value={loanStats.activeLoansCount} />)</CardTitle>
             <CardDescription className="figure">
               {loanStats.membersWithLoans} member{loanStats.membersWithLoans === 1 ? "" : "s"} borrowing ·{" "}
               <span className={cn(loanStats.overdueCount > 0 && "font-semibold text-destructive")}>
@@ -770,7 +771,7 @@ export default function Loans() {
                       <div key={f.label} className={cn("rounded-lg border p-3", tinted(owing ? "rose" : f.tone))}>
                         <p className="text-label-sm uppercase tracking-wider text-tone-ink">{f.label}</p>
                         <p className={cn("figure mt-0.5 font-headline text-headline-md", owing ? "text-destructive" : f.label === "Repaid" ? "text-success" : "text-foreground")}>
-                          {round2(f.value).toLocaleString()}
+                          <CountUp value={round2(f.value).toLocaleString()} />
                         </p>
                       </div>
                     );
@@ -1015,7 +1016,9 @@ function Slip({ label, value, note, tone }: { label: string; value: string; note
   return (
     <div className={cn("ledger-sheet rounded-lg border p-3.5", tinted(tone === "good" ? "emerald" : tone === "bad" ? "rose" : "cyan"))}>
       <p className="text-label-sm uppercase tracking-wider text-tone-ink">{label}</p>
-      <p className={cn("figure mt-1 font-headline text-headline-md", tone === "good" ? "text-success" : tone === "bad" ? "text-destructive" : "text-foreground")}>{value}</p>
+      <p className={cn("figure mt-1 font-headline text-headline-md", tone === "good" ? "text-success" : tone === "bad" ? "text-destructive" : "text-foreground")}>
+        <CountUp value={value} />
+      </p>
       <p className="mt-0.5 text-xs text-muted-foreground">{note}</p>
     </div>
   );

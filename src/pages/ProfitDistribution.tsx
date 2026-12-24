@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { AlertTriangle, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, FolderDown, Landmark, Loader2, PieChart, Trash2 } from "lucide-react";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
+import CountUp from "@/components/CountUp";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -399,9 +400,11 @@ export default function ProfitDistribution() {
         </div>
       )}
 
-      {/* The year's profit, line by line, beside how the AGM splits it */}
+      {/* The year's profit, line by line, beside how the AGM splits it. Keyed by the year, so
+          choosing another year writes its figures up afresh, counting up as on opening. */}
       <section
         className="grid grid-cols-12 gap-4 lg:items-start"
+        key={selectedYear}
         aria-label={`Profit for ${selectedYear}`}
       >
         <Card tone="plum" className="ledger-sheet col-span-12 flex flex-col overflow-hidden lg:col-span-7">
@@ -1296,7 +1299,7 @@ function Line({ label, note, value, tone, children }: { label: string; note?: Re
             tone === "primary" ? "text-tone-ink" : tone === "success" ? "text-success" : tone === "danger" ? "text-destructive" : "text-foreground",
           )}
         >
-          {value}
+          <CountUp value={value} />
         </p>
       </div>
       {children}

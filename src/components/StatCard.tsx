@@ -1,6 +1,7 @@
 import { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { tinted, type Tone } from "@/lib/tones";
+import CountUp from "@/components/CountUp";
 
 interface StatCardProps {
   /** The slip's colour (src/lib/tones.ts): its tint, top edge, icon tile and caption. Without
@@ -60,7 +61,8 @@ export default function StatCard({ title, value, icon: Icon, trend, trendUp, not
           danger || valueTone === "danger" ? "text-destructive" : valueTone === "success" ? "text-success" : "text-foreground",
         )}
       >
-        {value}
+        {/* Counts up from zero when the slip first shows its figure. */}
+        <CountUp value={value} />
       </p>
       {trend && (
         <p className={cn("figure flex items-center gap-1 text-xs font-medium", trendUp ? "text-success" : "text-destructive")}>

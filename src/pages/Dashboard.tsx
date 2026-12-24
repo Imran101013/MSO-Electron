@@ -1,4 +1,5 @@
 import StatCard from "@/components/StatCard";
+import CountUp from "@/components/CountUp";
 import BackupReminder from "@/components/BackupReminder";
 import AmountsNote from "@/components/AmountsNote";
 import CircularShareDialog from "@/components/CircularShareDialog";
@@ -20,6 +21,7 @@ import { useSettings } from "@/contexts/SettingsContext";
 import { format, differenceInCalendarDays, isLastDayOfMonth } from "date-fns";
 import { cn, formatTime } from "@/lib/utils";
 import { tinted } from "@/lib/tones";
+import { chartMotion, useMotionAllowed } from "@/lib/motion";
 import { useEffect, useMemo, useState } from "react";
 import {
   BarChart,
@@ -70,6 +72,8 @@ const textLink = "text-primary underline underline-offset-4 hover:text-primary/8
 
 export default function Dashboard() {
   const { settings } = useSettings();
+  // The charts draw themselves in when the page opens (lib/motion.ts).
+  const motion = useMotionAllowed();
   const navigate = useNavigate();
   const { members, isLoading: membersLoading } = useMembers();
   const { meetings, upcomingMeetings, isLoading: meetingsLoading } = useMeetings();
@@ -288,7 +292,7 @@ export default function Dashboard() {
             <div>
               <p className="text-label-sm uppercase tracking-wider text-tone-ink">Total Savings (bank balance)</p>
               <p className="figure mt-1 font-display text-display-lg text-foreground">
-                {isLoading || savingsLoading ? "—" : totalSavings.toLocaleString()}
+                <CountUp value={isLoading || savingsLoading ? "—" : totalSavings.toLocaleString()} duration={1100} />
               </p>
               <p className="figure text-body-sm text-muted-foreground">As at {today}</p>
             </div>
@@ -321,7 +325,7 @@ export default function Dashboard() {
                         strokeWidth={2}
                         dot={false}
                         activeDot={{ r: 4, fill: "hsl(var(--t))", stroke: "hsl(var(--t-soft))", strokeWidth: 2 }}
-                        isAnimationActive={false}
+                        {...chartMotion(motion, 1000, 250)}
                       />
                       {/* Today, the figure above. */}
                       <ReferenceDot
@@ -347,7 +351,7 @@ export default function Dashboard() {
                 ) : (
                   <>
                     {balanceChange > 0 ? "Up" : "Down"}{" "}
-                    <span className="font-semibold text-foreground">{Math.abs(balanceChange).toLocaleString()}</span>
+                    <span className="font-semibold text-foreground"><CountUp value={Math.abs(balanceChange).toLocaleString()} /></span>
                   </>
                 )}{" "}
                 since {format(parseLocalDate(balanceTrend[0].date), settings.dateFormat)}
@@ -361,7 +365,7 @@ export default function Dashboard() {
           </div>
         </article>
 
-        <div className="col-span-12 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-7">
+        <div className="stagger col-span-12 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-7">
           <StatCard
             title="Total Members"
             color="sky"
@@ -409,7 +413,7 @@ export default function Dashboard() {
               <CardTitle className="flex items-baseline gap-2">
                 Active Loans
                 {!loansLoading && activeLoanRows.length > 0 && (
-                  <span className="figure text-body-sm text-muted-foreground">{activeLoanRows.length}</span>
+                  <span className="figure text-body-sm text-muted-foreground"><CountUp value={activeLoanRows.length} /></span>
                 )}
               </CardTitle>
               <CardDescription>Overdue loans listed first</CardDescription>
@@ -627,14 +631,14 @@ export default function Dashboard() {
                         <div className="flex items-baseline justify-between gap-3">
                           <dt className="text-muted-foreground">Savings collected</dt>
                           <dd className="figure whitespace-nowrap font-semibold text-success">
-                            {amount(last.totals.savings)}
+                            <CountUp value={amount(last.totals.savings)} />
                           </dd>
                         </div>
                         {/* Loan repayments since the previous meeting, as on the Meetings page. */}
                         <div className="flex items-baseline justify-between gap-3">
                           <dt className="text-muted-foreground">Loans collected</dt>
                           <dd className="figure whitespace-nowrap font-semibold text-success">
-                            {amount(last.totals.collected)}
+                            <CountUp value={amount(last.totals.collected)} />
                           </dd>
                         </div>
                         <div className="mt-0.5 flex items-baseline justify-between gap-3 border-t border-border/60 pt-1.5">
@@ -642,7 +646,7 @@ export default function Dashboard() {
                             Total <span className="whitespace-nowrap">(savings + loans)</span>
                           </dt>
                           <dd className="figure whitespace-nowrap text-label-lg text-foreground">
-                            {amount(last.totals.totalCollected)}
+                            <CountUp value={amount(last.totals.totalCollected)} />
                           </dd>
                         </div>
                       </dl>
@@ -683,7 +687,7 @@ export default function Dashboard() {
                   width={44}
                 />
                 <Tooltip cursor={{ fill: "hsl(var(--muted))", fillOpacity: 0.6 }} content={<ChartTooltip />} />
-                <Bar dataKey="savings" fill="hsl(var(--tone-emerald))" name="Contributions" radius={[3, 3, 0, 0]} maxBarSize={28}>
+                <Bar dataKey="savings" fill="hsl(var(--tone-emerald))" name="Contributions" radius={[3, 3, 0, 0]} maxBarSize={28} {...chartMotion(motion, 700, 300)}>
                   {/* The latest month in full emerald; the months before it a shade lighter. */}
                   {savingsData.map((d, i) => (
                     <Cell key={d.key} fillOpacity={i === savingsData.length - 1 ? 1 : 0.85} />
@@ -742,8 +746,8 @@ export default function Dashboard() {
                   width={44}
                 />
                 <Tooltip cursor={{ fill: "hsl(var(--muted))", fillOpacity: 0.6 }} content={<ChartTooltip />} />
-                <Bar dataKey="issued" fill="hsl(var(--chart-issued))" name="Loans issued" radius={[3, 3, 0, 0]} maxBarSize={20} />
-                <Bar dataKey="recovered" fill="hsl(var(--chart-recovered))" name="Recovered" radius={[3, 3, 0, 0]} maxBarSize={20} />
+                <Bar dataKey="issued" fill="hsl(var(--chart-issued))" name="Loans issued" radius={[3, 3, 0, 0]} maxBarSize={20} {...chartMotion(motion, 700, 300)} />
+                <Bar dataKey="recovered" fill="hsl(var(--chart-recovered))" name="Recovered" radius={[3, 3, 0, 0]} maxBarSize={20} {...chartMotion(motion, 700, 380)} />
               </BarChart>
             </ResponsiveContainer>
           ) : (
@@ -769,7 +773,7 @@ function AttendanceTile({ label, count, className }: { label: string; count: num
   return (
     <div className={cn("flex items-baseline justify-between gap-2 rounded-sm px-2.5 py-1.5", className)}>
       <dt>{label}</dt>
-      <dd className="figure text-label-sm">{count}</dd>
+      <dd className="figure text-label-sm"><CountUp value={count} /></dd>
     </div>
   );
 }

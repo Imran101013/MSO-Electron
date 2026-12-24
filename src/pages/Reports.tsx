@@ -155,7 +155,7 @@ export default function ReportsPage() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-4">
+      <div className="stagger grid grid-cols-1 gap-4">
         <Section title="Financial Statements" tone="navy">
           {report("financial-statements", "period", {
             icon: Landmark,

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { TablePager, usePaged } from "@/components/TablePager";
 import { cn } from "@/lib/utils";
@@ -56,7 +56,8 @@ function YearSection<T>({ group, settledYear, noun, summary, renderRows, colSpan
         "bg-ledger-wash",
       )}
     >
-      {open ? <ChevronDown className="h-4 w-4 shrink-0 text-tone" /> : <ChevronRight className="h-4 w-4 shrink-0 text-tone" />}
+      {/* One chevron that turns down as the year opens, and back as it closes. */}
+      <ChevronRight aria-hidden className={cn("h-4 w-4 shrink-0 text-tone transition-transform duration-200 ease-out", open && "rotate-90")} />
       <span className="figure text-[13px] font-semibold text-foreground">{group.year}</span>
       <span className={cn("text-[13px] font-semibold", closed ? "text-muted-foreground" : "text-tone-ink")}>({state})</span>
       <span className="figure ml-auto text-xs text-muted-foreground">

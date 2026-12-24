@@ -17,6 +17,7 @@ import YearGroups from "@/components/YearGroups";
 import { useSettledYear, yearOfDay } from "@/lib/openYears";
 import { DatePicker } from "@/components/ui/date-picker";
 import StatCard from "@/components/StatCard";
+import CountUp from "@/components/CountUp";
 import AmountsNote from "@/components/AmountsNote";
 import ViewReportButton from "@/components/ViewReportButton";
 import { Badge } from "@/components/ui/badge";
@@ -216,7 +217,7 @@ export default function Reserve() {
       </div>
 
       {/* Summary slips */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="stagger grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard
           icon={Wallet}
           title="Current Balance"
@@ -245,7 +246,7 @@ export default function Reserve() {
           <CardTitle>Transactions</CardTitle>
           {reserveTransactions.length > 0 && (
             <span className="figure text-body-sm text-muted-foreground">
-              {reserveTransactions.length} record{reserveTransactions.length !== 1 ? "s" : ""}
+              <CountUp value={reserveTransactions.length} /> record{reserveTransactions.length !== 1 ? "s" : ""}
             </span>
           )}
         </div>

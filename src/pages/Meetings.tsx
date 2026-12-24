@@ -1,4 +1,5 @@
 import { Card } from "@/components/ui/card";
+import CountUp from "@/components/CountUp";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Plus, Clock, Loader2, Trash2, CalendarDays, MessageCircle, MapPin, Pencil } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -529,7 +530,7 @@ export default function Meetings() {
 
         <div className={cn("flex items-center justify-between gap-4 rounded-lg border px-4 py-3", tinted("emerald"))}>
           <span className="text-label-lg text-foreground">Total collected (savings + loans)</span>
-          <span className="figure font-headline text-headline-md text-success">{formatAmount(record.totals.totalCollected)}</span>
+          <span className="figure font-headline text-headline-md text-success"><CountUp value={formatAmount(record.totals.totalCollected)} /></span>
         </div>
 
         {(record.newLoans.length > 0 || record.reserve.length > 0 || record.bankProfits.length > 0 || record.accountCharges.length > 0) && (
@@ -1056,7 +1057,7 @@ export default function Meetings() {
       <Card tone="violet" className="ledger-sheet overflow-hidden">
         <div className="flex items-baseline justify-between gap-3 px-4 pt-3">
           <h2 className="font-headline text-headline-md text-foreground">Upcoming Meetings</h2>
-          {upcomingMeetings.length > 0 && <span className="figure text-xs text-muted-foreground">{upcomingMeetings.length} scheduled</span>}
+          {upcomingMeetings.length > 0 && <span className="figure text-xs text-muted-foreground"><CountUp value={upcomingMeetings.length} /> scheduled</span>}
         </div>
         {upcomingMeetings.length === 0 ? (
           <p className="px-4 pb-4 pt-1.5 text-body-md text-muted-foreground">
@@ -1072,7 +1073,7 @@ export default function Meetings() {
           </p>
         ) : (
           <>
-            <div className="grid gap-3 p-4 pt-3 md:grid-cols-2">
+            <div className="stagger grid gap-3 p-4 pt-3 md:grid-cols-2">
               {upcomingPaged.rows.map((meeting, i) => {
                 const when = [formatDay(meeting.meeting_date, settings), formatTime(meeting.meeting_time, settings)].filter(Boolean).join(" · ");
                 return (
@@ -1119,7 +1120,7 @@ export default function Meetings() {
           <h2 className="font-headline text-headline-md text-foreground">All Meetings</h2>
           {meetings.length > 0 && (
             <span className="figure text-xs text-muted-foreground">
-              {meetings.length} record{meetings.length === 1 ? "" : "s"}
+              <CountUp value={meetings.length} /> record{meetings.length === 1 ? "" : "s"}
             </span>
           )}
         </div>
@@ -1402,7 +1403,9 @@ function MarkSlip({ label, value, tone }: { label: string; value: number; tone: 
   return (
     <div className={cn("rounded-lg border px-3 py-2", tinted(tone))}>
       <p className="text-label-sm text-tone-ink">{label}</p>
-      <p className={cn("figure font-headline text-headline-md", value > 0 ? "text-tone" : "text-muted-foreground")}>{value}</p>
+      <p className={cn("figure font-headline text-headline-md", value > 0 ? "text-tone" : "text-muted-foreground")}>
+        <CountUp value={value} />
+      </p>
     </div>
   );
 }

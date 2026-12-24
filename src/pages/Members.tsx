@@ -12,6 +12,7 @@ import * as z from "zod";
 import { useRef, useState, type ReactNode } from "react";
 import { ORGANIZATION_CONFIG } from "@/config/organization";
 import StatCard from "@/components/StatCard";
+import CountUp from "@/components/CountUp";
 import AmountsNote from "@/components/AmountsNote";
 
 const DEFAULT_MEMBER_ADDRESS = "Village Mogh, Tehsil & District Lower Chitral";
@@ -346,7 +347,7 @@ export default function Members() {
       </div>
 
       {/* Summary slips */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <section className="stagger grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard title="Total Members" color="sky" value={activeMembers.length} icon={Users} />
         <StatCard title="New This Month" color="violet" value={newThisMonth} icon={UserPlus} />
         <StatCard title="Members' Savings" color="emerald" value={totalContributions.toLocaleString()} icon={PiggyBank} valueTone="success" />
@@ -357,8 +358,10 @@ export default function Members() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <Tabs value={list} onValueChange={(v) => { setList(v as "current" | "left"); setCurrentPage(1); }}>
           <TabsList>
-            <TabsTrigger value="current" className="figure">Members ({activeMembers.length})</TabsTrigger>
-            <TabsTrigger value="left" className="figure">Left MSO ({leftMembers.length})</TabsTrigger>
+            {/* The label in one span: the trigger is a flex box with a gap, which would otherwise
+                space the counting number away from its brackets. */}
+            <TabsTrigger value="current" className="figure"><span>Members (<CountUp value={activeMembers.length} />)</span></TabsTrigger>
+            <TabsTrigger value="left" className="figure"><span>Left MSO (<CountUp value={leftMembers.length} />)</span></TabsTrigger>
           </TabsList>
         </Tabs>
         <div className="relative w-full sm:w-72">
@@ -378,7 +381,7 @@ export default function Members() {
               : "No members yet. Add the first member to get started."}
         </p>
       ) : (
-        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+        <ul className="stagger grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           {currentMembers.map((member) => {
             const left = !!member.left_on;
             return (

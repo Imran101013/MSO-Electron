@@ -248,7 +248,7 @@ export default function SettingsPage() {
 
   return (
     <form onSubmit={handleSubmit(onSave, onInvalid)} className="flex flex-1 flex-col" noValidate>
-      <div className="flex w-full max-w-[1040px] flex-col gap-5 pb-6">
+      <div className="stagger flex w-full max-w-[1040px] flex-col gap-5 pb-6">
         {/* Page head */}
         <div className="ledger-head flex flex-wrap items-end justify-between gap-4 pb-3">
           <div>
@@ -404,7 +404,8 @@ export default function SettingsPage() {
               )}
             />
           </SettingRow>
-          <SettingRow label="Animations" help="Transitions when dialogs and menus open and close.">
+          <SettingRow label="Animations" help="Pages settling in as they open, figures counting up, charts drawing in, and dialogs and menus opening and closing.">
+
             <Controller
               control={control}
               name="enableAnimations"
