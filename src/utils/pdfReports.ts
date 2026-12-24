@@ -31,6 +31,7 @@ import {
   r2,
 } from "./accounting";
 import { dueIn } from "./loanPenalty";
+import { registersAbsenceFine } from "@/lib/books";
 
 export type ReportKind =
   | "financial-statements"
@@ -62,8 +63,6 @@ export interface ReportSettings {
   currency?: string;
   /** Taken from a member's savings at the AGM for each meeting of the year they were absent at. */
   absencePenaltyPerMeeting?: number;
-  /** The same for the last year kept in the paper registers (the old rule). */
-  registersAbsencePenaltyPerMeeting?: number;
 }
 
 // ───────────────────────── Formatting ─────────────────────────
@@ -158,8 +157,9 @@ interface ReportContext {
   currency: string;
   /** Absence penalty per meeting as currently set. */
   absenceFine: number;
-  /** The absence penalty for the last year kept in the paper registers (the old rule). */
-  registersAbsenceFine: number;
+  /** The last year kept in the paper registers, when absences were brought in from it, and the charge
+   * for each (the rule then, entered in the opening-balances file). */
+  registersAbsenceFine: { year: number; fine: number } | null;
   logo: string | null;
   generatedAt: Date;
 }
@@ -906,9 +906,10 @@ function financialStatements(r: Report, books: Books, p: ReportPeriod) {
   );
   r.subheading("2. Significant accounting policies");
   const fineText = amt(cur, r.ctx.absenceFine);
-  // The last year kept in the paper registers is charged its absences under the old rule.
-  const registersFine = Math.abs(r.ctx.registersAbsenceFine - r.ctx.absenceFine) > EPS
-    ? ` (for the last year kept in the paper registers, ${amt(cur, r.ctx.registersAbsenceFine)} for each absence entered from them, the rule then)`
+  // The last year kept in the paper registers is charged its absences under the rule then.
+  const reg = r.ctx.registersAbsenceFine;
+  const registersFine = reg && Math.abs(reg.fine - r.ctx.absenceFine) > EPS
+    ? ` (for ${reg.year}, the last year kept in the paper registers, ${amt(cur, reg.fine)} for each absence entered from them, the rule then)`
     : "";
   const policies: Array<[string, string]> = [
     ["2.1 Interest and late penalties on loans", "Each loan is issued at the interest rate and for the duration (in months) agreed for it, and may be repaid in any amounts, at any time, until its due date at the end of that duration; there is no instalment plan. Loans brought forward from the paper registers run for one year. Interest is a flat charge calculated once, on the amount lent, when the loan is issued, whatever the duration; it is recognised as income on the issue date. The amount lent plus that interest is the loan's total payable. A late payment penalty, fixed per month when the loan is issued, is added to the balance owed for each full month after the due date that the loan has not been paid in full, penalties already added included, and is recognised as income when charged. For a loan brought forward from the paper registers that was already past its due date at the cut-over, the full months are counted from the cut-over instead, the first month after it being the first charged; penalties before the cut-over are the registers' figure. No penalty is added after the date the committee marks a loan as defaulted. Repayments reduce the balance owed and are not split between the amount lent, interest and penalties; no interest is calculated on individual instalments. A loan's interest and penalties are collected when the loan is repaid in full; until then they are part of the balance owed, not an amount owed in addition to it. Interest and penalties charged, collected and still to collect are analysed in note 5."],
@@ -2428,7 +2429,10 @@ export async function buildReport(books: Books, req: ReportRequest, settings: Re
     dateFormat: settings.dateFormat || "dd/MM/yyyy",
     timeFormat: settings.timeFormat || "12",
     absenceFine: settings.absencePenaltyPerMeeting ?? 250,
-    registersAbsenceFine: settings.registersAbsencePenaltyPerMeeting ?? 50,
+    registersAbsenceFine:
+      books.openingProfit && Object.keys(books.openingProfit.absences ?? {}).length > 0
+        ? { year: books.openingProfit.year, fine: registersAbsenceFine(books.openingProfit) }
+        : null,
     currency: settings.currency || "PKR",
     logo: await loadLogo(),
     generatedAt: now,

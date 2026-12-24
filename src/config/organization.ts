@@ -2,8 +2,10 @@ export const ORGANIZATION_CONFIG = {
   // Finance settings
   // Taken from a member's savings at the AGM for each meeting of the year they were marked absent at.
   ABSENCE_PENALTY_PER_MEETING: 250,
-  // The old rule, for the last year kept in the paper registers (its absences are entered in the
-  // opening-balances file): Rs 50 an absence, taken from savings at that year's AGM (user, 20/12/2026).
+  // The rule then, for the last year kept in the paper registers: Rs 50 an absence, taken from savings
+  // at that year's AGM (user, 20/12/2026). Not a setting: the opening-balances file is filled in with
+  // it and its import saves the rate (user, 24/12/2026); used for a year brought in before that.
+  // The same as REGISTERS_ABSENCE_FINE in electron/openingBalances.cjs.
   REGISTERS_ABSENCE_PENALTY_PER_MEETING: 50,
   // Share of each year's profit (bank profit + loan interest + penalties + absence charges)
   // credited to the reserve fund at the AGM; members share the rest.

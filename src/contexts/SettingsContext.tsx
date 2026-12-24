@@ -14,10 +14,6 @@ export interface Settings {
   /** Taken from a member's savings at the AGM for each meeting of the year they were marked absent at;
    *  part of the year's profit. */
   absencePenaltyPerMeeting: number;
-  /** The same, under the old rule, for the last year kept in the paper registers: its absences, entered
-   *  in the opening-balances file, are charged at this rate at its AGM (user, 20/12/2026: Rs 50 for
-   *  2026, Rs 250 from the first meeting in the app). The distribution saves the rate it used. */
-  registersAbsencePenaltyPerMeeting: number;
   /** Share (%) of the year's profit credited to the reserve fund at the AGM; members share the rest.
    *  (A new key: the old reserveSharePercent held a 10% share of bank profit only.) */
   reservePercent: number;
@@ -70,7 +66,6 @@ const STORAGE_KEY = "hc_settings_v1";
 export const DEFAULT_SETTINGS: Settings = {
   latePenaltyPerMonth: ORGANIZATION_CONFIG.LATE_PENALTY_PER_MONTH,
   absencePenaltyPerMeeting: ORGANIZATION_CONFIG.ABSENCE_PENALTY_PER_MEETING,
-  registersAbsencePenaltyPerMeeting: ORGANIZATION_CONFIG.REGISTERS_ABSENCE_PENALTY_PER_MEETING,
   reservePercent: ORGANIZATION_CONFIG.RESERVE_PERCENT_OF_PROFIT,
   bankChargeThreshold: ORGANIZATION_CONFIG.BANK_CHARGE_THRESHOLD,
   registrationFee: ORGANIZATION_CONFIG.REGISTRATION_FEE,
@@ -97,10 +92,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         // The loan interest rate is no longer a setting (each loan's rate and duration are entered
-        // when it is issued), so a value saved by an older version is dropped.
-        const { loanInterestRate: _rate, applyLoanInterest: _apply, ...saved } = JSON.parse(raw) as Partial<Settings> & {
+        // when it is issued), nor the absence penalty for the year in the paper registers (entered in
+        // the opening-balances file since 24/12/2026), so a value saved by an older version is dropped.
+        const {
+          loanInterestRate: _rate,
+          applyLoanInterest: _apply,
+          registersAbsencePenaltyPerMeeting: _registersFine,
+          ...saved
+        } = JSON.parse(raw) as Partial<Settings> & {
           loanInterestRate?: unknown;
           applyLoanInterest?: unknown;
+          registersAbsencePenaltyPerMeeting?: unknown;
         };
         // Migrate: fix the last line of the circular so WhatsApp right-aligns it.
         // Replace any variant of the last line (with or without previous migration marks) with

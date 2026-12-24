@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { addDays, format } from "date-fns";
 import { dbQuery, getDbActor } from "@/lib/db";
+import { ORGANIZATION_CONFIG } from "@/config/organization";
 
 /**
  * The move from the paper registers to the app.
@@ -19,7 +20,7 @@ export interface OpeningSummary {
   loans: number;
   reserve: number;
   /** The year's profit not yet shared, brought in with the opening balances (31 December cut-over). */
-  profit?: { year: number; bankProfit: number; interest: number; penalties: number; absences: number } | null;
+  profit?: { year: number; bankProfit: number; interest: number; penalties: number; absenceFine?: number; absences: number } | null;
 }
 
 /**
@@ -34,9 +35,17 @@ export interface OpeningProfit {
   bankProfit: number;
   interest: number;
   penalties: number;
+  /** The charge for each of those absences, the registers' rule, as entered in the file. Missing from
+   * imports before 24/12/2026: use registersAbsenceFine(). */
+  absenceFine?: number;
   /** Meetings each member was marked absent at in that year, by member id. */
   absences: Record<string, number>;
 }
+
+/** The charge for each absence in the year brought in from the registers (Rs 50 for 2026, the rule
+ * then; user, 24/12/2026): as entered in the opening-balances file, else that rule. */
+export const registersAbsenceFine = (op: Pick<OpeningProfit, "absenceFine">): number =>
+  op.absenceFine ?? ORGANIZATION_CONFIG.REGISTERS_ABSENCE_PENALTY_PER_MEETING;
 
 export interface BooksConfig {
   /** yyyy-MM-dd, or null while the app holds the whole history. */
@@ -222,7 +231,7 @@ export async function recordCounts() {
 
 type Result<T = unknown> = { canceled?: boolean; error?: string; success?: boolean } & T;
 type Bridge = {
-  openingTemplate?: (cutoverDate: string, currency: string, absenceFine: number) => Promise<Result<{ path?: string }>>;
+  openingTemplate?: (cutoverDate: string, currency: string) => Promise<Result<{ path?: string }>>;
   openingRead?: () => Promise<Result<RawOpeningFile>>;
   openingImport?: (payload: unknown) => Promise<Result<{ summary?: OpeningSummary }>>;
   openingRemove?: (actor: string | null) => Promise<Result<{ removedMembers?: number }>>;
@@ -239,14 +248,14 @@ export interface RawOpeningFile {
   members?: Array<{ row: number; name: RawCell; fatherName: RawCell; phone: RawCell; address: RawCell; joinDate: RawCell; savings: RawCell; absences?: RawCell }>;
   loans?: Array<{ row: number; memberName: RawCell; fatherName: RawCell; loanDate: RawCell; amount: RawCell; interest: RawCell; repaid: RawCell; penalties: RawCell; defaulted: RawCell; note: RawCell }>;
   reserve?: RawCell;
-  /** The "Profit not yet shared" sheet (31 December cut-over templates only). */
-  profit?: { year: RawCell; bankProfit: RawCell; interest: RawCell; penalties: RawCell } | null;
+  /** The "Profit not yet shared" sheet (31 December cut-over templates only). absenceFine: the charge
+   * for each absence that year (the registers' rule, Rs 50, for a version 3 file, which has no cell). */
+  profit?: { year: RawCell; bankProfit: RawCell; interest: RawCell; penalties: RawCell; absenceFine?: RawCell } | null;
 }
 
-/** absenceFine only fills the template's worked-out absence charges, shown for checking. */
-export async function saveOpeningTemplate(cutoverDate: string, currency: string, absenceFine: number): Promise<Result<{ path?: string }>> {
+export async function saveOpeningTemplate(cutoverDate: string, currency: string): Promise<Result<{ path?: string }>> {
   const api = bridge();
-  return api?.openingTemplate ? api.openingTemplate(cutoverDate, currency, absenceFine) : DESKTOP_ONLY;
+  return api?.openingTemplate ? api.openingTemplate(cutoverDate, currency) : DESKTOP_ONLY;
 }
 
 export async function readOpeningFile(): Promise<Result<RawOpeningFile>> {

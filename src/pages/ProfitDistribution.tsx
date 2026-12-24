@@ -28,7 +28,7 @@ import AmountsNote from "@/components/AmountsNote";
 import { useOrganization, type ProfitDistribution as Distribution } from "@/contexts/OrganizationContext";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useAuth } from "@/contexts/AuthContext";
-import { useBooksConfig } from "@/lib/books";
+import { registersAbsenceFine, useBooksConfig } from "@/lib/books";
 import { removeBankProfit } from "@/hooks/useBankProfits";
 import { ACCOUNT_CHARGE_LABEL, removeAccountCharge, type AccountChargeKind } from "@/hooks/useAccountCharges";
 import { buildBooks, dayKey, dividendOf, savingsEffect, type Books } from "@/utils/accounting";
@@ -166,9 +166,10 @@ export default function ProfitDistribution() {
   const registers = openingProfit && openingProfit.year === selectedYear
     ? { interest: openingProfit.interest, penalties: openingProfit.penalties, absences: openingProfit.absences }
     : null;
-  // The year in the paper registers is charged its absences under the old rule (Rs 50, user
-  // 20/12/2026); years kept in the app, the absence penalty in Settings.
-  const absenceFine = registers ? settings.registersAbsencePenaltyPerMeeting : settings.absencePenaltyPerMeeting;
+  // The year in the paper registers is charged its absences under the rule then, entered in the
+  // opening-balances file (Rs 50 for 2026, user 20/12/2026); years kept in the app, the absence
+  // penalty in Settings.
+  const absenceFine = registers && openingProfit ? registersAbsenceFine(openingProfit) : settings.absencePenaltyPerMeeting;
   const plan = useMemo(
     () => planYearEnd(books, {
       year: selectedYear,
@@ -403,8 +404,8 @@ export default function ProfitDistribution() {
       {/* The year's profit, line by line, beside how the AGM splits it. Keyed by the year, so
           choosing another year writes its figures up afresh, counting up as on opening. */}
       <section
-        className="grid grid-cols-12 gap-4 lg:items-start"
         key={selectedYear}
+        className="grid grid-cols-12 gap-4 lg:items-start"
         aria-label={`Profit for ${selectedYear}`}
       >
         <Card tone="plum" className="ledger-sheet col-span-12 flex flex-col overflow-hidden lg:col-span-7">
@@ -775,13 +776,13 @@ export default function ProfitDistribution() {
                 <span className="figure text-foreground">
                   {plan.reservePercent}%
                 </span>{" "}
-                of the total; absence charge{" "}
+                of the total{plan.fromRegisters ? " (Settings → Money rules)" : ""}; absence charge{" "}
                 <span className="figure text-foreground">
                   {amount(absenceFine)}
                 </span>{" "}
                 for each meeting missed
-                {plan.fromRegisters ? `, the old rule for ${selectedYear}, the year in the paper registers` : ""}, taken from the
-                member's savings at the AGM (Settings → Money rules).
+                {plan.fromRegisters ? `, the registers' rule for ${selectedYear} from the opening-balances file` : ""}, taken from the
+                member's savings at the AGM{plan.fromRegisters ? "" : " (Settings → Money rules)"}.
               </p>
             )}
 

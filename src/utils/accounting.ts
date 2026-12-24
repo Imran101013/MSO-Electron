@@ -484,6 +484,8 @@ export interface Books {
   entries: LedgerEntry[];
   distributions: Array<ProfitDistribution & { voucher: string }>;
   meetings: MeetingRecord[];
+  /** The year's profit not yet shared at the cut-over, as brought in from the paper registers. */
+  openingProfit: OpeningProfit | null;
   firstActivity: string | null;
   balancesAt(asAt: string | null): Balances;
   movements(period: ReportPeriod): Movements;
@@ -1184,6 +1186,7 @@ export function buildBooks(input: AccountingInput): Books {
     entries,
     distributions,
     meetings,
+    openingProfit: input.openingProfit ?? null,
     firstActivity: dates.length ? dates[0] : null,
     balancesAt,
     movements,

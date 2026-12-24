@@ -69,7 +69,6 @@ const rowsPerPage = z
 const settingsSchema = z.object({
   latePenaltyPerMonth: z.number({ invalid_type_error: "Enter an amount" }).min(0, "Can't be negative"),
   absencePenaltyPerMeeting: z.number({ invalid_type_error: "Enter an amount" }).min(0, "Can't be negative"),
-  registersAbsencePenaltyPerMeeting: z.number({ invalid_type_error: "Enter an amount" }).min(0, "Can't be negative"),
   reservePercent: percent,
   bankChargeThreshold: z.number({ invalid_type_error: "Enter an amount" }).min(0, "Can't be negative"),
   registrationFee: z.number({ invalid_type_error: "Enter an amount" }).min(0, "Can't be negative"),
@@ -89,7 +88,7 @@ const settingsSchema = z.object({
 type FormValues = z.infer<typeof settingsSchema>;
 
 const SECTIONS: Record<string, Array<keyof FormValues>> = {
-  "Money rules": ["latePenaltyPerMonth", "absencePenaltyPerMeeting", "registersAbsencePenaltyPerMeeting", "reservePercent", "bankChargeThreshold", "registrationFee", "leavingChargePerYear"],
+  "Money rules": ["latePenaltyPerMonth", "absencePenaltyPerMeeting", "reservePercent", "bankChargeThreshold", "registrationFee", "leavingChargePerYear"],
   "Display & lists": ["theme", "dateFormat", "timeFormat", "currency", "enableAnimations", "membersPerPage", "itemsPerPage"],
   "Meeting circular": ["circularTemplate"],
   "Data safety": ["backupReminderDays", "backupReminderTrigger"],
@@ -98,7 +97,6 @@ const SECTIONS: Record<string, Array<keyof FormValues>> = {
 const toForm = (s: AppSettings): FormValues => ({
   latePenaltyPerMonth: s.latePenaltyPerMonth,
   absencePenaltyPerMeeting: s.absencePenaltyPerMeeting,
-  registersAbsencePenaltyPerMeeting: s.registersAbsencePenaltyPerMeeting,
   reservePercent: s.reservePercent,
   bankChargeThreshold: s.bankChargeThreshold,
   registrationFee: s.registrationFee,
@@ -130,7 +128,8 @@ export default function SettingsPage() {
   const [nextMeeting, setNextMeeting] = useState<CircularMeeting | null>(null);
   const circularRef = useRef<HTMLTextAreaElement | null>(null);
   // The year kept in the paper registers whose profit is shared in the app: the cut-over's year, when
-  // the cut-over is 31 December (only then can its profit be brought in).
+  // the cut-over is 31 December (only then can its profit be brought in). Its absences are charged at
+  // the rate entered in the opening-balances file, not the absence penalty here.
   const { config: books } = useBooksConfig();
   const registersYear = books.cutoverDate?.endsWith("-12-31") ? Number(books.cutoverDate.slice(0, 4)) : null;
   useEffect(() => {
@@ -290,7 +289,7 @@ export default function SettingsPage() {
           <SettingRow
             holdHint
             label="Absence penalty"
-            help="Taken from a member's savings at the July AGM for each meeting of the year they were marked absent at. The charges are part of the year's profit."
+            help={`Taken from a member's savings at the July AGM for each meeting of the year they were marked absent at. The charges are part of the year's profit.${registersYear ? ` ${registersYear}, the last year kept on paper, is charged at the rate entered in the opening-balances file.` : ""}`}
             htmlFor="absencePenaltyPerMeeting"
             error={errors.absencePenaltyPerMeeting?.message}
             hint={was("absencePenaltyPerMeeting", `${money(settings.absencePenaltyPerMeeting)} a meeting`)}
@@ -301,22 +300,6 @@ export default function SettingsPage() {
               inputMode="decimal"
               invalid={!!errors.absencePenaltyPerMeeting}
               {...register("absencePenaltyPerMeeting", { setValueAs: asNumber })}
-            />
-          </SettingRow>
-          <SettingRow
-            holdHint
-            label="Absence penalty in the paper registers"
-            help={`The old rule, for ${registersYear ? `${registersYear}, ` : ""}the last year kept on paper: the absences entered in the opening-balances file are charged at this rate, from savings at ${registersYear ? `the July ${registersYear + 1}` : "that year's"} AGM. Meetings in the app are charged the absence penalty above.`}
-            htmlFor="registersAbsencePenaltyPerMeeting"
-            error={errors.registersAbsencePenaltyPerMeeting?.message}
-            hint={was("registersAbsencePenaltyPerMeeting", `${money(settings.registersAbsencePenaltyPerMeeting)} a meeting`)}
-          >
-            <UnitInput
-              id="registersAbsencePenaltyPerMeeting"
-              suffix="/ meeting"
-              inputMode="decimal"
-              invalid={!!errors.registersAbsencePenaltyPerMeeting}
-              {...register("registersAbsencePenaltyPerMeeting", { setValueAs: asNumber })}
             />
           </SettingRow>
           <SettingRow

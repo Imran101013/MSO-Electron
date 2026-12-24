@@ -8,7 +8,14 @@ const fs = require('fs');
 const path = require('path');
 const ExcelJS = require('exceljs');
 
-const TEMPLATE_VERSION = 3;
+const TEMPLATE_VERSION = 4;
+// Version 3 files (no absence charge cell on the profit sheet) are still read; older ones are not.
+const OLDEST_TEMPLATE_VERSION = 3;
+// The charge for each absence in the last year kept in the paper registers, the rule then (user,
+// 20/12/2026: Rs 50 for 2026). The template's cell is filled in with it, and the year's profit
+// brought in before that cell existed (24/12/2026) counts at it. The same as
+// ORGANIZATION_CONFIG.REGISTERS_ABSENCE_PENALTY_PER_MEETING in the renderer.
+const REGISTERS_ABSENCE_FINE = 50;
 const OPENING_NOTE = 'Opening balance brought forward from the paper registers';
 const MEMBER_ROWS = 400;
 const LOAN_ROWS = 300;
@@ -56,17 +63,13 @@ function styleHeader(sheet) {
   sheet.views = [{ state: 'frozen', ySplit: 1 }];
 }
 
-// absenceFine: the absence charge for the year kept in the registers (the old rule, Rs 50; Settings
-// "Absence penalty in the paper registers"), used only for the worked-out check on the profit sheet.
-async function writeTemplate(filePath, { cutoverDate, currency, absenceFine = 0 }) {
+async function writeTemplate(filePath, { cutoverDate, currency }) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'MSO';
   wb.created = new Date();
   const asAt = displayDay(cutoverDate);
   const cutoverCellDate = new Date(`${cutoverDate}T00:00:00Z`);
   const Y = openingProfitYear(cutoverDate);
-  const fine = Math.max(0, Number(absenceFine) || 0);
-  const fineText = `${currency} ${fine.toLocaleString('en-US')}`;
   // The month after the cut-over, when the cut-over is a month's last day (null otherwise).
   const nextDay = new Date(Date.UTC(cutoverCellDate.getUTCFullYear(), cutoverCellDate.getUTCMonth(), cutoverCellDate.getUTCDate() + 1));
   const firstMonth = nextDay.getUTCDate() === 1 ? nextDay.toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : null;
@@ -92,7 +95,7 @@ async function writeTemplate(filePath, { cutoverDate, currency, absenceFine = 0 
     ['Late loans', `A loan already past its due date (12 months after the loan date) at the end of ${asAt} has its late penalties counted in the app from ${asAt} instead of its due date: the first${firstMonth ? ` (for ${firstMonth})` : ''} is added on ${firstCharge} if anything is still owed at the end of the day before, and one more each month after that until everything owed is paid. Other loans are charged for each full month they stay unpaid after their own due date.`],
     ['Reserve sheet', `The reserve fund balance at the cut-over date, in ${currency}.`],
     Y
-      ? ['Profit not yet shared', `The ${Y} profit is shared at the July ${Y + 1} AGM, which is recorded in the app. On the "Profit not yet shared" sheet enter, from the registers, the bank's profit for ${Y} less the bank's SMS alert and cheque-book charges taken in ${Y}, and the loan interest and late penalties collected in ${Y} on loans repaid in full that year. On the Members sheet, enter each member's number of meetings marked absent in ${Y}: at the July ${Y + 1} AGM each absence is charged ${fineText}, the old rule, from the member's savings (meetings in the app are charged the absence penalty in Settings). The absence charges and the total profit for ${Y} are worked out on the sheet for checking. Leave them blank if the ${Y} profit was already shared on paper.`]
+      ? ['Profit not yet shared', `The ${Y} profit is shared at the July ${Y + 1} AGM, which is recorded in the app. On the "Profit not yet shared" sheet enter, from the registers, the bank's profit for ${Y} less the bank's SMS alert and cheque-book charges taken in ${Y}, and the loan interest and late penalties collected in ${Y} on loans repaid in full that year. On the Members sheet, enter each member's number of meetings marked absent in ${Y}: at the July ${Y + 1} AGM each absence is charged from the member's savings at the absence charge per meeting on the "Profit not yet shared" sheet. It is filled in with ${REGISTERS_ABSENCE_FINE}, the registers' rule for ${Y}; change it only if the rule in ${Y} was different. It is for ${Y} only: meetings in the app are charged the absence penalty in Settings. The absence charges and the total profit for ${Y} are worked out on the sheet for checking. Leave the amounts and absences blank if the ${Y} profit was already shared on paper.`]
       : ['Profit not yet shared', `The cut-over date isn't 31 December, so a year's profit not yet shared can't be brought in from the registers. To bring it in, use 31 December as the cut-over date.`],
     ['', ''],
     ['Dates', 'Use real dates (for example 15/03/2012). Text like "March 2012" cannot be read.'],
@@ -190,19 +193,26 @@ async function writeTemplate(filePath, { cutoverDate, currency, absenceFine = 0 
     profit.getRow(3).values = [`Loan interest collected in ${Y} (loans repaid in full in ${Y})`, null];
     profit.getRow(4).values = [`Late penalties collected in ${Y} (loans repaid in full in ${Y})`, null];
     for (const c of ['B2', 'B3', 'B4']) profit.getCell(c).dataValidation = { type: 'decimal', operator: 'greaterThanOrEqual', allowBlank: true, formulae: [0] };
-    // Worked out for checking only: the import reads B2:B4 and the absences on the Members sheet,
+    // The charge for each absence in the year, the registers' rule (Rs 50 for 2026, user 24/12/2026):
+    // saved with the import and used at that year's AGM only.
+    profit.getRow(5).values = [`Absence charge per meeting in ${Y}, the registers' rule (for each absence on the Members sheet)`, REGISTERS_ABSENCE_FINE];
+    profit.getCell('B5').dataValidation = {
+      type: 'decimal', operator: 'greaterThanOrEqual', allowBlank: false, formulae: [0],
+      showErrorMessage: true, errorTitle: 'Absence charge per meeting', error: `The charge for each absence in ${Y}: a number of 0 or more, without the currency code.`,
+    };
+    // Worked out for checking only: the import reads B2:B5 and the absences on the Members sheet,
     // never these two cells. Members with no savings get no share at the AGM, so pay no charges.
     const last = MEMBER_ROWS + 1;
-    profit.getRow(5).values = [`Absence charges for ${Y}, worked out (absences on the Members sheet × ${fineText}, the registers' rule)`, null];
-    profit.getCell('B5').value = { formula: `SUMIFS(Members!G2:G${last},Members!F2:F${last},">0")*${fine}` };
-    profit.getRow(6).values = [`Total profit for ${Y}, worked out`, null];
-    profit.getCell('B6').value = { formula: 'SUM(B2:B5)' };
-    profit.getRow(6).font = { bold: true };
-    for (const c of ['B5', 'B6']) profit.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F2F2' } };
-    profit.getCell('B5').font = { color: { argb: 'FF555555' } };
-    profit.getRow(8).values = [`Each member's absences in ${Y} go in the last column of the Members sheet. The two grey rows are worked out for checking; don't type over them. At the AGM each member's absence charges (${fineText} an absence, the old rule) are taken from their savings. Leave everything blank if the ${Y} profit was already shared on paper.`];
-    profit.getRow(8).getCell(1).alignment = { wrapText: true };
-    profit.getRow(8).height = 64;
+    profit.getRow(6).values = [`Absence charges for ${Y}, worked out (absences on the Members sheet × the charge per meeting)`, null];
+    profit.getCell('B6').value = { formula: `SUMIFS(Members!G2:G${last},Members!F2:F${last},">0")*B5` };
+    profit.getRow(7).values = [`Total profit for ${Y}, worked out`, null];
+    profit.getCell('B7').value = { formula: 'SUM(B2:B4)+B6' };
+    profit.getRow(7).font = { bold: true };
+    for (const c of ['B6', 'B7']) profit.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F2F2' } };
+    profit.getCell('B6').font = { color: { argb: 'FF555555' } };
+    profit.getRow(9).values = [`Each member's absences in ${Y} go in the last column of the Members sheet. The absence charge per meeting is filled in with ${REGISTERS_ABSENCE_FINE}, the registers' rule for ${Y}: change it only if the rule in ${Y} was different, or to 0 if absences were not charged. It is used for ${Y} only. The two grey rows are worked out for checking; don't type over them. At the AGM each member's absence charges are taken from their savings. Leave the amounts and absences blank if the ${Y} profit was already shared on paper.`];
+    profit.getRow(9).getCell(1).alignment = { wrapText: true };
+    profit.getRow(9).height = 80;
   }
 
   // Settings the import reads back; hidden so it is not edited by accident.
@@ -273,7 +283,7 @@ async function readTemplate(filePath) {
   }
   // Templates before version 3 had a registration-number column first, so every column is one out.
   const version = Number(metaMap.template_version);
-  if (version && version < TEMPLATE_VERSION) {
+  if (version && version < OLDEST_TEMPLATE_VERSION) {
     return { error: 'This file was made from an older template that still has a Reg. no. column. Download the template again from Settings and copy the figures into it.' };
   }
   const members = readRows(wb.getWorksheet('Members'), ['name', 'fatherName', 'phone', 'address', 'joinDate', 'savings', 'absences'])
@@ -283,7 +293,15 @@ async function readTemplate(filePath) {
   const reserve = reserveSheet ? cellValue(reserveSheet.getCell('B2')) : null;
   const profitSheet = wb.getWorksheet('Profit not yet shared');
   const profit = profitSheet
-    ? { year: metaMap.profit_year ?? null, bankProfit: cellValue(profitSheet.getCell('B2')), interest: cellValue(profitSheet.getCell('B3')), penalties: cellValue(profitSheet.getCell('B4')) }
+    ? {
+      year: metaMap.profit_year ?? null,
+      bankProfit: cellValue(profitSheet.getCell('B2')),
+      interest: cellValue(profitSheet.getCell('B3')),
+      penalties: cellValue(profitSheet.getCell('B4')),
+      // A version 3 file has no absence charge cell (B5 is its worked-out check, which says ×250 in
+      // files made before the Rs 50 rule of 20/12/2026): its absences count at the registers' rule.
+      absenceFine: version === 3 ? REGISTERS_ABSENCE_FINE : cellValue(profitSheet.getCell('B5')),
+    }
     : null;
   return {
     fileName: path.basename(filePath),
@@ -464,6 +482,12 @@ async function importOpening(client, p) {
   const Y = openingProfitYear(C);
   const pr = p.profit || {};
   const profitIn = { bankProfit: r2(pr.bankProfit || 0), interest: r2(pr.interest || 0), penalties: r2(pr.penalties || 0) };
+  // The charge for each of those absences at that AGM, as entered in the file (the registers' rule).
+  let absenceFine = REGISTERS_ABSENCE_FINE;
+  if (pr.absenceFine !== null && pr.absenceFine !== undefined) {
+    absenceFine = r2(Number(pr.absenceFine));
+    if (!Number.isFinite(absenceFine) || absenceFine < 0) return { error: 'The absence charge per meeting on the "Profit not yet shared" sheet must be a number of 0 or more.' };
+  }
   const absenceList = [];
   for (const m of p.members) {
     const n = Math.max(0, Math.floor(Number(m.absences) || 0));
@@ -476,11 +500,13 @@ async function importOpening(client, p) {
     return { error: `A year's profit not yet shared can only be brought in with a 31 December cut-over date; the cut-over date is ${displayDay(C)}.` };
   }
   const prevProfit = cfg.opening_profit ? JSON.parse(cfg.opening_profit) : null;
+  const newProfit = hasProfit ? { year: Y, asAt: C, ...profitIn, absenceFine, absences } : null;
   if (Y) {
     const distributed = (await client.query('SELECT 1 FROM public.profit_distributions WHERE profit_year = $1', [Y])).rowCount > 0;
-    const same = JSON.stringify(prevProfit ? { ...prevProfit, asAt: undefined } : null) === JSON.stringify(hasProfit ? { year: Y, ...profitIn, absences, asAt: undefined } : null);
-    if (distributed && !same) {
-      return { error: `The ${Y} profit has already been distributed, so the profit not yet shared and the ${Y} absences can't change. Import the file with those figures as they were.` };
+    // Saved before the file had the absence charge, the year's profit counts at the registers' rule.
+    const key = (o) => (o ? JSON.stringify([o.year, r2(o.bankProfit || 0), r2(o.interest || 0), r2(o.penalties || 0), r2(o.absenceFine ?? REGISTERS_ABSENCE_FINE), o.absences || {}]) : null);
+    if (distributed && key(prevProfit) !== key(newProfit)) {
+      return { error: `The ${Y} profit has already been distributed, so the profit not yet shared, the ${Y} absences and the charge for each can't change. Import the file with those figures as they were.` };
     }
   }
   await client.query('DELETE FROM public.bank_profits WHERE is_opening = true');
@@ -490,7 +516,7 @@ async function importOpening(client, p) {
       [profitIn.bankProfit, C, Y],
     );
   }
-  if (hasProfit) await setConfig(client, 'opening_profit', JSON.stringify({ year: Y, asAt: C, ...profitIn, absences }));
+  if (newProfit) await setConfig(client, 'opening_profit', JSON.stringify(newProfit));
   else await client.query("DELETE FROM public.app_config WHERE key = 'opening_profit'");
 
   const summary = {
@@ -500,7 +526,7 @@ async function importOpening(client, p) {
     savings: r2(p.members.reduce((s, m) => s + (Number(m.savings) || 0), 0)),
     loans: loanCount,
     reserve,
-    profit: hasProfit ? { year: Y, ...profitIn, absences: Object.values(absences).reduce((s, n) => s + n, 0) } : null,
+    profit: hasProfit ? { year: Y, ...profitIn, absenceFine, absences: Object.values(absences).reduce((s, n) => s + n, 0) } : null,
   };
   await setConfig(client, 'opening_summary', JSON.stringify(summary));
   return { success: true, summary };
@@ -571,7 +597,7 @@ function register({ ipcMain, dialog, pool }) {
     }
   };
 
-  ipcMain.handle('opening-template', async (_, { cutoverDate, currency, absenceFine }) => {
+  ipcMain.handle('opening-template', async (_, { cutoverDate, currency }) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(cutoverDate || ''))) return { error: 'Set the cut-over date first.' };
     const { canceled, filePath } = await dialog.showSaveDialog({
       title: 'Save opening-balances template',
@@ -580,7 +606,7 @@ function register({ ipcMain, dialog, pool }) {
     });
     if (canceled || !filePath) return { canceled: true };
     try {
-      await writeTemplate(filePath, { cutoverDate, currency: currency || 'PKR', absenceFine });
+      await writeTemplate(filePath, { cutoverDate, currency: currency || 'PKR' });
       return { success: true, path: filePath };
     } catch (err) {
       return { error: err.message };
@@ -621,4 +647,4 @@ function register({ ipcMain, dialog, pool }) {
   );
 }
 
-module.exports = { register, writeTemplate, readTemplate, TEMPLATE_VERSION };
+module.exports = { register, writeTemplate, readTemplate, TEMPLATE_VERSION, REGISTERS_ABSENCE_FINE };

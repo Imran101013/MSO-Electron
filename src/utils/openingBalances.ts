@@ -45,8 +45,9 @@ export interface OpeningCheck {
   members: OpeningMember[];
   loans: OpeningLoan[];
   reserve: number;
-  /** The year's profit not yet shared at the cut-over, or null when none was entered. */
-  profit: { year: number; bankProfit: number; interest: number; penalties: number } | null;
+  /** The year's profit not yet shared at the cut-over, or null when none was entered. absenceFine: the
+   * charge for each absence that year, the registers' rule, as entered in the file. */
+  profit: { year: number; bankProfit: number; interest: number; penalties: number; absenceFine: number } | null;
   problems: OpeningIssue[];
   warnings: OpeningIssue[];
   totals: {
@@ -238,7 +239,23 @@ export function checkOpeningFile(file: RawOpeningFile, cutoverDate: string, date
   if (anyProfit && !profitYear) {
     problems.push({ sheet: "Profit not yet shared", message: `A year's profit not yet shared can only be brought in with a 31 December cut-over date; the cut-over date is ${fmt(cutoverDate)}.` });
   }
-  const profit = anyProfit && profitYear ? { year: profitYear, bankProfit, interest: interestIn, penalties: penaltiesIn } : null;
+  // The charge for each of those absences, the registers' rule (filled in with 50). Only needed when
+  // absences were entered: then it can't be blank, as the sheet's other amounts can.
+  const rawFine = p?.absenceFine ?? null;
+  const fineIn = amount(rawFine);
+  const absenceFine = Number.isNaN(fineIn) || fineIn < 0 ? 0 : r2(fineIn);
+  if (absenceTotal > 0 && profitYear) {
+    if (text(rawFine) === null) {
+      problems.push({ sheet: "Profit not yet shared", message: `The absence charge per meeting in ${profitYear} is blank. Enter the charge for each absence under the registers' rule (50 for 2026), or 0 if absences were not charged.` });
+    } else if (Number.isNaN(fineIn) || fineIn < 0) {
+      problems.push({ sheet: "Profit not yet shared", message: `Absence charge per meeting "${rawFine}" isn't a number of 0 or more.` });
+    } else if (Number(file.meta?.version) === 3) {
+      warnings.push({ sheet: "Profit not yet shared", message: `This file was made from an earlier template that has no absence charge per meeting, so the ${absenceTotal.toLocaleString()} absences in ${profitYear} are charged ${absenceFine.toLocaleString()} each, the registers' rule (the grey check row in the file may show another amount). To charge a different amount, download the template again and copy the figures into it.` });
+    } else if (absenceFine <= EPS) {
+      warnings.push({ sheet: "Profit not yet shared", message: `The absence charge per meeting in ${profitYear} is 0, so the ${absenceTotal.toLocaleString()} absences entered won't be charged at the July ${profitYear + 1} AGM.` });
+    }
+  }
+  const profit = anyProfit && profitYear ? { year: profitYear, bankProfit, interest: interestIn, penalties: penaltiesIn, absenceFine } : null;
   if (profitYear && !anyProfit) {
     warnings.push({ sheet: "Profit not yet shared", message: `No ${profitYear} profit was entered. Leave it blank only if the ${profitYear} profit was already shared on paper; otherwise the July ${profitYear + 1} AGM will have nothing from ${profitYear} to share.` });
   }

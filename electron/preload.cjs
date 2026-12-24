@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openReportsFolder: () => ipcRenderer.invoke('reports-open-folder'),
   prepareStatement: (file) => ipcRenderer.invoke('statement-prepare', { file }),
   shareWhatsAppFile: (text, phone, file) => ipcRenderer.invoke('share-whatsapp-file', { text, phone, file }),
-  openingTemplate: (cutoverDate, currency, absenceFine) => ipcRenderer.invoke('opening-template', { cutoverDate, currency, absenceFine }),
+  openingTemplate: (cutoverDate, currency) => ipcRenderer.invoke('opening-template', { cutoverDate, currency }),
   openingRead: () => ipcRenderer.invoke('opening-read'),
   openingImport: (payload) => ipcRenderer.invoke('opening-import', payload),
   openingRemove: (actor) => ipcRenderer.invoke('opening-remove', { actor }),

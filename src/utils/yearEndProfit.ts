@@ -123,7 +123,7 @@ export function planYearEnd(
     bankCharges?: number;
     reservePercent: number;
     /** The charge per absence: Settings' absence penalty, or for the year in the paper registers the
-     * old rule (Settings "Absence penalty in the paper registers", Rs 50; user, 20/12/2026). */
+     * rule then, entered in the opening-balances file (Rs 50 for 2026; user, 20/12/2026). */
     absenceFine: number;
     /** For the year in the paper registers: its interest and penalties collected and each member's absences. */
     registers?: { interest: number; penalties: number; absences: Record<string, number> } | null;
