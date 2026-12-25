@@ -74,7 +74,7 @@ function PageTurn({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(id);
   }, []);
   return (
-    <div data-entering={entering ? "" : undefined} className="page-turn mx-auto flex w-full max-w-[1360px] flex-1 flex-col gap-4">
+    <div data-entering={entering ? "" : undefined} className="page-turn flex w-full min-w-0 flex-1 flex-col gap-4">
       {children}
     </div>
   );
@@ -104,13 +104,13 @@ export default function Layout({ children }: LayoutProps) {
     <SidebarProvider>
       <Sidebar className="border-r border-sidebar-border">
         {/* The brand: the seal, MSO and the organisation's name, on the header's 52px line. */}
-        <SidebarHeader className="flex-row items-center gap-3 border-b border-sidebar-border p-3 bg-sidebar-primary">
-          <MsoMark className="nav-enter-brand h-14 w-14 shrink-0 rounded-full border border-sidebar-border" />
+        <SidebarHeader className="flex-row items-center gap-3 border border-l-[7px] border-tone-line border-l-seal-gold p-2 bg-sidebar-primary">
+          <MsoMark className="nav-enter-brand h-16 w-16 shrink-0 rounded-full border border-sidebar-border" />
           <div className="nav-enter-brand min-w-0">
-            <p className="truncate text-md font-semibold text-seal-gold">
+            <p className="truncate text-[16px] font-semibold text-seal-gold">
               Mogh Students <br></br>Organisation
             </p>
-            <p className="text-[11px] leading-[15px] text-white">
+            <p className="text-[11px] leading-[15px] text-white mt-2">
               Est. 2005
             </p>
           </div>
@@ -123,7 +123,7 @@ export default function Layout({ children }: LayoutProps) {
               className={cn(
                 "gap-1 p-0",
                 section.entry &&
-                  "tone-navy rounded-lg border border-sidebar-border/80 bg-muted/70 p-2",
+                  "tone-navy rounded-lg border border-seal-gold bg-muted/70 p-2",
               )}
             >
               <SidebarGroupLabel
@@ -186,11 +186,11 @@ export default function Layout({ children }: LayoutProps) {
         {/* The developer's credit, on every screen: a navy card bound in the seal's gold, the name
             in the heading face. Navy whatever page is open, like the brand above. */}
         <SidebarFooter>
-          <div className="tone-navy rounded-md border border-l-[3px] border-tone-line border-l-seal-gold bg-tone-soft px-3 py-2.5">
-            <p className="text-[10px] font-semibold uppercase leading-[14px] tracking-wider text-tone-sub">
+          <div className="tone-navy rounded-md border border-l-[7px] border-tone-line border-l-seal-gold bg-sidebar-primary px-3 py-2.5">
+            <p className="text-[10px] font-semibold uppercase leading-[14px] tracking-wider text-white">
               Designed &amp; Developed by
             </p>
-            <p className="mt-1 min-w-0 truncate font-headline text-[14px] font-bold leading-tight text-tone-ink">
+            <p className="mt-1 min-w-0 truncate font-headline text-[14px] font-bold leading-tight text-seal-gold">
               Imran Uddin
             </p>
           </div>
@@ -223,7 +223,7 @@ export default function Layout({ children }: LayoutProps) {
             </button>
 
             <div className="flex items-center gap-2 border-l border-border pl-2 pr-1">
-              <MsoMark className="h-6 w-6 shrink-0 rounded-full" />
+              <MsoMark className="h-8 w-8 shrink-0 rounded-full" />
               <div className="hidden leading-tight sm:block">
                 <p className="text-[11px] font-semibold leading-[15px] text-foreground">
                   {displayName}

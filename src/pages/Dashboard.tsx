@@ -3,38 +3,16 @@ import CountUp from "@/components/CountUp";
 import BackupReminder from "@/components/BackupReminder";
 import AmountsNote from "@/components/AmountsNote";
 import CircularShareDialog from "@/components/CircularShareDialog";
-import { Card, CardTitle, CardDescription } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
-  Users,
-  Banknote,
-  PiggyBank,
-  AlertTriangle,
-  MapPin,
-  Plus,
-  Landmark,
-  CalendarDays,
-} from "lucide-react";
-import { useSettings } from "@/contexts/SettingsContext";
-import { format, differenceInCalendarDays, isLastDayOfMonth } from "date-fns";
-import { cn, formatTime } from "@/lib/utils";
-import { tinted } from "@/lib/tones";
-import { chartMotion, useMotionAllowed } from "@/lib/motion";
-import { useEffect, useMemo, useState } from "react";
-import {
-  BarChart,
+  Area,
   Bar,
-  Cell,
-  Line,
-  LineChart,
+  BarChart,
+  CartesianGrid,
   ReferenceDot,
+  ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
   type TooltipProps,
 } from "recharts";
 import { useMembers } from "@/hooks/useMembers";
@@ -45,7 +23,19 @@ import { useReserveTransactions } from "@/hooks/useReserveTransactions";
 import { useTotalSavings, type BalancePoint } from "@/hooks/useTotalSavings";
 import { loanDueDate } from "@/utils/loanPenalty";
 import { getMeetingRecord, type MeetingRecord } from "@/utils/meetingShare";
+import { useSettings } from "@/contexts/SettingsContext";
+import { chartMotion, useMotionAllowed } from "@/lib/motion";
 import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { differenceInCalendarDays, format, isLastDayOfMonth, isSameDay, startOfDay } from "date-fns";
+import { Cell } from "recharts";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { cn, formatTime } from "@/lib/utils";
+import { tinted } from "@/lib/tones";
+import { AlertTriangle, Banknote, CalendarDays, Landmark, MapPin, PiggyBank, Plus, Users } from "lucide-react";
 
 const LOAN_ROWS = 5;
 
@@ -285,7 +275,7 @@ export default function Dashboard() {
 
       {/* Top band: the balance the khata is kept for (the money in the bank) beside the four slips. */}
       <section className="grid grid-cols-12 items-stretch gap-4" aria-label="Key balances">
-        {/* The balance, then a line of it at each month end over the last 12 months filling the
+        {/* The balance, then a bar chart of it at each month end over the last 12 months filling the
             card (it stretches to the slips' height), and how much it has moved in that time. */}
         <article className={cn("ledger-sheet col-span-12 flex flex-col gap-3 rounded-lg border p-5 text-card-foreground lg:col-span-5", tinted("navy"))}>
           <div className="flex items-start justify-between gap-2">
@@ -311,22 +301,14 @@ export default function Dashboard() {
               >
                 <div className="absolute inset-0">
                   <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={balanceTrend} margin={{ top: 6, right: 6, bottom: 6, left: 6 }}>
+                    <BarChart data={balanceTrend} margin={{ top: 6, right: 6, bottom: 0, left: 6 }}>
                       <XAxis dataKey="date" hide />
                       <YAxis hide domain={balanceDomain} />
                       <Tooltip
-                        cursor={{ stroke: "hsl(var(--t))", strokeOpacity: 0.35, strokeWidth: 1 }}
+                        cursor={{ fill: "hsl(var(--t))", fillOpacity: 0.12 }}
                         content={<BalanceTooltip dateFormat={settings.dateFormat} />}
                       />
-                      <Line
-                        type="linear"
-                        dataKey="cash"
-                        stroke="hsl(var(--t))"
-                        strokeWidth={2}
-                        dot={false}
-                        activeDot={{ r: 4, fill: "hsl(var(--t))", stroke: "hsl(var(--t-soft))", strokeWidth: 2 }}
-                        {...chartMotion(motion, 1000, 250)}
-                      />
+                      <Bar dataKey="cash" fill="hsl(var(--t))" radius={[2, 2, 0, 0]} maxBarSize={18} {...chartMotion(motion, 800, 250)} />
                       {/* Today, the figure above. */}
                       <ReferenceDot
                         x={balanceTrend[balanceTrend.length - 1].date}
@@ -336,7 +318,7 @@ export default function Dashboard() {
                         stroke="hsl(var(--t-soft))"
                         strokeWidth={2}
                       />
-                    </LineChart>
+                    </BarChart>
                   </ResponsiveContainer>
                 </div>
               </div>

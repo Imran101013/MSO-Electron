@@ -10,6 +10,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useRef, useState, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
 import { ORGANIZATION_CONFIG } from "@/config/organization";
 import StatCard from "@/components/StatCard";
 import CountUp from "@/components/CountUp";
@@ -85,6 +86,7 @@ function FieldGroup({ title, children }: { title: string; children: ReactNode })
 }
 
 export default function Members() {
+  const navigate = useNavigate();
   const { members, isLoading, fetchMembers, addMember, updateMember, deleteMember } = useMembers();
   const { isAdmin } = useAuth();
   const [open, setOpen] = useState(false);
@@ -187,7 +189,8 @@ export default function Members() {
   };
 
   // Only a member with nothing recorded can be deleted (one added by mistake); for anyone else the
-  // dialog explains Leaves MSO instead.
+  // dialog explains Leaves MSO instead. One who paid a registration fee is removed with Undo in the
+  // Audit Log, since the reserve fund changes.
   const handleDeleteClick = async (member: DbMember) => {
     const hasRecords = await memberHasRecords(member.id).catch(() => true);
     const [fee] = await dbQuery<{ amount: number }>(
@@ -198,7 +201,7 @@ export default function Members() {
     setDeleteDialogOpen(true);
   };
   const handleDeleteConfirm = async () => {
-    if (memberToDelete && !memberToDelete.hasRecords) {
+    if (memberToDelete && !memberToDelete.hasRecords && !memberToDelete.fee) {
       if (await deleteMember(memberToDelete.id, memberToDelete.name)) refreshData().catch(() => {});
       setMemberToDelete(null);
     }
@@ -466,11 +469,20 @@ export default function Members() {
             </AlertDialogHeader>
             <AlertDialogFooter><AlertDialogCancel>Close</AlertDialogCancel><AlertDialogAction onClick={openLeaving}><Eye /> Open details</AlertDialogAction></AlertDialogFooter>
           </AlertDialogContent>
+        ) : memberToDelete?.fee ? (
+          <AlertDialogContent className="max-w-md">
+            <AlertDialogHeader>
+              <AlertDialogTitle>{memberToDelete.name} can't be deleted here</AlertDialogTitle>
+              <AlertDialogDescription>
+                They paid a registration fee of <span className="figure">{settings.currency} {memberToDelete.fee.toLocaleString()}</span>, so deleting them would change the reserve fund and Total Savings. If they were added by mistake, find their registration fee in the Audit Log and press Undo: it removes the member and the fee together.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter><AlertDialogCancel>Close</AlertDialogCancel><AlertDialogAction onClick={() => navigate("/audit-log")}>Open Audit Log</AlertDialogAction></AlertDialogFooter>
+          </AlertDialogContent>
         ) : (
           <AlertDialogContent className="max-w-md">
             <AlertDialogHeader><AlertDialogTitle>Delete Member</AlertDialogTitle><AlertDialogDescription>
-              Delete {memberToDelete?.name}? Nothing is recorded for them yet, so only the member's details are removed
-              {memberToDelete?.fee ? <>, with their registration fee of <span className="figure">{settings.currency} {memberToDelete.fee.toLocaleString()}</span>, which comes out of the reserve fund</> : null}. This can't be undone.
+              Delete {memberToDelete?.name}? Nothing is recorded for them yet, so only the member's details are removed and no figures change. This can't be undone.
             </AlertDialogDescription></AlertDialogHeader>
             <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={handleDeleteConfirm} className={buttonVariants({ variant: "destructive" })}><Trash2 /> Delete</AlertDialogAction></AlertDialogFooter>
           </AlertDialogContent>

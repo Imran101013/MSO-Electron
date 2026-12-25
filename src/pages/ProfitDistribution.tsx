@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import { AlertTriangle, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, FolderDown, Landmark, Loader2, PieChart, Trash2 } from "lucide-react";
@@ -29,8 +29,7 @@ import { useOrganization, type ProfitDistribution as Distribution } from "@/cont
 import { useSettings } from "@/contexts/SettingsContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { registersAbsenceFine, useBooksConfig } from "@/lib/books";
-import { removeBankProfit } from "@/hooks/useBankProfits";
-import { ACCOUNT_CHARGE_LABEL, removeAccountCharge, type AccountChargeKind } from "@/hooks/useAccountCharges";
+import { ACCOUNT_CHARGE_LABEL, type AccountChargeKind } from "@/hooks/useAccountCharges";
 import { buildBooks, dayKey, dividendOf, savingsEffect, type Books } from "@/utils/accounting";
 import { planYearEnd, type CollectedLoan, type YearEndPlan, type YearEndRow } from "@/utils/yearEndProfit";
 import { cn } from "@/lib/utils";
@@ -148,6 +147,9 @@ export default function ProfitDistribution() {
     years.find((y) => !distributedYears.has(y)) ??
     years[0];
   const [pickedDate, setPickedDate] = useState<Date | undefined>(undefined);
+  const navigate = useNavigate();
+  // A bank profit or charge whose remove button was pressed: the dialog says to undo it in the Audit
+  // Log, since taking it out changes the figures (user, 2026-12-25).
   const [removing, setRemoving] = useState<{ id: string; amount: number; creditedOn: string } | null>(null);
   const [removingCharge, setRemovingCharge] = useState<{ id: string; kind: AccountChargeKind; amount: number; chargedOn: string } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -254,29 +256,6 @@ export default function ProfitDistribution() {
     setPickedDate(undefined);
   };
 
-  const confirmRemove = async () => {
-    if (!removing) return;
-    const ok = await removeBankProfit(removing.id).catch(() => false);
-    setRemoving(null);
-    if (ok) {
-      toast.success("Bank profit removed");
-      await refreshData().catch(() => {});
-    } else {
-      toast.error("Not removed", { description: "Bank profit can't be removed once its year has been distributed." });
-    }
-  };
-
-  const confirmRemoveCharge = async () => {
-    if (!removingCharge) return;
-    const ok = await removeAccountCharge(removingCharge.id).catch(() => false);
-    setRemovingCharge(null);
-    if (ok) {
-      toast.success("Bank charge removed");
-      await refreshData().catch(() => {});
-    } else {
-      toast.error("Not removed", { description: "A bank charge can't be removed once its year has been distributed." });
-    }
-  };
 
   const run = async () => {
     setConfirmOpen(false);
@@ -1246,77 +1225,40 @@ export default function ProfitDistribution() {
       </AlertDialog>
 
       <AlertDialog
-        open={!!removing}
+        open={!!removing || !!removingCharge}
         onOpenChange={(o) => {
-          if (!o) setRemoving(null);
+          if (!o) {
+            setRemoving(null);
+            setRemovingCharge(null);
+          }
         }}
       >
         <AlertDialogContent className="max-w-md">
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove this bank profit?</AlertDialogTitle>
+            <AlertDialogTitle>
+              This bank {removingCharge ? "charge" : "profit"} can't be removed here
+            </AlertDialogTitle>
             <AlertDialogDescription>
               {removing && (
                 <>
-                  <span className="figure font-semibold text-foreground">
-                    {amount(removing.amount)}
-                  </span>{" "}
-                  credited on{" "}
-                  <span className="figure">{fmt(removing.creditedOn)}</span>{" "}
-                  will be taken out of the {selectedYear} profit and out of
-                  Total Savings.
+                  The <span className="figure font-semibold text-foreground">{amount(removing.amount)}</span> credited on{" "}
+                  <span className="figure">{fmt(removing.creditedOn)}</span>
                 </>
               )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={confirmRemove}
-              className={buttonVariants({ variant: "destructive" })}
-            >
-              <Trash2 />
-              Remove
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <AlertDialog
-        open={!!removingCharge}
-        onOpenChange={(o) => {
-          if (!o) setRemovingCharge(null);
-        }}
-      >
-        <AlertDialogContent className="max-w-md">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Remove this bank charge?</AlertDialogTitle>
-            <AlertDialogDescription>
               {removingCharge && (
                 <>
-                  The {ACCOUNT_CHARGE_LABEL[removingCharge.kind].toLowerCase()}{" "}
-                  of{" "}
-                  <span className="figure font-semibold text-foreground">
-                    {amount(removingCharge.amount)}
-                  </span>{" "}
-                  taken on{" "}
-                  <span className="figure">
-                    {fmt(removingCharge.chargedOn)}
-                  </span>{" "}
-                  will no longer come off the {selectedYear} profit, and Total
-                  Savings will go up by it.
+                  {ACCOUNT_CHARGE_LABEL[removingCharge.kind]}:{" "}
+                  <span className="figure font-semibold text-foreground">{amount(removingCharge.amount)}</span> taken on{" "}
+                  <span className="figure">{fmt(removingCharge.chargedOn)}</span>
                 </>
-              )}
+              )}{" "}
+              {removingCharge ? "came off" : "counts in"} the {selectedYear} profit and Total Savings, so removing it would change both. If it was
+              entered by mistake, find it in the Audit Log and press Undo.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={confirmRemoveCharge}
-              className={buttonVariants({ variant: "destructive" })}
-            >
-              <Trash2 />
-              Remove
-            </AlertDialogAction>
+            <AlertDialogCancel>Close</AlertDialogCancel>
+            <AlertDialogAction onClick={() => navigate("/audit-log")}>Open Audit Log</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

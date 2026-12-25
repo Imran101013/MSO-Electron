@@ -4,6 +4,7 @@ import { owedWithPayment, syncLoanPenalties } from "@/hooks/useLoans";
 import { removeBankProfit } from "@/hooks/useBankProfits";
 import { removeAccountCharge } from "@/hooks/useAccountCharges";
 import { ATTENDANCE_LABEL, attendanceLockedYear, attendanceStatus, saveMeetingAttendance } from "@/hooks/useAttendance";
+import { memberHasRecords, removeMemberWithFee } from "@/hooks/useMembers";
 import type { AuditLogEntry } from "@/hooks/useAuditLog";
 
 /**
@@ -31,6 +32,7 @@ export type UndoKind =
   | "loan-remove" | "loan-restore"
   | "default-undo" | "default-redo" | "bank-charge-undo"
   | "reserve-remove" | "reserve-restore"
+  | "registration-remove"
   | "bank-profit-remove" | "bank-profit-restore"
   | "account-charge-remove" | "account-charge-restore"
   | "attendance-revert"
@@ -79,8 +81,8 @@ export function undoKind(e: AuditLogEntry): UndoCheck {
       if (row.transaction_type === "opening") return no(OPENING);
       if (row.transaction_type === "profit_allocation") return no("This is the reserve fund's share of a profit distribution. Undo the distribution itself.");
       if (row.transaction_type === "registration_fee") {
-        if (e.action === "insert") return no("A registration fee is paid in full when a member is added. If the member was added by mistake, delete them on the Members page: their fee goes with them.");
-        if (e.action === "delete") return no("This registration fee went with its member, who was deleted on the Members page.");
+        if (e.action === "insert") return { kind: "registration-remove" };
+        if (e.action === "delete") return no("This registration fee was removed together with its member. To put them back, add them again on the Members page.");
         return no("A registration fee is dated on its member's joining date and moves with it. Change the joining date on the Members page (Edit).");
       }
       if (row.transaction_type === "membership_charge") {
@@ -186,6 +188,7 @@ export async function prepareUndo(e: AuditLogEntry, f: UndoFormat): Promise<Prep
     case "bank-charge-undo": return bankChargeUndo(e.record_id, before, after, f);
     case "reserve-remove": return reserveRemove(after, f);
     case "reserve-restore": return reserveRestore(before, f);
+    case "registration-remove": return registrationRemove(after, f);
     case "bank-profit-remove": return bankProfitRemove(after, f);
     case "bank-profit-restore": return bankProfitRestore(before, f);
     case "account-charge-remove": return accountChargeRemove(after, f);
@@ -553,6 +556,31 @@ async function reserveRestore(t: Row, f: UndoFormat): Promise<Prepared> {
       );
       if (!rows.length) throw new Error(CHANGED);
       return `The reserve fund ${kind} of ${f.money(amount)} was put back.`;
+    },
+  };
+}
+
+// ── Registration fee: paid when a member is added, so undoing it removes a member added by mistake.
+
+async function registrationRemove(t: Row, f: UndoFormat): Promise<Prepared> {
+  const [cur] = await dbQuery<{ amount: number }>("SELECT amount FROM public.reserve_transactions WHERE id = $1", [t.id]);
+  if (!cur) return { reason: "This registration fee is no longer in the records: it was removed with its member." };
+  const id = String(t.member_id);
+  const name = await memberName(id);
+  if (await memberHasRecords(id)) {
+    return { reason: `${name} has savings, loans or attendance on record, so they weren't just added by mistake and their registration fee stays. A member who leaves is settled with Leaves MSO.` };
+  }
+  const amount = num(cur.amount);
+  const balance = await reserveBalance();
+  if (balance - amount < -0.005) {
+    return { reason: `The reserve fund has ${f.money(balance)} now, so taking out this registration fee of ${f.money(amount)} would leave it below zero.` };
+  }
+  return {
+    title: "Remove this member and their registration fee?",
+    body: `Deletes ${name}, who has nothing else recorded, and takes their registration fee of ${f.money(amount)} out of the reserve fund and Total Savings. This can't be put back with Undo: the member would have to be added again.`,
+    run: async () => {
+      if (!(await removeMemberWithFee(id))) throw new Error(CHANGED);
+      return `${name} was removed, with their registration fee of ${f.money(amount)}.`;
     },
   };
 }

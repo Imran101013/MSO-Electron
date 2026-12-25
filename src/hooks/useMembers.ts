@@ -75,6 +75,22 @@ export async function memberHasRecords(id: string): Promise<boolean> {
   return !!row?.has;
 }
 
+/**
+ * Removes a member added by mistake together with their registration fee (ON DELETE CASCADE), for the
+ * Audit Log's undo. Refused (false) if anything else is recorded for them, or if the reserve fund has
+ * spent the fee and would be left below zero.
+ */
+export async function removeMemberWithFee(id: string): Promise<boolean> {
+  const rows = await dbQuery<{ id: string }>(
+    `DELETE FROM public.members m WHERE m.id = $1 AND NOT ${HAS_RECORDS}
+       AND (SELECT COALESCE(SUM(CASE WHEN t.transaction_type = 'expense' THEN -t.amount ELSE t.amount END), 0) FROM public.reserve_transactions t)
+         - COALESCE((SELECT f.amount FROM public.reserve_transactions f WHERE f.member_id = m.id AND f.transaction_type = 'registration_fee'), 0) >= -0.005
+     RETURNING m.id`,
+    [id],
+  );
+  return rows.length > 0;
+}
+
 export function useMembers() {
   const [members, setMembers] = useState<DbMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -148,13 +164,12 @@ export function useMembers() {
 
   const deleteMember = async (id: string, name: string) => {
     try {
-      // Their registration fee, if any, goes with them (reserve_transactions.member_id ON DELETE
-      // CASCADE), so not when the reserve fund has spent it and would be left below zero.
-      const rows = await dbQuery<{ id: string; fee: number | null }>(
+      // Not one who paid a registration fee: it would go with them and change the reserve fund
+      // (user, 2026-12-25). Undo of the fee in the Audit Log removes both (removeMemberWithFee).
+      const rows = await dbQuery<{ id: string }>(
         `DELETE FROM public.members m WHERE m.id = $1 AND NOT ${HAS_RECORDS}
-           AND (SELECT COALESCE(SUM(CASE WHEN t.transaction_type = 'expense' THEN -t.amount ELSE t.amount END), 0) FROM public.reserve_transactions t)
-             - COALESCE((SELECT f.amount FROM public.reserve_transactions f WHERE f.member_id = m.id AND f.transaction_type = 'registration_fee'), 0) >= -0.005
-         RETURNING m.id, (SELECT f.amount FROM public.reserve_transactions f WHERE f.member_id = m.id AND f.transaction_type = 'registration_fee') AS fee`,
+           AND NOT EXISTS (SELECT 1 FROM public.reserve_transactions f WHERE f.member_id = m.id)
+         RETURNING m.id`,
         [id],
       );
       if (!rows.length) {
@@ -163,18 +178,12 @@ export function useMembers() {
           title: "Not deleted",
           description: hasRecords
             ? `${name} has records, so can't be deleted. A member who leaves MSO is settled instead: open their details and use Leaves MSO.`
-            : `${name}'s registration fee would go with them, and the reserve fund has less than that now, so it would go below zero.`,
+            : `${name} paid a registration fee, so deleting them would change the reserve fund. If they were added by mistake, undo their registration fee in the Audit Log.`,
           variant: "destructive",
         });
         return false;
       }
-      const fee = Number(rows[0].fee) || 0;
-      toast({
-        title: "Member Deleted",
-        description: fee > 0
-          ? `${name} has been removed, with their registration fee of ${settings.currency} ${fee.toLocaleString()} from the reserve fund.`
-          : `${name} has been removed.`,
-      });
+      toast({ title: "Member Deleted", description: `${name} has been removed.` });
       await fetchMembers();
       return true;
     } catch (err: any) {

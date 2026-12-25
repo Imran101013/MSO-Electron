@@ -36,6 +36,47 @@ export interface UpcomingMeetingFormData {
   venue?: string;
 }
 
+/** What a meeting holds that the figures are worked out from. */
+export interface MeetingFigures {
+  /** Savings paid at the meeting: how many members, and the total. */
+  payers: number;
+  savings: number;
+  bankProfit: number;
+  bankCharges: number;
+  /** Members marked absent: each is an absence charge, part of the year's profit. */
+  absent: number;
+  /** Of those, members who have left MSO: their marks can't be changed. */
+  absentLeavers: number;
+  /** The meeting's year has been distributed. */
+  distributed: boolean;
+}
+
+/**
+ * What stops a meeting being deleted, or null when it can be (user, 2026-12-25: a delete never
+ * changes the figures). Deleting one takes its attendance with it, and so its absence charges, and
+ * would leave its money in the books with no meeting.
+ */
+export async function meetingFigures(id: string): Promise<MeetingFigures | null> {
+  const [r] = await dbQuery<Record<keyof MeetingFigures, unknown>>(
+    `SELECT (SELECT COUNT(*) FROM public.monthly_contributions c WHERE c.meeting_id = m.id AND c.amount <> 0)::int AS payers,
+       (SELECT COALESCE(SUM(c.amount), 0) FROM public.monthly_contributions c WHERE c.meeting_id = m.id) AS savings,
+       (SELECT COALESCE(SUM(b.amount), 0) FROM public.bank_profits b WHERE b.meeting_id = m.id) AS "bankProfit",
+       (SELECT COALESCE(SUM(a.amount), 0) FROM public.account_charges a WHERE a.meeting_id = m.id) AS "bankCharges",
+       (SELECT COUNT(*) FROM public.attendance a WHERE a.meeting_id = m.id AND NOT a.present AND NOT a.on_leave AND NOT a.out_of_station)::int AS absent,
+       (SELECT COUNT(*) FROM public.attendance a JOIN public.members x ON x.id = a.member_id
+         WHERE a.meeting_id = m.id AND NOT a.present AND NOT a.on_leave AND NOT a.out_of_station AND x.left_on IS NOT NULL)::int AS "absentLeavers",
+       EXISTS (SELECT 1 FROM public.profit_distributions d WHERE d.profit_year = EXTRACT(YEAR FROM m.meeting_date)::int) AS distributed
+     FROM public.meetings m WHERE m.id = $1`,
+    [id],
+  );
+  if (!r) return null;
+  const f: MeetingFigures = {
+    payers: Number(r.payers), savings: Number(r.savings), bankProfit: Number(r.bankProfit), bankCharges: Number(r.bankCharges),
+    absent: Number(r.absent), absentLeavers: Number(r.absentLeavers), distributed: !!r.distributed,
+  };
+  return f.payers || f.bankProfit || f.bankCharges || f.absent ? f : null;
+}
+
 export function useMeetings() {
   const [meetings, setMeetings] = useState<DbMeeting[]>([]);
   const [upcomingMeetings, setUpcomingMeetings] = useState<DbUpcomingMeeting[]>([]);
@@ -103,7 +144,20 @@ export function useMeetings() {
 
   const deleteMeeting = async (id: string) => {
     try {
-      await dbQuery('DELETE FROM public.meetings WHERE id=$1', [id]);
+      // The same checks as meetingFigures, in the statement itself.
+      const rows = await dbQuery<{ id: string }>(
+        `DELETE FROM public.meetings m WHERE m.id = $1
+           AND NOT EXISTS (SELECT 1 FROM public.monthly_contributions c WHERE c.meeting_id = m.id AND c.amount <> 0)
+           AND NOT EXISTS (SELECT 1 FROM public.bank_profits b WHERE b.meeting_id = m.id)
+           AND NOT EXISTS (SELECT 1 FROM public.account_charges a WHERE a.meeting_id = m.id)
+           AND NOT EXISTS (SELECT 1 FROM public.attendance a WHERE a.meeting_id = m.id AND NOT a.present AND NOT a.on_leave AND NOT a.out_of_station)
+         RETURNING m.id`,
+        [id],
+      );
+      if (!rows.length) {
+        toast({ title: "Not deleted", description: "This meeting has money or absences recorded, so deleting it would change the figures.", variant: "destructive" });
+        return false;
+      }
       toast({ title: "Meeting Deleted", description: "Meeting has been removed." });
       await fetchMeetings();
       return true;

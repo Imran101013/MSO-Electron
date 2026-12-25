@@ -25,7 +25,7 @@ import { awayMarks, type AwayMark } from "@/lib/awayMarks";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DatePicker } from "@/components/ui/date-picker";
-import { useMeetings, DbMeeting, DbUpcomingMeeting } from "@/hooks/useMeetings";
+import { meetingFigures, useMeetings, DbMeeting, DbUpcomingMeeting, type MeetingFigures } from "@/hooks/useMeetings";
 import { dbQuery } from "@/lib/db";
 import { useMembers } from "@/hooks/useMembers";
 import { parseLocalDate } from "@/hooks/useLoans";
@@ -103,6 +103,8 @@ export default function Meetings() {
   const [viewMeetingId, setViewMeetingId] = useState<string | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [meetingToDelete, setMeetingToDelete] = useState<DbMeeting | null>(null);
+  // What stops that meeting being deleted (null: nothing, so the dialog asks to confirm).
+  const [deleteBlock, setDeleteBlock] = useState<MeetingFigures | null>(null);
   const [upcomingToDelete, setUpcomingToDelete] = useState<DbUpcomingMeeting | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Which WhatsApp share is being prepared: Share Latest Meeting, or the one in Meeting Details.
@@ -271,6 +273,16 @@ export default function Meetings() {
     setIsSubmitting(true);
     await addUpcomingMeeting({ meeting_date: format(data.date, "yyyy-MM-dd"), meeting_time: data.time, venue: data.venue });
     setIsSubmitting(false); setIsScheduleOpen(false); scheduleForm.reset();
+  };
+
+  const handleDeleteClick = async (meeting: DbMeeting) => {
+    try {
+      setDeleteBlock(await meetingFigures(meeting.id));
+      setMeetingToDelete(meeting);
+      setDeleteDialogOpen(true);
+    } catch (err) {
+      toast.error("Unable to check the meeting", { description: err instanceof Error ? err.message : String(err) });
+    }
   };
 
   // Same record the WhatsApp message is built from, so the dialog and the message always agree.
@@ -1230,10 +1242,7 @@ export default function Meetings() {
                                 size="icon"
                                 className="h-7 w-7 text-destructive hover:bg-destructive-soft hover:text-destructive"
                                 aria-label={`Delete the meeting of ${formatDay(meeting.meeting_date, settings)}`}
-                                onClick={() => {
-                                  setMeetingToDelete(meeting);
-                                  setDeleteDialogOpen(true);
-                                }}
+                                onClick={() => handleDeleteClick(meeting)}
                               >
                                 <Trash2 />
                               </Button>
@@ -1251,6 +1260,40 @@ export default function Meetings() {
       </Card>
 
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+        {deleteBlock && meetingToDelete ? (
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle>This meeting can't be deleted</AlertDialogTitle>
+            <AlertDialogDescription>
+              Deleting the meeting of <span className="figure font-semibold text-foreground">{formatDay(meetingToDelete.meeting_date, settings)}</span> would change the figures or leave its money without a meeting. It has:
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-3 text-body-md text-foreground">
+            <ul className="list-disc space-y-1 pl-5">
+              {deleteBlock.payers > 0 && <li>savings of <span className="figure">{settings.currency} {formatAmount(deleteBlock.savings)}</span> from {deleteBlock.payers} member{deleteBlock.payers === 1 ? "" : "s"}</li>}
+              {deleteBlock.bankProfit > 0 && <li>bank profit of <span className="figure">{settings.currency} {formatAmount(deleteBlock.bankProfit)}</span></li>}
+              {deleteBlock.bankCharges > 0 && <li>bank charges of <span className="figure">{settings.currency} {formatAmount(deleteBlock.bankCharges)}</span></li>}
+              {deleteBlock.absent > 0 && <li>{deleteBlock.absent} member{deleteBlock.absent === 1 ? "" : "s"} marked absent, each with an absence charge</li>}
+            </ul>
+            <p className="text-body-sm text-muted-foreground">
+              {deleteBlock.distributed
+                ? `The ${meetingToDelete.meeting_date.slice(0, 4)} profit has been distributed from these records, so they are closed.`
+                : deleteBlock.absentLeavers > 0
+                  ? "A member marked absent here has left MSO and was charged for it when they were settled, so the meeting has to stay."
+                  : `If the meeting was entered by mistake, ${[
+                      (deleteBlock.payers > 0 || deleteBlock.bankProfit > 0 || deleteBlock.bankCharges > 0) && "undo its money in the Audit Log",
+                      deleteBlock.absent > 0 && "change the absent marks in the meeting's details (Edit)",
+                    ].filter(Boolean).join(", and ")}. It can be deleted after that.`}
+            </p>
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Close</AlertDialogCancel>
+            {!deleteBlock.distributed && deleteBlock.absentLeavers === 0 && (deleteBlock.payers > 0 || deleteBlock.bankProfit > 0 || deleteBlock.bankCharges > 0) && (
+              <AlertDialogAction onClick={() => navigate("/audit-log")}>Open Audit Log</AlertDialogAction>
+            )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+        ) : (
         <AlertDialogContent className="max-w-md">
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Meeting</AlertDialogTitle>
@@ -1263,7 +1306,7 @@ export default function Meetings() {
               ) : (
                 "this meeting"
               )}
-              ? This action cannot be undone.
+              ? It has no money or absences recorded, so no figures change. Its agenda, decisions and attendance are removed, and this can't be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1282,6 +1325,7 @@ export default function Meetings() {
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
+        )}
       </AlertDialog>
 
       <AlertDialog

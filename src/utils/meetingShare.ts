@@ -196,8 +196,9 @@ export function formatMeetingMessage(record: MeetingRecord, settings: ShareSetti
     savingsRows.some((r) => isAbsent(r.memberId)) && "(A) absent",
   ].filter(Boolean).join(" · ");
 
-  const out: string[] = [...letterhead(settings, "Monthly Meeting Record"), `📅 ${longDate(meeting.meeting_date)}`];
-  if (record.venue) out.push(`📍 ${record.venue}`);
+  // Words, not emoji: WhatsApp draws every calendar emoji with a fixed date on it ("FEB 24").
+  const out: string[] = [...letterhead(settings, "Monthly Meeting Record"), `Date: ${longDate(meeting.meeting_date)}`];
+  if (record.venue) out.push(`Venue: ${record.venue}`);
 
   out.push("", heading("Agenda"), meeting.agenda?.trim() || "-");
   if (meeting.decisions?.trim()) out.push("", heading("Decisions"), meeting.decisions.trim());
@@ -240,8 +241,8 @@ export function formatMeetingMessage(record: MeetingRecord, settings: ShareSetti
 
   if (next) {
     const time = formatTime(next.meeting_time, settings);
-    out.push("", heading("Next meeting"), `📅 ${longDate(next.meeting_date)}${time ? ` · ${time}` : ""}`);
-    if (next.venue) out.push(`📍 ${next.venue}`);
+    out.push("", heading("Next meeting"), `Date: ${longDate(next.meeting_date)}${time ? ` · ${time}` : ""}`);
+    if (next.venue) out.push(`Venue: ${next.venue}`);
   }
 
   out.push(...footer("Prepared from the MSO meeting record."));
