@@ -43,21 +43,21 @@ export default function StatCard({ title, value, icon: Icon, trend, trendUp, not
   return (
     <article
       className={cn(
-        "ledger-sheet flex h-full flex-col justify-between gap-2 rounded-lg border p-4 text-card-foreground",
+        "ledger-sheet flex h-full flex-col justify-between gap-1 rounded-lg border p-4 text-card-foreground",
         tinted(danger ? "rose" : color),
         bgColor,
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold uppercase leading-[15px] tracking-wider text-tone-ink">{title}</span>
+        <span className="text-[10px] font-semibold uppercase leading-[15px] tracking-wider text-tone-ink">{title}</span>
         {/* The tile stands out of the caption's line without making it taller. */}
         <span aria-hidden className="-my-1.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-tone/15">
-          <Icon className={cn("h-4 w-4", (!danger && textOnly(iconColor)) || "text-tone")} />
+          <Icon className={cn("h-3 w-3", (!danger && textOnly(iconColor)) || "text-tone")} />
         </span>
       </div>
       <p
         className={cn(
-          "figure break-words font-headline text-headline-lg",
+          "figure break-words font-headline text-[20px]",
           danger || valueTone === "danger" ? "text-destructive" : valueTone === "success" ? "text-success" : "text-foreground",
         )}
       >

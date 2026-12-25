@@ -13,6 +13,7 @@ import {
   Tooltip,
   XAxis,
   YAxis,
+  type RectangleProps,
   type TooltipProps,
 } from "recharts";
 import { useMembers } from "@/hooks/useMembers";
@@ -54,6 +55,20 @@ function niceTicks(max: number, count = 4) {
 const axisTick = { fontSize: 11, fontFamily: "Encode Sans", fill: "hsl(var(--muted-foreground))" };
 // Month names under the bars are small labels (label-sm), as in the ledger's column heads.
 const monthTick = { ...axisTick, fontWeight: 600 };
+
+/** A month-end balance with its change from the month before, for the Dashboard's balance bars. */
+interface BalanceBarPoint extends BalancePoint {
+  change: number | null;
+  previousDate: string | null;
+  direction: "up" | "down" | "flat";
+}
+
+const balanceBarFill = (direction: BalanceBarPoint["direction"]) =>
+  direction === "up"
+    ? "hsl(var(--success))"
+    : direction === "down"
+      ? "hsl(var(--destructive))"
+      : "hsl(var(--t))";
 
 /** A link in a panel's head or foot ("View all →"). */
 const panelLink = "whitespace-nowrap rounded-sm text-[11px] font-semibold text-tone-ink hover:underline";
@@ -148,6 +163,25 @@ export default function Dashboard() {
     const pad = (hi - lo) * 0.12 || Math.abs(hi) * 0.05 || 1;
     return [lo - pad, hi + pad];
   }, [balanceTrend]);
+
+  // Each bar's rise or fall from the month before: green for a rise, rose for a decrease,
+  // the card's own navy for the starting point and for months with no change.
+  const balanceBars = useMemo<BalanceBarPoint[]>(
+    () =>
+      balanceTrend.map((point, i) => {
+        const previous = i > 0 ? balanceTrend[i - 1] : null;
+        const change = previous ? point.cash - previous.cash : null;
+        return {
+          ...point,
+          change,
+          previousDate: previous?.date ?? null,
+          direction: change === null || change === 0 ? "flat" : change > 0 ? "up" : "down",
+        };
+      }),
+    [balanceTrend],
+  );
+  const balanceRises = balanceBars.filter((p) => p.direction === "up").length;
+  const balanceFalls = balanceBars.filter((p) => p.direction === "down").length;
 
   // Calculate active loans (remaining amount)
   const activeLoans = useMemo(() => {
@@ -277,11 +311,11 @@ export default function Dashboard() {
       <section className="grid grid-cols-12 items-stretch gap-4" aria-label="Key balances">
         {/* The balance, then a bar chart of it at each month end over the last 12 months filling the
             card (it stretches to the slips' height), and how much it has moved in that time. */}
-        <article className={cn("ledger-sheet col-span-12 flex flex-col gap-3 rounded-lg border p-5 text-card-foreground lg:col-span-5", tinted("navy"))}>
-          <div className="flex items-start justify-between gap-2">
+        <article className={cn("ledger-sheet col-span-12 flex flex-col gap-1 rounded-lg border p-5 text-card-foreground lg:col-span-5", tinted("navy"))}>
+          <div className="flex items-start justify-between gap-1">
             <div>
               <p className="text-label-sm uppercase tracking-wider text-tone-ink">Total Savings (bank balance)</p>
-              <p className="figure mt-1 font-display text-display-lg text-foreground">
+              <p className="figure mt-1 font-display text-[20px] text-foreground">
                 <CountUp value={isLoading || savingsLoading ? "—" : totalSavings.toLocaleString()} duration={1100} />
               </p>
               <p className="figure text-body-sm text-muted-foreground">As at {today}</p>
@@ -293,25 +327,39 @@ export default function Dashboard() {
 
           {!savingsLoading && balanceTrend.length > 1 && (
             <div className="flex min-h-[80px] flex-1 flex-col gap-1">
-              <p className="text-body-sm text-muted-foreground">Balance at each month end, last 12 months</p>
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                <p className="text-body-sm text-muted-foreground">Balance at each month end, last 12 months</p>
+                {/* <p className="flex items-center gap-2.5 text-label-sm text-muted-foreground" aria-label="Green ▲ rise, rose ▼ decrease">
+                  <span className="flex items-center gap-1"><span aria-hidden className="h-2 w-2 rounded-[1px] bg-success" />▲ Rise</span>
+                  <span className="flex items-center gap-1"><span aria-hidden className="h-2 w-2 rounded-[1px] bg-destructive" />▼ Decrease</span>
+                </p> */}
+              </div>
               <div
                 role="img"
-                aria-label={`Bank balance from ${balanceTrend[0].cash.toLocaleString()} on ${format(parseLocalDate(balanceTrend[0].date), settings.dateFormat)} to ${totalSavings.toLocaleString()} today`}
+                aria-label={`Bank balance from ${balanceTrend[0].cash.toLocaleString()} on ${format(parseLocalDate(balanceTrend[0].date), settings.dateFormat)} to ${totalSavings.toLocaleString()} today; ${balanceRises} months up, ${balanceFalls} months down`}
                 className="relative min-h-14 flex-1"
               >
                 <div className="absolute inset-0">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={balanceTrend} margin={{ top: 6, right: 6, bottom: 0, left: 6 }}>
-                      <XAxis dataKey="date" hide />
+                    <BarChart data={balanceBars} margin={{ top: 14, right: 6, bottom: 0, left: 6 }}>
+                      <XAxis
+                        dataKey="date"
+                        tick={{ ...axisTick, fontSize: 10 }}
+                        tickFormatter={(d: string) => format(parseLocalDate(d), "MMM yy")}
+                        tickLine={false}
+                        axisLine={{ stroke: "hsl(var(--border))" }}
+                        interval="preserveStartEnd"
+                        minTickGap={12}
+                      />
                       <YAxis hide domain={balanceDomain} />
                       <Tooltip
                         cursor={{ fill: "hsl(var(--t))", fillOpacity: 0.12 }}
                         content={<BalanceTooltip dateFormat={settings.dateFormat} />}
                       />
-                      <Bar dataKey="cash" fill="hsl(var(--t))" radius={[2, 2, 0, 0]} maxBarSize={18} {...chartMotion(motion, 800, 250)} />
+                      <Bar dataKey="cash" shape={<BalanceBarShape />} maxBarSize={18} {...chartMotion(motion, 800, 250)} />
                       {/* Today, the figure above. */}
                       <ReferenceDot
-                        x={balanceTrend[balanceTrend.length - 1].date}
+                        x={balanceBars[balanceBars.length - 1].date}
                         y={totalSavings}
                         r={4}
                         fill="hsl(var(--t))"
@@ -760,10 +808,35 @@ function AttendanceTile({ label, count, className }: { label: string; count: num
   );
 }
 
-/** Hover card for the bank balance line: the balance first, then the day it is for. */
+/** One balance bar, coloured by its rise or fall from the month before and marked with ▲ / ▼. */
+function BalanceBarShape({ x, y, width, height, payload }: RectangleProps & { payload?: BalanceBarPoint }) {
+  if (x == null || y == null || width == null || height == null) return null;
+  const direction = payload?.direction ?? "flat";
+  const fill = balanceBarFill(direction);
+  return (
+    <g>
+      <rect x={x} y={y} width={width} height={Math.max(0, height)} rx={2} ry={2} fill={fill} />
+      {direction !== "flat" && height > 0 && (
+        <text
+          x={x + width / 2}
+          y={y - 5}
+          textAnchor="middle"
+          fontSize={9}
+          fontWeight={700}
+          fill={fill}
+          aria-hidden
+        >
+          {direction === "up" ? "▲" : "▼"}
+        </text>
+      )}
+    </g>
+  );
+}
+
+/** Hover card for the bank balance bars: the balance, the day it is for, and the month's change. */
 function BalanceTooltip({ active, payload, dateFormat }: TooltipProps<number, string> & { dateFormat: string }) {
   if (!active || !payload?.length) return null;
-  const point = payload[0].payload as BalancePoint;
+  const point = payload[0].payload as BalanceBarPoint;
   const d = parseLocalDate(point.date);
   const when =
     point.date === format(new Date(), "yyyy-MM-dd")
@@ -775,6 +848,19 @@ function BalanceTooltip({ active, payload, dateFormat }: TooltipProps<number, st
     <div className="rounded-md border border-border bg-popover px-3 py-2 text-body-sm shadow-md">
       <p className="figure font-semibold text-foreground">{point.cash.toLocaleString()}</p>
       <p className="text-muted-foreground">{when}</p>
+      {point.change !== null && (
+        <p
+          className={cn(
+            "figure mt-0.5 flex items-center gap-1 font-semibold",
+            point.change > 0 ? "text-success" : point.change < 0 ? "text-destructive" : "text-muted-foreground",
+          )}
+        >
+          <span aria-hidden>{point.direction === "up" ? "▲" : point.direction === "down" ? "▼" : "—"}</span>
+          {point.change === 0
+            ? "No change"
+            : `${Math.abs(point.change).toLocaleString()} ${point.direction === "up" ? "rise" : "decrease"} from ${point.previousDate ? format(parseLocalDate(point.previousDate), dateFormat) : "the month before"}`}
+        </p>
+      )}
     </div>
   );
 }

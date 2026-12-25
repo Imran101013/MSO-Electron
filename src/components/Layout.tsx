@@ -185,8 +185,8 @@ export default function Layout({ children }: LayoutProps) {
 
         {/* The developer's credit, on every screen: a navy card bound in the seal's gold, the name
             in the heading face. Navy whatever page is open, like the brand above. */}
-        <SidebarFooter>
-          <div className="tone-navy rounded-md border border-l-[7px] border-tone-line border-l-seal-gold bg-sidebar-primary px-3 py-2.5">
+        <SidebarFooter className="flex-row items-center gap-2 border border-l-[7px] border-tone-line border-l-seal-gold p-2 bg-sidebar-primary">
+          <div>
             <p className="text-[10px] font-semibold uppercase leading-[14px] tracking-wider text-white">
               Designed &amp; Developed by
             </p>
