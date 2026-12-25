@@ -24,7 +24,7 @@ type NavItem = { name: string; href: string; icon: LucideIcon };
 // in a tinted box so they stand out (`entry`); then the pages for viewing and occasional work.
 const navSections: { label: string; entry?: boolean; items: NavItem[] }[] = [
   {
-    label: "Home",
+    label: "",
     items: [{ name: "Dashboard", href: "/", icon: LayoutDashboard }],
   },
   {
@@ -104,11 +104,15 @@ export default function Layout({ children }: LayoutProps) {
     <SidebarProvider>
       <Sidebar className="border-r border-sidebar-border">
         {/* The brand: the seal, MSO and the organisation's name, on the header's 52px line. */}
-        <SidebarHeader className="flex-row items-center gap-3 border-b border-sidebar-border p-4">
+        <SidebarHeader className="flex-row items-center gap-3 border-b border-sidebar-border p-3 bg-sidebar-primary">
           <MsoMark className="nav-enter-brand h-14 w-14 shrink-0 rounded-full border border-sidebar-border" />
           <div className="nav-enter-brand min-w-0">
-            <p className="font-bold text-title-md leading-tight text-primary">MSO</p>
-            <p className="truncate text-md font-semibold text-muted-foreground">Mogh Students <br></br>Organisation</p>
+            <p className="truncate text-md font-semibold text-seal-gold">
+              Mogh Students <br></br>Organisation
+            </p>
+            <p className="text-[11px] leading-[15px] text-white">
+              Est. 2005
+            </p>
           </div>
         </SidebarHeader>
 
@@ -118,13 +122,16 @@ export default function Layout({ children }: LayoutProps) {
               key={section.label}
               className={cn(
                 "gap-1 p-0",
-                section.entry && "tone-navy rounded-lg border border-sidebar-border/80 bg-muted/70 p-2",
+                section.entry &&
+                  "tone-navy rounded-lg border border-sidebar-border/80 bg-muted/70 p-2",
               )}
             >
               <SidebarGroupLabel
                 className={cn(
                   "h-auto rounded-none text-[11px] font-semibold uppercase leading-[15px] tracking-wider",
-                  section.entry ? "px-1.5 pb-1 text-primary" : "px-2.5 text-muted-foreground",
+                  section.entry
+                    ? "px-1.5 pb-1 text-primary"
+                    : "px-2.5 text-muted-foreground",
                 )}
               >
                 {section.label}
@@ -136,20 +143,34 @@ export default function Layout({ children }: LayoutProps) {
                     return (
                       // Each page in its own colour: its icon, its hover tint, and the open page
                       // as a solid row of the colour with white text.
-                      <SidebarMenuItem key={item.name} className={toneClass(areaTone(item.href))}>
+                      <SidebarMenuItem
+                        key={item.name}
+                        className={toneClass(areaTone(item.href))}
+                      >
                         <SidebarMenuButton
                           asChild
                           isActive={isActive}
                           className={cn(
                             "h-auto gap-2.5 rounded-sm py-1.5 text-[13px] leading-[18px] transition-colors duration-100",
-                            section.entry ? "px-2 font-semibold" : "px-2.5 font-normal",
+                            section.entry
+                              ? "px-2 font-semibold"
+                              : "px-2.5 font-normal",
                             "text-sidebar-foreground hover:bg-tone-wash hover:text-tone-ink",
                             "data-[active=true]:bg-tone-fill data-[active=true]:font-semibold data-[active=true]:text-white",
                             "data-[active=true]:hover:bg-tone-fill data-[active=true]:hover:text-white",
                           )}
                         >
-                          <Link to={item.href} aria-current={isActive ? "page" : undefined}>
-                            <item.icon aria-hidden className={cn("!size-[18px] shrink-0", isActive ? "text-white" : "text-tone")} />
+                          <Link
+                            to={item.href}
+                            aria-current={isActive ? "page" : undefined}
+                          >
+                            <item.icon
+                              aria-hidden
+                              className={cn(
+                                "!size-[18px] shrink-0",
+                                isActive ? "text-white" : "text-tone",
+                              )}
+                            />
                             <span>{item.name}</span>
                           </Link>
                         </SidebarMenuButton>
@@ -164,17 +185,15 @@ export default function Layout({ children }: LayoutProps) {
 
         {/* The developer's credit, on every screen: a navy card bound in the seal's gold, the name
             in the heading face. Navy whatever page is open, like the brand above. */}
-        <SidebarFooter className="gap-2 border-t border-sidebar-border p-3">
+        <SidebarFooter>
           <div className="tone-navy rounded-md border border-l-[3px] border-tone-line border-l-seal-gold bg-tone-soft px-3 py-2.5">
-            <p className="text-[10px] font-semibold uppercase leading-[14px] tracking-wider text-tone-sub">Designed &amp; Developed by</p>
-            <div className="mt-1.5 flex items-center gap-2">
-              <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-sm bg-tone-fill text-seal-gold">
-                <Code2 className="h-2 w-2" aria-hidden />
-              </span>
-              <p className="min-w-0 truncate font-headline text-md font-bold text-tone-ink">Imran Uddin</p>
-            </div>
+            <p className="text-[10px] font-semibold uppercase leading-[14px] tracking-wider text-tone-sub">
+              Designed &amp; Developed by
+            </p>
+            <p className="mt-1 min-w-0 truncate font-headline text-[14px] font-bold leading-tight text-tone-ink">
+              Imran Uddin
+            </p>
           </div>
-          <p className="px-1 text-[11px] leading-[15px] text-muted-foreground">Local ledger · Est. 2005</p>
         </SidebarFooter>
       </Sidebar>
 
@@ -196,15 +215,23 @@ export default function Layout({ children }: LayoutProps) {
               title={`Switch to ${dark ? "light" : "dark"} mode`}
               aria-label={`Switch to ${dark ? "light" : "dark"} mode`}
             >
-              {dark ? <Sun className="h-[18px] w-[18px]" aria-hidden /> : <Moon className="h-[18px] w-[18px]" aria-hidden />}
+              {dark ? (
+                <Sun className="h-[18px] w-[18px]" aria-hidden />
+              ) : (
+                <Moon className="h-[18px] w-[18px]" aria-hidden />
+              )}
             </button>
 
             <div className="flex items-center gap-2 border-l border-border pl-2 pr-1">
               <MsoMark className="h-6 w-6 shrink-0 rounded-full" />
               <div className="hidden leading-tight sm:block">
-                <p className="text-[11px] font-semibold leading-[15px] text-foreground">{displayName}</p>
+                <p className="text-[11px] font-semibold leading-[15px] text-foreground">
+                  {displayName}
+                </p>
                 {user?.fullName && (
-                  <p className="font-mono text-xs text-muted-foreground">{user.email}</p>
+                  <p className="font-mono text-xs text-muted-foreground">
+                    {user.email}
+                  </p>
                 )}
               </div>
             </div>

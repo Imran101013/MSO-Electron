@@ -298,6 +298,25 @@ export function formatMemberSummary(record: MemberRecord, settings: Pick<Setting
     `Assalam-o-Alaikum *${member.name}*,`,
     `Here is your MSO account as at *${today}*.`,
     "",
+    heading("At a glance"),
+  ];
+
+  const attendancePct = record.recordedMeetings
+    ? `${Math.round((record.attended / record.recordedMeetings) * 100)}% (${record.attended}/${record.recordedMeetings} meetings)`
+    : "No attendance recorded";
+  out.push(
+    `Savings balance: *${num(record.savingsBalance)}*`,
+    `Loan outstanding: *${num(record.loanOutstanding)}*${record.openLoans ? ` (${plural(record.openLoans, "open loan")})` : ""}`,
+    `Attendance: *${attendancePct}*`,
+  );
+  if (record.lastDividend) {
+    const d = record.lastDividend;
+    const share = d.ratio !== null ? `, ${(d.ratio * 100).toFixed(2)}% share` : "";
+    out.push(`Last dividend: *${num(d.amount)}*${d.year ? ` (${d.year})` : ""}${share}`);
+  }
+
+  out.push(
+    "",
     heading("Savings"),
     figureBlock([
       { label: "Contributions", amount: record.contributionsTotal },
@@ -312,11 +331,10 @@ export function formatMemberSummary(record: MemberRecord, settings: Pick<Setting
       "rule",
       { label: "Balance", amount: record.savingsBalance, sign: "=" },
     ]),
-  ];
+  );
   if (record.lastDividend) {
     const d = record.lastDividend;
-    const share = d.ratio !== null ? ` (${(d.ratio * 100).toFixed(2)}% share)` : "";
-    out.push(`Last dividend: ${num(d.amount)}${d.year ? ` for ${d.year}` : ""}, credited on ${date(d.date)}${share}`);
+    out.push(`Last dividend credited on ${date(d.date)}${d.year ? ` for ${d.year}` : ""}.`);
   }
 
   // Savings year by year, oldest first: what came in, what went out and the balance at the year's end.
@@ -325,33 +343,43 @@ export function formatMemberSummary(record: MemberRecord, settings: Pick<Setting
   if (byYear.size > 0) {
     out.push("", heading("Savings by year"));
     const bf = record.savings.find((s) => s.kind === "opening");
-    if (bf) out.push(`Brought forward from the paper registers on ${date(bf.date)}: ${num(bf.amount)}`);
+    if (bf) out.push(`Brought forward (${date(bf.date)}): ${num(bf.amount)}`);
     for (const [year, rows] of byYear) {
       const into = rows.reduce((t, s) => (s.amount > 0 ? t + s.amount : t), 0);
       const outOf = rows.reduce((t, s) => (s.amount < 0 ? t - s.amount : t), 0);
-      out.push(`*${year}*: +${num(into)} in, −${num(outOf)} out, balance ${num(rows[rows.length - 1].balance)}`);
+      out.push(`*${year}*`);
+      out.push(`In +${num(into)}  |  Out -${num(outOf)}  |  Balance ${num(rows[rows.length - 1].balance)}`);
     }
   }
 
-  // Each loan still owed, worked out as on the Loans page: lent + interest + charges − repaid.
+  // Each loan still owed, worked out as on the Loans page: lent + interest + charges - repaid.
   // A repayment the loan reflects but no dated payment explains (brought forward from before the
   // records began) is listed first, so the repayments add up to what was repaid.
   const repaymentsLine = (l: MemberLoan) => {
     const unitemised = Math.round((l.repaid - l.repayments.reduce((t, p) => t + p.amount, 0)) * 100) / 100;
     const items = [
       ...(unitemised > 0.005 ? [`${num(unitemised)} brought forward (not itemised)`] : []),
-      ...l.repayments.map((p) => `${date(p.date)} ${num(p.amount)}${p.fromSavings ? " (from your savings)" : ""}`),
+      ...l.repayments.map((p) => `${date(p.date)} - ${num(p.amount)}${p.fromSavings ? " (from your savings)" : ""}`),
     ];
-    return items.length ? `Repayments: ${items.join(", ")}` : "No repayments yet.";
+    if (!items.length) return ["Repayments: none yet."];
+    return ["Repayments:", ...items.map((it) => `- ${it}`)];
   };
+
   const open = record.loans.filter((l) => l.state !== "Paid");
   const paid = record.loans.filter((l) => l.state === "Paid");
-  if (open.length === 0) out.push("", heading("Loans"), paid.length ? "No loan outstanding." : "No loans taken.");
+
+  out.push("", heading("Loans"));
+  if (open.length === 0) {
+    out.push(paid.length ? "No loan outstanding." : "No loans taken.");
+  } else {
+    out.push(`Outstanding loans: *${plural(open.length, "loan")}* (total ${num(record.loanOutstanding)})`);
+  }
+
   for (const l of open) {
     const interest = Math.round((l.totalPayable - l.principal) * 100) / 100;
     out.push(
       "",
-      heading(`Loan of ${date(l.date)}`),
+      `*Loan taken on ${date(l.date)}*  |  ${l.state.toUpperCase()}`,
       figureBlock([
         { label: "Lent", amount: l.principal },
         ...(interest > 0.005 ? [{ label: `Interest (${l.interestRate}%)`, amount: interest, sign: "+" as const }] : []),
@@ -361,29 +389,30 @@ export function formatMemberSummary(record: MemberRecord, settings: Pick<Setting
         "rule",
         { label: "Outstanding", amount: l.remaining, sign: "=" },
       ]),
-      `For ${plural(l.termMonths, "month")} at ${l.interestRate}% flat interest, due by ${date(l.dueDate)}.`,
+      `Term: ${plural(l.termMonths, "month")} at ${l.interestRate}% flat interest`,
+      `Due by: ${date(l.dueDate)}`,
     );
     if (l.state === "Overdue") {
       const penalty = l.penaltyPerMonth > 0
-        ? `A late penalty of ${num(l.penaltyPerMonth)} is added for each further full month it stays unpaid.`
+        ? `Late penalty: ${num(l.penaltyPerMonth)} for each further full month unpaid.`
         : "Please repay it as soon as you can.";
-      out.push(`> ⚠️ *Overdue* since ${date(l.dueDate)} (${l.daysOverdue} days). ${penalty}`);
+      out.push(`Status: *OVERDUE* (${l.daysOverdue} days past due).`);
+      out.push(penalty);
     } else if (l.state === "Defaulted") {
-      out.push(`> ⚠️ *Defaulted*: marked by the committee${l.defaultedOn ? ` on ${date(l.defaultedOn)}` : ""}. The balance is still owed.`);
+      out.push(`Status: *DEFAULTED*${l.defaultedOn ? ` (marked on ${date(l.defaultedOn)})` : ""}. The balance is still owed.`);
     } else {
-      out.push(`${l.timeLeft ? `${l.timeLeft[0].toUpperCase()}${l.timeLeft.slice(1)}. ` : ""}Repay in any amounts before then.`);
+      out.push(`Status: Active${l.timeLeft ? ` (${l.timeLeft} left)` : ""}. Repay in any amounts before the due date.`);
     }
-    out.push(repaymentsLine(l));
+    out.push(...repaymentsLine(l));
   }
-  if (open.length > 1) out.push("", `*Total outstanding: ${num(record.loanOutstanding)}*`);
+
   if (paid.length) {
     out.push("", heading("Loans repaid"));
     for (const l of paid) {
       const last = l.repayments[l.repayments.length - 1];
-      out.push(
-        `*Loan of ${date(l.date)}*: ${num(l.principal)} lent at ${l.interestRate}% for ${plural(l.termMonths, "month")}; ${num(l.repaid)} repaid in full${last ? ` by ${date(last.date)}` : ""}.`,
-        repaymentsLine(l),
-      );
+      out.push(`*Loan of ${date(l.date)}*`);
+      out.push(`Lent ${num(l.principal)} at ${l.interestRate}% for ${plural(l.termMonths, "month")}  |  Repaid ${num(l.repaid)} in full${last ? ` by ${date(last.date)}` : ""}.`);
+      out.push(...repaymentsLine(l));
     }
   }
 
@@ -392,16 +421,17 @@ export function formatMemberSummary(record: MemberRecord, settings: Pick<Setting
     const away = [
       record.onLeaveMeetings ? `${record.onLeaveMeetings} on leave` : "",
       record.outMeetings ? `${record.outMeetings} out of station` : "",
-    ].filter(Boolean).join(" and ");
+    ].filter(Boolean).join(", ");
     out.push(
       record.recordedMeetings
-        ? `${record.attended} of ${record.recordedMeetings} meetings attended (${Math.round((record.attended / record.recordedMeetings) * 100)}%)${away ? `, not counting ${away}` : ""}`
-        : `No meetings counted: ${away}`,
+        ? `Attended: *${record.attended} of ${record.recordedMeetings}* meetings (${Math.round((record.attended / record.recordedMeetings) * 100)}%)`
+        : `No meetings counted.`,
     );
+    if (away) out.push(`Not counted as absent: ${away}.`);
     const on = (status: "absent" | "leave" | "out") => record.missed.filter((m) => m.status === status).map((m) => m.date);
-    if (on("absent").length) out.push(`Absent: ${dates(on("absent"))}`);
-    if (on("leave").length) out.push(`On leave: ${dates(on("leave"))}`);
-    if (on("out").length) out.push(`Out of station: ${dates(on("out"))}`);
+    if (on("absent").length) out.push(`Absent on: ${dates(on("absent"))}`);
+    if (on("leave").length) out.push(`On leave on: ${dates(on("leave"))}`);
+    if (on("out").length) out.push(`Out of station on: ${dates(on("out"))}`);
   } else {
     out.push("No attendance recorded yet.");
   }
@@ -412,7 +442,9 @@ export function formatMemberSummary(record: MemberRecord, settings: Pick<Setting
     out.push(
       "",
       heading(leaving ? "Leaving MSO" : `Balance settled on ${date(p.date)}`),
-      ...(leaving ? [`You left MSO on ${date(p.date)}.`] : []),
+    );
+    if (leaving) out.push(`You left MSO on ${date(p.date)}.`);
+    out.push(
       figureBlock([
         { label: "Savings", amount: p.savingsBefore },
         ...(p.absenceCharge > 0.005 ? [{ label: "Absence charges", amount: p.absenceCharge, sign: "-" as const }] : []),
@@ -424,12 +456,12 @@ export function formatMemberSummary(record: MemberRecord, settings: Pick<Setting
       ]),
     );
     if (p.absenceCharge > 0.005) {
-      out.push(`Absence charges: ${p.absences && p.absenceFine ? `${plural(p.absences, "absence")} × ${num(p.absenceFine)}` : num(p.absenceCharge)}${p.absenceYear ? ` for ${p.absenceYear}${leaving ? " so far" : ""}` : ""}.`);
+      out.push(`Absence charges: ${p.absences && p.absenceFine ? `${plural(p.absences, "absence")} x ${num(p.absenceFine)}` : num(p.absenceCharge)}${p.absenceYear ? ` for ${p.absenceYear}${leaving ? " so far" : ""}` : ""}.`);
     }
     if (p.membershipCharge > 0.005) {
-      out.push(`Leaving charge: ${plural(p.membershipYears, "year")} in MSO × ${num(p.membershipRate)} (any part of a year counts as a whole year), into the reserve fund.`);
+      out.push(`Leaving charge: ${plural(p.membershipYears, "year")} in MSO x ${num(p.membershipRate)} (any part of a year counts as a whole year), into the reserve fund.`);
     }
-    if (p.chequeNo) out.push(`Cheque no. ${p.chequeNo}`);
+    if (p.chequeNo) out.push(`Cheque no.: ${p.chequeNo}`);
     if (p.loansOwed > 0.005) {
       const parts = [
         p.loanOffset > 0.005 ? `${num(p.loanOffset)} set off from your savings` : "",
@@ -440,6 +472,7 @@ export function formatMemberSummary(record: MemberRecord, settings: Pick<Setting
     }
     if (p.notes) out.push(`Note: ${p.notes}`);
   }
+
   if (record.leftOn) {
     if (record.savingsBalance > 0.005) out.push("", `*Still to be paid to you: ${num(record.savingsBalance)}*`);
     else if (record.savingsBalance < -0.005) out.push("", `*You owe MSO on your savings: ${num(-record.savingsBalance)}*`);

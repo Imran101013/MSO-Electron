@@ -301,7 +301,7 @@ export default function ProfitDistribution() {
     <div className="space-y-5">
       {/* Page head: the rule, then the year, its AGM date and whether its figures are saved */}
       <div className="ledger-head flex flex-wrap items-end justify-between gap-4 pb-3">
-        <div className="min-w-0 max-w-[25rem]">
+        <div className="min-w-0 max-w-[55rem]">
           <h1 className="font-headline text-headline-lg text-foreground">
             Profit Distribution
           </h1>
@@ -408,7 +408,10 @@ export default function ProfitDistribution() {
         className="grid grid-cols-12 gap-4 lg:items-start"
         aria-label={`Profit for ${selectedYear}`}
       >
-        <Card tone="plum" className="ledger-sheet col-span-12 flex flex-col overflow-hidden lg:col-span-7">
+        <Card
+          tone="plum"
+          className="ledger-sheet col-span-12 flex flex-col overflow-hidden lg:col-span-7"
+        >
           <div className="border-b border-border px-4 py-3">
             <CardTitle>{selectedYear} Profit Breakdown</CardTitle>
             <CardDescription>
@@ -511,10 +514,16 @@ export default function ProfitDistribution() {
             {(!saved || view.bankCharges > EPS) && (
               <Line
                 label="Less: bank charges"
-                value={view.bankCharges > EPS ? `−${amount(view.bankCharges)}` : amount(0)}
+                value={
+                  view.bankCharges > EPS
+                    ? `−${amount(view.bankCharges)}`
+                    : amount(0)
+                }
                 tone={view.bankCharges > EPS ? "danger" : undefined}
                 note={
-                  saved ? "SMS alerts and cheque books, taken by the bank" : (
+                  saved ? (
+                    "SMS alerts and cheque books, taken by the bank"
+                  ) : (
                     <>
                       SMS alerts (once a year) and cheque books, recorded with
                       the meeting at which they are reported (
@@ -635,15 +644,20 @@ export default function ProfitDistribution() {
               <span className="text-foreground">
                 Total {selectedYear} profit
               </span>
-              <span className={cn("figure", shortfall ? "text-destructive" : "text-success")}>
+              <span
+                className={cn(
+                  "figure",
+                  shortfall ? "text-destructive" : "text-success",
+                )}
+              >
                 {amount(view.totalProfit)}
               </span>
             </div>
             {shortfall && (
               <p className="mt-3 text-xs text-muted-foreground">
                 The bank charges are more than the rest of the {selectedYear}{" "}
-                profit, so the reserve fund pays the difference and there are
-                no dividends.
+                profit, so the reserve fund pays the difference and there are no
+                dividends.
               </p>
             )}
             {!saved && registers && (
@@ -694,10 +708,15 @@ export default function ProfitDistribution() {
           )}
         </Card>
 
-        <Card tone="gold" className="ledger-sheet col-span-12 flex flex-col overflow-hidden lg:col-span-5">
+        <Card
+          tone="gold"
+          className="ledger-sheet col-span-12 flex flex-col overflow-hidden lg:col-span-5"
+        >
           <div className="border-b border-border px-4 py-3">
             <CardTitle>
-              {shortfall ? "AGM Split" : `AGM Split (${view.reservePercent}% / ${membersPct}%)`}
+              {shortfall
+                ? "AGM Split"
+                : `AGM Split (${view.reservePercent}% / ${membersPct}%)`}
             </CardTitle>
             {saved ? (
               <CardDescription className="flex items-start gap-1.5">
@@ -724,12 +743,20 @@ export default function ProfitDistribution() {
           <div className="flex flex-1 flex-col gap-4 px-4 pb-4 pt-1">
             <div>
               <Line
-                label={shortfall ? "Reserve fund: pays the bank charges beyond the profit" : `Reserve fund (${view.reservePercent}%)`}
+                label={
+                  shortfall
+                    ? "Reserve fund: pays the bank charges beyond the profit"
+                    : `Reserve fund (${view.reservePercent}%)`
+                }
                 value={amount(view.reserve)}
                 tone={shortfall ? "danger" : "primary"}
               />
               <Line
-                label={shortfall ? "Members' dividends" : `Members' dividends (${membersPct}%)`}
+                label={
+                  shortfall
+                    ? "Members' dividends"
+                    : `Members' dividends (${membersPct}%)`
+                }
                 value={amount(view.pool)}
                 tone="success"
               />
@@ -776,13 +803,16 @@ export default function ProfitDistribution() {
                 <span className="figure text-foreground">
                   {plan.reservePercent}%
                 </span>{" "}
-                of the total{plan.fromRegisters ? " (Settings → Money rules)" : ""}; absence charge{" "}
-                <span className="figure text-foreground">
+                of the total profit
+                {plan.fromRegisters ? " (Settings → Money rules)" : ""}; absence
+                charge{" "}
+                {/* <span className="figure text-foreground">
                   {amount(absenceFine)}
-                </span>{" "}
-                for each meeting missed
-                {plan.fromRegisters ? `, the registers' rule for ${selectedYear} from the opening-balances file` : ""}, taken from the
-                member's savings at the AGM{plan.fromRegisters ? "" : " (Settings → Money rules)"}.
+                </span>{" "} */}
+                for each meeting missed, {""}
+                {/* {plan.fromRegisters ? `, the registers' rule for ${selectedYear} from the opening-balances file` : ""},  */}
+                taken from the member's savings at the AGM
+                {plan.fromRegisters ? "" : " (Settings → Money rules)"}.
               </p>
             )}
 
@@ -1055,7 +1085,8 @@ export default function ProfitDistribution() {
                             // paid the dividend afterwards with Settle balance.
                             <span className="block text-xs font-normal text-muted-foreground">
                               Left MSO {fmt(r.leftOn)}
-                              {r.leftOn === `${selectedYear}-12-31` && ", absence charges taken then"}
+                              {r.leftOn === `${selectedYear}-12-31` &&
+                                ", absence charges taken then"}
                             </span>
                           )}
                         </TableCell>
@@ -1158,7 +1189,12 @@ export default function ProfitDistribution() {
                     ? "Paid by the reserve fund (bank charges beyond the profit)"
                     : `To the reserve fund (${plan.reservePercent}%)`}
                 </dt>
-                <dd className={cn("figure font-semibold", plan.reserve < 0 ? "text-destructive" : "text-tone-ink")}>
+                <dd
+                  className={cn(
+                    "figure font-semibold",
+                    plan.reserve < 0 ? "text-destructive" : "text-tone-ink",
+                  )}
+                >
                   {amount(plan.reserve)}
                 </dd>
               </div>
@@ -1257,12 +1293,15 @@ export default function ProfitDistribution() {
             <AlertDialogDescription>
               {removingCharge && (
                 <>
-                  The {ACCOUNT_CHARGE_LABEL[removingCharge.kind].toLowerCase()} of{" "}
+                  The {ACCOUNT_CHARGE_LABEL[removingCharge.kind].toLowerCase()}{" "}
+                  of{" "}
                   <span className="figure font-semibold text-foreground">
                     {amount(removingCharge.amount)}
                   </span>{" "}
                   taken on{" "}
-                  <span className="figure">{fmt(removingCharge.chargedOn)}</span>{" "}
+                  <span className="figure">
+                    {fmt(removingCharge.chargedOn)}
+                  </span>{" "}
                   will no longer come off the {selectedYear} profit, and Total
                   Savings will go up by it.
                 </>

@@ -273,7 +273,7 @@ export default function SettingsPage() {
           <SettingRow
             holdHint
             label="Late penalty on loans"
-            help="Added for each full month after a loan's due date. A loan from the paper registers already past its due date at the cut-over is counted from the cut-over instead: the first month after it is the first charged."
+            help="Added for each full month after a loan's due date. the penalty is part of the year's profit."
             htmlFor="latePenaltyPerMonth"
             error={errors.latePenaltyPerMonth?.message}
             hint={was("latePenaltyPerMonth", `${money(settings.latePenaltyPerMonth)} a month`)}
@@ -289,7 +289,7 @@ export default function SettingsPage() {
           <SettingRow
             holdHint
             label="Absence penalty"
-            help={`Taken from a member's savings at the July AGM for each meeting of the year they were marked absent at. The charges are part of the year's profit.${registersYear ? ` ${registersYear}, the last year kept on paper, is charged at the rate entered in the opening-balances file.` : ""}`}
+            help={`Taken from a member's savings at the July AGM for each meeting of the year they were marked absent at. The charges are part of the year's profit.`}
             htmlFor="absencePenaltyPerMeeting"
             error={errors.absencePenaltyPerMeeting?.message}
             hint={was("absencePenaltyPerMeeting", `${money(settings.absencePenaltyPerMeeting)} a meeting`)}
@@ -336,7 +336,7 @@ export default function SettingsPage() {
           <SettingRow
             holdHint
             label="Registration fee"
-            help="Paid in full by each new member when they are added, on their joining date, and credited to the reserve fund. It is not part of their savings and is not paid back when they leave. A former member who joins again pays it again. Members from the paper registers (joined on or before the cut-over) pay none. 0 charges no fee."
+            help="Paid in full by each new member when they are added, on their joining date, and credited to the reserve fund. It is not part of their savings and is not paid back when they leave. A former member who joins again pays it again."
             htmlFor="registrationFee"
             error={errors.registrationFee?.message}
             hint={was("registrationFee", settings.registrationFee > 0 ? `${money(settings.registrationFee)} a member` : "No fee")}
@@ -352,7 +352,7 @@ export default function SettingsPage() {
           <SettingRow
             holdHint
             label="Leaving charge per year in MSO"
-            help="Taken from the savings of a member who leaves MSO, for each year they were a member: from their joining date to the day they leave, and any part of a year counts as a whole year (10 years and 2 months is 11 years). It goes to the reserve fund. The same for everyone, with no maximum; members who have already left keep the charge they were settled with. 0 charges nothing."
+            help="Taken from the savings of a member who leaves MSO, for each year they were a member: from their joining date to the day they leave, and any part of a year counts as a whole year (10 years and 2 months is 11 years). It goes to the reserve fund."
             htmlFor="leavingChargePerYear"
             error={errors.leavingChargePerYear?.message}
             hint={was("leavingChargePerYear", settings.leavingChargePerYear > 0 ? `${money(settings.leavingChargePerYear)} a year` : "No charge")}

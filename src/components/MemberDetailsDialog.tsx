@@ -225,22 +225,25 @@ export default function MemberDetailsDialog({ memberId, open, onOpenChange, onCh
                 />
               </div>
 
-              {/* Personal details: one row on a wide window (user, 2026-12-13). The phone and CNIC keep
-                  their full width so the numbers never break; the others share the rest, the address
-                  most, and wrap onto a second line when long. */}
-              <dl
-                aria-label="Personal details"
-                className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border border-border bg-field p-3 sm:grid-cols-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_max-content_max-content_minmax(0,1fr)_minmax(0,1.8fr)]"
-              >
-                <Detail label="Father's name" value={record.member.father_name || "—"} />
-                <Detail label="Date of birth" value={record.member.dob ? `${day(record.member.dob)} (${ageFrom(record.member.dob)}\u00a0yrs)` : "—"} figure />
-                <Detail label="Member since" value={`${day(record.member.join_date)} · ${durationSince(record.member.join_date).replace(/ /g, "\u00a0")}`} figure />
-                <Detail label="Phone" value={record.member.phone || "—"} mono />
-                <Detail label="CNIC number" value={record.member.cnic || "—"} mono />
-                {/* Paid on joining into the reserve fund, so not in their savings; none for members from the paper registers. */}
-                <Detail label="Registration fee" value={record.registrationFee ? `${amount(record.registrationFee.amount)} · ${day(record.registrationFee.date)}` : "—"} figure />
-                <Detail label="Address" value={record.member.address || "—"} className="col-span-2 sm:col-span-3 lg:col-span-1" />
-              </dl>
+              {/* Personal details */}
+              <section className="overflow-hidden rounded-lg border border-border">
+                <div className="border-b border-border bg-ledger-wash px-4 py-2">
+                  <h3 className="text-[11px] font-semibold uppercase leading-[15px] tracking-wider text-muted-foreground">Personal details</h3>
+                </div>
+                <dl
+                  aria-label="Personal details"
+                  className="grid grid-cols-2 gap-x-6 gap-y-4 p-4 sm:grid-cols-3 lg:grid-cols-4"
+                >
+                  <Detail label="Father's name" value={record.member.father_name || "—"} />
+                  <Detail label="Date of birth" value={record.member.dob ? `${day(record.member.dob)} (${ageFrom(record.member.dob)}\u00a0yrs)` : "—"} figure />
+                  <Detail label="Member since" value={`${day(record.member.join_date)} · ${durationSince(record.member.join_date).replace(/ /g, "\u00a0")}`} figure />
+                  <Detail label="Phone" value={record.member.phone || "—"} mono />
+                  <Detail label="CNIC number" value={record.member.cnic || "—"} mono />
+                  {/* Paid on joining into the reserve fund, so not in their savings; none for members from the paper registers. */}
+                  <Detail label="Registration fee" value={record.registrationFee ? `${amount(record.registrationFee.amount)} · ${day(record.registrationFee.date)}` : "—"} figure />
+                  <Detail label="Address" value={record.member.address || "—"} className="col-span-2 sm:col-span-2 lg:col-span-2" />
+                </dl>
+              </section>
 
               {/* Records */}
               <Tabs defaultValue="savings">
@@ -507,8 +510,8 @@ function SummaryTile({ label, value, sub, tone, color }: { label: string; value:
 function Detail({ label, value, mono, figure, className }: { label: string; value: string; mono?: boolean; figure?: boolean; className?: string }) {
   return (
     <div className={cn("min-w-0", className)}>
-      <dt className="text-body-sm text-muted-foreground">{label}</dt>
-      <dd className={cn("break-words text-foreground", mono ? "font-mono text-mono-sm" : "text-label-lg", (mono || figure) && "figure")}>{value}</dd>
+      <dt className="text-[11px] font-semibold uppercase leading-[15px] tracking-wider text-muted-foreground">{label}</dt>
+      <dd className={cn("mt-1 break-words text-foreground", mono ? "font-mono text-mono-sm" : "text-label-lg", (mono || figure) && "figure")}>{value}</dd>
     </div>
   );
 }
