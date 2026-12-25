@@ -11,7 +11,6 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
@@ -31,6 +30,7 @@ import { backupAge, backupDatabase, restoreDatabase, useBackupStatus } from "@/l
 import { cn, timePattern } from "@/lib/utils";
 import type { Tone } from "@/lib/tones";
 import { ClearRecordsStrip, PaperRegistersCard } from "@/components/PaperRegisters";
+import UrduTextarea from "@/components/UrduTextarea";
 import CircularShareDialog from "@/components/CircularShareDialog";
 import { CIRCULAR_FIELDS, circularValues, type CircularMeeting } from "@/lib/circular";
 import { dbQuery } from "@/lib/db";
@@ -507,13 +507,11 @@ export default function SettingsPage() {
                 ))}
               </div>
             </div>
-            <Textarea
+            <UrduTextarea
               id="circularTemplate"
-              dir="rtl"
-              lang="ur"
               rows={8}
               className={cn(
-                "urdu min-h-40 max-h-[32rem] resize-y px-3 py-2 text-base leading-loose [field-sizing:content]",
+                "min-h-40 max-h-[32rem] resize-y px-3 py-2 text-base leading-loose [field-sizing:content]",
                 errors.circularTemplate && "border-destructive",
               )}
               {...circularField}

@@ -318,6 +318,11 @@
     font-variant-numeric: tabular-nums lining-nums;
     letter-spacing: 0;
   }
+  /* Single letters on the on-screen Urdu keyboard: Naskh, which stays inside a key. */
+  .urdu-key {
+    font-family: 'Segoe UI', Tahoma, system-ui, sans-serif;
+  }
+
   /* Urdu text (the meeting circular): a Nastaliq face where one is installed, else Segoe UI's Naskh. */
   .urdu {
     font-family: 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', 'Urdu Typesetting', 'Segoe UI', Tahoma, system-ui, sans-serif;

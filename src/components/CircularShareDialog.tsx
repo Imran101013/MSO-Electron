@@ -4,12 +4,12 @@ import { AlertTriangle, Copy, Loader2, MessageCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import UrduTextarea from "@/components/UrduTextarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useSettings } from "@/contexts/SettingsContext";
 import { dbQuery } from "@/lib/db";
 import { formatTime } from "@/lib/utils";
-import { fillCircular, unfilledFields, type CircularMeeting } from "@/lib/circular";
+import { CIRCULAR_FIELDS, circularValues, fillCircular, unfilledFields, type CircularMeeting } from "@/lib/circular";
 import { format } from "date-fns";
 
 type ShareResult = { opened?: "app" | "web"; copied?: boolean; error?: string };
@@ -57,6 +57,10 @@ export default function CircularShareDialog({ open, onOpenChange, template }: { 
     [format(dayOf(m.meeting_date), settings.dateFormat), formatTime(m.meeting_time, settings.timeFormat), m.venue].filter(Boolean).join(" · ");
 
   const missing = unfilledFields(text);
+  // Here the fields are already filled in, so the keyboard offers the meeting's details themselves.
+  const meeting = scheduled?.find((m) => m.id === meetingId);
+  const values = meeting ? circularValues(meeting, settings.dateFormat, settings.timeFormat) : {};
+  const inserts = CIRCULAR_FIELDS.flatMap((f) => (values[f.token] ? [{ label: f.label, text: values[f.token] }] : []));
 
   const copy = async () => {
     try {
@@ -119,14 +123,13 @@ export default function CircularShareDialog({ open, onOpenChange, template }: { 
               </div>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="circularText" className="text-label-sm font-semibold leading-[15px]">Circular</Label>
-                <Textarea
+                <UrduTextarea
                   id="circularText"
-                  dir="rtl"
-                  lang="ur"
+                  inserts={inserts}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
-                  rows={12}
-                  className="urdu resize-y text-base leading-loose"
+                  rows={9}
+                  className="resize-y text-base leading-loose"
                 />
               </div>
               {missing.length > 0 && (
@@ -142,7 +145,6 @@ export default function CircularShareDialog({ open, onOpenChange, template }: { 
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/50 px-5 py-3">
-          <span className="text-xs text-muted-foreground">WhatsApp opens with the circular typed in; you choose the group</span>
           <div className="flex gap-2">
             <Button type="button" variant="outline" onClick={copy} disabled={scheduled === null || !text.trim()}>
               <Copy /> Copy

@@ -20,6 +20,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import ViewReportButton from "@/components/ViewReportButton";
 import AmountsNote from "@/components/AmountsNote";
 import { thisYearToDate } from "@/utils/accounting";
+import UrduTextarea from "@/components/UrduTextarea";
 import AwayTag from "@/components/AwayTag";
 import { awayMarks, type AwayMark } from "@/lib/awayMarks";
 import { Badge } from "@/components/ui/badge";
@@ -684,7 +685,7 @@ export default function Meetings() {
                   <Clock /> Schedule Meeting
                 </Button>
               </DialogTrigger>
-              <DialogContent className="flex max-h-[92vh] max-w-[480px] flex-col gap-0 overflow-hidden p-0">
+              <DialogContent className="flex max-h-[92vh] max-w-xl flex-col gap-0 overflow-hidden p-0">
                 <div className="shrink-0 border-b border-border px-5 py-3.5 pr-14">
                   <DialogTitle>Schedule Upcoming Meeting</DialogTitle>
                   <DialogDescription>Set the date, time and venue of the next meeting.</DialogDescription>
@@ -730,7 +731,7 @@ export default function Meetings() {
                           <FormItem className="col-span-12 space-y-1">
                             <FormLabel className={FIELD_LABEL}>Venue</FormLabel>
                             <FormControl>
-                              <Textarea {...field} placeholder="Meeting venue…" className="resize-none" rows={3} />
+                              <UrduTextarea bilingual {...field} placeholder="Meeting venue…" className="resize-none" rows={3} />
                             </FormControl>
                             <FormMessage className="text-xs" />
                           </FormItem>
