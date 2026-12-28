@@ -34,7 +34,7 @@ const SELECT_SQL = `SELECT b.*, m.meeting_date::text AS meeting_date FROM public
 
 const day = (key: string) => `${key.slice(8, 10)}/${key.slice(5, 7)}/${key.slice(0, 4)}`;
 
-/** Why this bank profit can't be recorded, or null when it can. */
+/** Why this bank profit can't be recorded, or null when it can. It is saved with its meeting (saveMeeting in useMeetings.ts). */
 export async function bankProfitProblem(input: BankProfitInput, dateFormat: string): Promise<string | null> {
   if (!Number.isFinite(input.amount) || input.amount <= 0) return "Enter the bank profit as an amount above 0.";
   if (input.creditedOn > input.meetingDate) return `The bank must have credited it by the meeting date (${day(input.meetingDate)}).`;
@@ -47,18 +47,6 @@ export async function bankProfitProblem(input: BankProfitInput, dateFormat: stri
   const [done] = await dbQuery<{ n: number }>("SELECT COUNT(*)::int AS n FROM public.profit_distributions WHERE profit_year = $1", [input.profitYear]);
   if (Number(done?.n) > 0) return `The ${input.profitYear} profit has already been distributed, so no more bank profit can be added to it.`;
   return null;
-}
-
-/** Saves a bank profit against a meeting; refused if its year has been distributed in the meantime. */
-export async function addBankProfit(meetingId: string, input: BankProfitInput): Promise<boolean> {
-  const rows = await dbQuery<{ id: string }>(
-    `INSERT INTO public.bank_profits (meeting_id, amount, credited_on, profit_year)
-     SELECT $1, $2, $3, $4
-     WHERE NOT EXISTS (SELECT 1 FROM public.profit_distributions WHERE profit_year = $4)
-     RETURNING id`,
-    [meetingId, input.amount, input.creditedOn, input.profitYear],
-  );
-  return rows.length > 0;
 }
 
 /** Removes a bank profit recorded at a meeting, while its year hasn't been distributed. */

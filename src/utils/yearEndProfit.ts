@@ -13,13 +13,13 @@ import { savingsEffect, type Books } from "@/utils/accounting";
  *   before the split, so the reserve fund and the members bear them in the same shares as the profit.
  *   Should a year's charges be more than everything else, the reserve fund pays the difference and
  *   the members' dividends are nil.
- * - A fixed share of that total (Settings, 30%) goes to the reserve fund; the rest is shared among
+ * - A fixed share of that total (Settings, 15%) goes to the reserve fund; the rest is shared among
  *   members in proportion to their savings balance on 31 December (past dividends included), and
  *   each member's dividend is credited to their savings in full.
  * - Each member's absence charges are taken from their savings at the AGM, in full (user, 07/12/2026;
  *   before then they came off the dividend, never more than it, and any excess was waived). Because
- *   the charges are part of the total, they are in effect shared out again: 30% to the reserve and
- *   70% among all members. A member with no savings on 31 December gets no dividend and pays no charge.
+ *   the charges are part of the total, they are in effect shared out again: 15% to the reserve and
+ *   85% among all members. A member with no savings on 31 December gets no dividend and pays no charge.
  * - A member who left MSO during the year was charged for their absences so far when they left
  *   (utils/settlement.ts); those charges are part of the year's total too. A leaver gets a share of
  *   the year only if they completed it: they left on 31 December or later (user, 14/12/2026). One who

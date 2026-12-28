@@ -776,24 +776,6 @@ export default function ProfitDistribution() {
               )}
             </div>
 
-            {!saved && (
-              <p className="text-xs text-muted-foreground">
-                Reserve fund{" "}
-                <span className="figure text-foreground">
-                  {plan.reservePercent}%
-                </span>{" "}
-                of the total profit
-                {plan.fromRegisters ? " (Settings → Money rules)" : ""}; absence
-                charge{" "}
-                {/* <span className="figure text-foreground">
-                  {amount(absenceFine)}
-                </span>{" "} */}
-                for each meeting missed, {""}
-                {/* {plan.fromRegisters ? `, the registers' rule for ${selectedYear} from the opening-balances file` : ""},  */}
-                taken from the member's savings at the AGM
-                {plan.fromRegisters ? "" : " (Settings → Money rules)"}.
-              </p>
-            )}
 
             {blockers.length > 0 && (
               <ul className="space-y-1 rounded-sm border border-destructive/40 bg-destructive-soft/40 px-3 py-2 text-xs text-destructive dark:bg-card">

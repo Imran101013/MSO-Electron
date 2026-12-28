@@ -11,12 +11,12 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { ORGANIZATION_CONFIG } from "@/config/organization";
+import { DEFAULT_MEMBER_ADDRESS, ORGANIZATION_CONFIG } from "@/config/organization";
 import StatCard from "@/components/StatCard";
 import CountUp from "@/components/CountUp";
 import AmountsNote from "@/components/AmountsNote";
+import { useOnce } from "@/hooks/useOnce";
 
-const DEFAULT_MEMBER_ADDRESS = "Village Mogh, Tehsil & District Lower Chitral";
 import { useSettings } from "@/contexts/SettingsContext";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useAuth } from "@/contexts/AuthContext";
@@ -150,7 +150,7 @@ export default function Members() {
     }
   };
 
-  const onSubmit = async (data: MemberFormValues) => {
+  const onSubmit = useOnce(async (data: MemberFormValues) => {
     setIsSubmitting(true);
     const formData = {
       name: data.name, father_name: data.fatherName, cnic: data.cnic, phone: data.phone,
@@ -175,7 +175,7 @@ export default function Members() {
     setOpen(false);
     setEditingMember(null);
     setProfilePicturePreview("");
-  };
+  });
 
   const handleEdit = (member: DbMember) => {
     setEditingMember(member);

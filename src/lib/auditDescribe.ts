@@ -29,6 +29,7 @@ export interface EntryDescription {
 
 /** Where a change happened, in words (the filter on the Audit Log page uses the same names). */
 export const AUDIT_AREAS: Record<string, string> = {
+  members: "Members",
   monthly_contributions: "Contributions",
   attendance: "Attendance",
   loans: "Loans",
@@ -70,11 +71,16 @@ const isBankCharge = (r: Row) => r.transaction_type === "expense" && r.donor_nam
 
 const CHARGE_KIND: Record<string, string> = { sms: "SMS alert charges (once a year)", cheque_book: "Cheque book charge" };
 
-type Kind = "money" | "day" | "text" | "member" | "meeting" | "loan" | "attendance" | "loanStatus" | "reserveType" | "percent" | "months" | "number" | "yes" | "penaltyMonth" | "year" | "payoutKind" | "shortfall" | "cheque" | "chargeKind";
+type Kind = "money" | "day" | "text" | "member" | "meeting" | "loan" | "attendance" | "loanStatus" | "reserveType" | "percent" | "months" | "number" | "yes" | "penaltyMonth" | "year" | "payoutKind" | "shortfall" | "cheque" | "chargeKind" | "photo";
 /** [column, label, kind]. "attendance", "loan" and "year" are worked out from the row and the joins. */
 type Spec = [string, string, Kind];
 
 const FIELDS: Record<string, Spec[]> = {
+  members: [
+    ["name", "Name", "text"], ["father_name", "Father's name", "text"], ["cnic", "CNIC", "text"], ["phone", "Phone", "text"],
+    ["address", "Address", "text"], ["dob", "Date of birth", "day"], ["join_date", "Joining date", "day"], ["profile_picture", "Photo", "photo"],
+    ["is_opening", "Brought in from the paper registers", "yes"],
+  ],
   monthly_contributions: [
     ["member_id", "Member", "member"], ["amount", "Amount", "money"], ["meeting_id", "Meeting", "meeting"],
     ["contribution_date", "Date", "day"], ["notes", "Notes", "text"], ["is_opening", "Brought forward from the paper registers", "yes"],
@@ -163,6 +169,8 @@ export function describeEntry(e: AuditLogEntry, f: Format): EntryDescription {
       case "shortfall": return v ? SHORTFALL[text(v)] ?? text(v) : "";
       case "cheque": return num(v) < 0 ? `${money(-num(v))} received from the member` : money(v);
       case "chargeKind": return CHARGE_KIND[text(v)] ?? text(v);
+      // Kept as a fingerprint, not the picture (audit_member_fn in electron/main.cjs).
+      case "photo": return !v ? "" : e.action === "update" && row === after && before.profile_picture && before.profile_picture !== v ? "A new photo" : "Photo on record";
       default: return text(v);
     }
   };
@@ -183,6 +191,15 @@ export function describeEntry(e: AuditLogEntry, f: Format): EntryDescription {
   const say = (title: string, detail: string): EntryDescription => ({ title, detail, fields });
 
   switch (e.table_name) {
+    case "members": {
+      const who = `${text(r.name)}${text(r.father_name) ? ` (father's name ${text(r.father_name)})` : ""}`;
+      if (e.action === "update") {
+        const what = fields.map((x) => x.label).join(", ");
+        return say("Member details changed", `${who}${what ? `: ${what}` : ""}`);
+      }
+      if (removed) return say("Member deleted", `${who}, who joined on ${day(r.join_date)}`);
+      return say("Member added", `${who}, ${r.is_opening ? "brought in from the paper registers; joined" : "joined"} on ${day(r.join_date)}`);
+    }
     case "monthly_contributions": {
       if (r.is_opening) return say(removed ? "Opening savings removed" : "Opening savings", `${money(r.amount)} of ${memberShort}'s savings brought forward from the paper registers`);
       const what = `${money(r.amount)} from ${memberShort}${atMeeting(r) || ` on ${day(r.contribution_date)}`}`;

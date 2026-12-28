@@ -16,6 +16,9 @@ const OLDEST_TEMPLATE_VERSION = 3;
 // brought in before that cell existed (24/12/2026) counts at it. The same as
 // ORGANIZATION_CONFIG.REGISTERS_ABSENCE_PENALTY_PER_MEETING in the renderer.
 const REGISTERS_ABSENCE_FINE = 50;
+// The address of a member whose Address cell is left blank (user, 28/12/2026). The same as
+// DEFAULT_MEMBER_ADDRESS in src/config/organization.ts.
+const DEFAULT_MEMBER_ADDRESS = 'Village Mogh, Tehsil & District Lower Chitral';
 const OPENING_NOTE = 'Opening balance brought forward from the paper registers';
 const MEMBER_ROWS = 400;
 const LOAN_ROWS = 300;
@@ -90,7 +93,7 @@ async function writeTemplate(filePath, { cutoverDate, currency }) {
     ['', ''],
     ['What this file is for', `Type in each member's savings, every loan still unpaid, and the reserve fund exactly as they stand in the paper registers at the end of ${asAt}. The app starts its books from these figures; everything after ${asAt} is recorded in the app.`],
     ['', ''],
-    ['Members sheet', 'One row per member, including members with a zero balance. No two members may have the same name and father\'s name: loans are matched to members by the two together. Join date is the date the member joined (it can be years before the cut-over). Savings balance is everything the member has saved up to the cut-over date: all contributions plus any profit shares added to their account.'],
+    ['Members sheet', `One row per member, including members with a zero balance. No two members may have the same name and father's name: loans are matched to members by the two together. Leave Address blank: it is saved as ${DEFAULT_MEMBER_ADDRESS}. Type one only for a member who lives elsewhere. Join date is the date the member joined (it can be years before the cut-over). Savings balance is everything the member has saved up to the cut-over date: all contributions plus any profit shares added to their account.`],
     ['Open loans sheet', 'One row per loan that still had money owing at the cut-over date. Leave out loans already repaid in full. The member name and father\'s name must be written as on the Members sheet (capital letters and extra spaces don\'t matter). Interest is the interest charged on the loan as written in the register. Repaid so far is every repayment made up to the cut-over date. Penalties added so far are the late penalties already added to the loan in the register (blank if none). Outstanding is worked out for you: check it against the register. Write Yes under Defaulted for loans the committee has written off as defaulted; no late penalties are added to those after the cut-over date.'],
     ['Late loans', `A loan already past its due date (12 months after the loan date) at the end of ${asAt} has its late penalties counted in the app from ${asAt} instead of its due date: the first${firstMonth ? ` (for ${firstMonth})` : ''} is added on ${firstCharge} if anything is still owed at the end of the day before, and one more each month after that until everything owed is paid. Other loans are charged for each full month they stay unpaid after their own due date.`],
     ['Reserve sheet', `The reserve fund balance at the cut-over date, in ${currency}.`],
@@ -121,7 +124,7 @@ async function writeTemplate(filePath, { cutoverDate, currency }) {
     { header: "Father's name", width: 28 },
     // Text, so Excel keeps the 0 at the start of 03001234567.
     { header: 'Phone', width: 18, style: { numFmt: '@' } },
-    { header: 'Address', width: 36 },
+    { header: 'Address (only if not Village Mogh)', width: 36 },
     { header: 'Join date', width: 14, style: { numFmt: 'dd/mm/yyyy' } },
     { header: `Savings balance (${currency})`, width: 22, style: { numFmt: MONEY } },
     ...(Y ? [{ header: `Absences in ${Y}`, width: 14 }] : []),
@@ -349,14 +352,14 @@ async function importOpening(client, p) {
     if (row) {
       await client.query(
         `UPDATE public.members SET is_opening = true, name = $1, father_name = $2, phone = COALESCE($3, phone),
-           address = COALESCE($4, address), join_date = $5, total_budget = COALESCE(total_budget, 0) WHERE id = $6`,
-        [m.name, m.fatherName || '', m.phone, m.address, m.joinDate, row.id],
+           address = COALESCE($4, NULLIF(TRIM(address), ''), $7), join_date = $5, total_budget = COALESCE(total_budget, 0) WHERE id = $6`,
+        [m.name, m.fatherName || '', m.phone, m.address, m.joinDate, row.id, DEFAULT_MEMBER_ADDRESS],
       );
     } else {
       row = (await client.query(
         `INSERT INTO public.members (name, father_name, phone, address, join_date, total_budget, is_approved, is_opening)
          VALUES ($1,$2,$3,$4,$5,0,true,true) RETURNING id`,
-        [m.name, m.fatherName || '', m.phone, m.address, m.joinDate],
+        [m.name, m.fatherName || '', m.phone, m.address || DEFAULT_MEMBER_ADDRESS, m.joinDate],
       )).rows[0];
     }
     idByKey.set(k, row.id);

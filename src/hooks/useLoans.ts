@@ -330,13 +330,20 @@ export function useLoans() {
         return false;
       }
 
-      await dbQuery('INSERT INTO public.loan_installments (loan_id, amount, payment_date) VALUES ($1,$2,$3)', [formData.loan_id, formData.amount, formData.payment_date]);
-
-      // A payment of any amount reduces the balance owed (penalties included); at zero the loan is repaid.
-      await dbQuery(
-        "UPDATE public.loans SET remaining_amount = remaining_amount - $1, status = CASE WHEN remaining_amount - $1 <= 0.005 THEN 'paid' ELSE 'active' END WHERE id = $2",
-        [formData.amount, formData.loan_id]
+      // A payment of any amount reduces the balance owed (penalties included); at zero the loan is
+      // repaid. One statement, so the repayment and the balance are never saved without each other.
+      const saved = await dbQuery(
+        `WITH p AS (
+           INSERT INTO public.loan_installments (loan_id, amount, payment_date)
+           SELECT l.id, $2::numeric, $3::date FROM public.loans l WHERE l.id = $1
+           RETURNING loan_id, amount
+         )
+         UPDATE public.loans l SET remaining_amount = l.remaining_amount - p.amount,
+           status = CASE WHEN l.remaining_amount - p.amount <= 0.005 THEN 'paid' ELSE 'active' END
+         FROM p WHERE l.id = p.loan_id RETURNING l.id`,
+        [formData.loan_id, formData.amount, formData.payment_date]
       );
+      if (!saved.length) { toast({ title: "Error", description: "Loan not found", variant: "destructive" }); return false; }
       await syncLoanPenalties(formData.loan_id);
 
       toast({ title: "Payment Recorded", description: `Payment of ${settings.currency} ${formData.amount.toLocaleString()} has been recorded.` });

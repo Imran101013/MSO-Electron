@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { differenceInCalendarDays } from "date-fns";
 import { dbQuery } from "@/lib/db";
 import { onMeetingSaved } from "@/lib/events";
+import { readStoredSettings, SETTINGS_KEY } from "@/lib/storedSettings";
 import { useSettings, type Settings } from "@/contexts/SettingsContext";
 
 // When the last successful backup was made on this machine. Kept apart from the settings so
@@ -10,7 +11,23 @@ const LAST_BACKUP_KEY = "mso_last_backup_at";
 const BACKUP_MADE_EVENT = "backup:made";
 
 export type BackupResult = { canceled?: boolean; error?: string; success?: boolean; path?: string };
-type Bridge = { backupDatabase?: () => Promise<BackupResult>; restoreDatabase?: () => Promise<BackupResult> };
+type Bridge = {
+  backupDatabase?: () => Promise<BackupResult>;
+  restoreDatabase?: () => Promise<BackupResult>;
+  autoBackupStatus?: () => Promise<AutoBackupStatus>;
+  pickAutoBackupFolder?: () => Promise<AutoBackupStatus | { canceled: true }>;
+  openAutoBackupFolder?: () => Promise<{ error?: string }>;
+};
+
+/** The automatic daily backup (electron/autoBackup.cjs). */
+export interface AutoBackupStatus {
+  enabled: boolean;
+  folder: string;
+  lastAt: string | null;
+  lastFile: string | null;
+  /** Why the last one failed, or went to another folder; null when all is well. */
+  problem: string | null;
+}
 
 const bridge = () => (window as unknown as { electronAPI?: Bridge }).electronAPI;
 
@@ -40,10 +57,45 @@ export async function backupDatabase(): Promise<BackupResult> {
   return res ?? { error: "The backup did not complete." };
 }
 
+/** Replaces every record, and this computer's settings when the backup has them (those made since
+ *  28/12/2026 do). The window must be reloaded after. */
 export async function restoreDatabase(): Promise<BackupResult> {
   const api = bridge();
   if (!api?.restoreDatabase) return { error: "Restoring is available in the desktop app." };
-  return (await api.restoreDatabase()) ?? { error: "The restore did not complete." };
+  const res = (await api.restoreDatabase()) ?? { error: "The restore did not complete." };
+  if (res.success) {
+    const settings = await readStoredSettings().catch(() => null);
+    if (settings) localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  }
+  return res;
+}
+
+/** The automatic backup's state, looked at again each minute and when the window is returned to. */
+export function useAutoBackup() {
+  const [status, setStatus] = useState<AutoBackupStatus | null>(null);
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      bridge()?.autoBackupStatus?.().then((s) => { if (active) setStatus(s); }).catch(() => {});
+    };
+    load();
+    window.addEventListener("focus", load);
+    const timer = window.setInterval(load, 60_000);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", load);
+      window.clearInterval(timer);
+    };
+  }, []);
+  /** Asks for another folder and backs up into it; the new state, or null when nothing was picked. */
+  const pickFolder = async (): Promise<AutoBackupStatus | null> => {
+    const res = await bridge()?.pickAutoBackupFolder?.();
+    if (!res || "canceled" in res) return null;
+    setStatus(res);
+    return res;
+  };
+  const openFolder = async () => (await bridge()?.openAutoBackupFolder?.()) ?? {};
+  return { status, pickFolder, openFolder };
 }
 
 /** The last backup time, updated live when a backup is made anywhere in the app. */

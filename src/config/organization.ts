@@ -1,3 +1,9 @@
+/** Every member's address unless the opening-balances file gives another (user, 28/12/2026). Add Member
+ * has no address box and saves this. The same as DEFAULT_MEMBER_ADDRESS in electron/openingBalances.cjs. */
+export const DEFAULT_MEMBER_ADDRESS = "Village Mogh, Tehsil & District Lower Chitral";
+
+// The settings below are the ones MSO uses, as set in the app by the user on 28/12/2026: a new
+// installation starts with them, and Reset to defaults brings them back. Don't change one unless asked.
 export const ORGANIZATION_CONFIG = {
   // Finance settings
   // Taken from a member's savings at the AGM for each meeting of the year they were marked absent at.
@@ -9,20 +15,20 @@ export const ORGANIZATION_CONFIG = {
   REGISTERS_ABSENCE_PENALTY_PER_MEETING: 50,
   // Share of each year's profit (bank profit + loan interest + penalties + absence charges)
   // credited to the reserve fund at the AGM; members share the rest.
-  RESERVE_PERCENT_OF_PROFIT: 30,
+  RESERVE_PERCENT_OF_PROFIT: 15,
   // The bank takes a charge on a cheque withdrawal above this amount (loans, reserve expenses).
   BANK_CHARGE_THRESHOLD: 50000,
-  // Paid in full by each new member on joining, into the reserve fund. 0 = no fee until one is set in Settings.
-  REGISTRATION_FEE: 0,
+  // Paid in full by each new member on joining, into the reserve fund. 0 = no fee.
+  REGISTRATION_FEE: 500,
   // Taken from a leaving member's savings for each year they were in MSO (a year begun counts in
-  // full), into the reserve fund. 0 = no charge until one is set in Settings.
-  LEAVING_CHARGE_PER_YEAR: 0,
+  // full), into the reserve fund. 0 = no charge.
+  LEAVING_CHARGE_PER_YEAR: 100,
 
   // Pagination settings
-  MEMBERS_PER_PAGE: 5,
+  MEMBERS_PER_PAGE: 12,
 
   // Remind the admin to back up once the last backup is this many days old (0 = never).
-  BACKUP_REMINDER_DAYS: 7,
+  BACKUP_REMINDER_DAYS: 0,
 
   // Validation rules (fixed; not user settings)
   MINIMUM_NAME_LENGTH: 2,
@@ -47,9 +53,9 @@ export const ORGANIZATION_CONFIG = {
   CURRENCY: "PKR",
 
   // UI defaults
-  THEME: "system",
+  THEME: "light",
   TIME_FORMAT: "12",
-  ITEMS_PER_PAGE: 10,
+  ITEMS_PER_PAGE: 8,
   ENABLE_ANIMATIONS: true,
   LANGUAGE: "en",
 

@@ -35,20 +35,58 @@ CREATE FUNCTION public.audit_trigger_fn() RETURNS trigger
       BEGIN
         actor := current_setting('app.current_user', true);
         IF TG_OP = 'DELETE' THEN
-          INSERT INTO public.audit_log(table_name, record_id, action, changed_by, old_data)
-          VALUES (TG_TABLE_NAME, OLD.id, 'delete', actor, row_to_json(OLD)::jsonb);
+          INSERT INTO public.audit_log(table_name, record_id, action, changed_by, changed_at, old_data)
+          VALUES (TG_TABLE_NAME, OLD.id, 'delete', actor, clock_timestamp(), row_to_json(OLD)::jsonb);
           RETURN OLD;
         ELSIF TG_OP = 'UPDATE' THEN
-          INSERT INTO public.audit_log(table_name, record_id, action, changed_by, old_data, new_data)
-          VALUES (TG_TABLE_NAME, NEW.id, 'update', actor, row_to_json(OLD)::jsonb, row_to_json(NEW)::jsonb);
+          INSERT INTO public.audit_log(table_name, record_id, action, changed_by, changed_at, old_data, new_data)
+          VALUES (TG_TABLE_NAME, NEW.id, 'update', actor, clock_timestamp(), row_to_json(OLD)::jsonb, row_to_json(NEW)::jsonb);
           RETURN NEW;
         ELSE
-          INSERT INTO public.audit_log(table_name, record_id, action, changed_by, new_data)
-          VALUES (TG_TABLE_NAME, NEW.id, 'insert', actor, row_to_json(NEW)::jsonb);
+          INSERT INTO public.audit_log(table_name, record_id, action, changed_by, changed_at, new_data)
+          VALUES (TG_TABLE_NAME, NEW.id, 'insert', actor, clock_timestamp(), row_to_json(NEW)::jsonb);
           RETURN NEW;
         END IF;
       END;
       $$;
+
+--
+-- Name: audit_member_fn(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.audit_member_fn()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  actor TEXT := current_setting('app.current_user', true);
+  before_row JSONB;
+  after_row JSONB;
+BEGIN
+  IF TG_OP <> 'INSERT' THEN
+    SELECT COALESCE(jsonb_object_agg(key, value), '{}'::jsonb) INTO before_row
+    FROM jsonb_each(to_jsonb(OLD) - ARRAY['total_budget', 'left_on', 'is_approved', 'updated_at', 'login_password'])
+    WHERE value NOT IN ('null'::jsonb, '""'::jsonb);
+    IF COALESCE(OLD.profile_picture, '') <> '' THEN
+      before_row := before_row || jsonb_build_object('profile_picture', 'photo:' || md5(OLD.profile_picture));
+    END IF;
+  END IF;
+  IF TG_OP <> 'DELETE' THEN
+    SELECT COALESCE(jsonb_object_agg(key, value), '{}'::jsonb) INTO after_row
+    FROM jsonb_each(to_jsonb(NEW) - ARRAY['total_budget', 'left_on', 'is_approved', 'updated_at', 'login_password'])
+    WHERE value NOT IN ('null'::jsonb, '""'::jsonb);
+    IF COALESCE(NEW.profile_picture, '') <> '' THEN
+      after_row := after_row || jsonb_build_object('profile_picture', 'photo:' || md5(NEW.profile_picture));
+    END IF;
+  END IF;
+  IF TG_OP = 'UPDATE' AND (before_row - 'is_opening') = (after_row - 'is_opening') THEN
+    RETURN NULL;
+  END IF;
+  INSERT INTO public.audit_log(table_name, record_id, action, changed_by, changed_at, old_data, new_data)
+  VALUES (TG_TABLE_NAME, COALESCE(NEW.id, OLD.id), lower(TG_OP), actor, clock_timestamp(), before_row, after_row);
+  RETURN NULL;
+END;
+$$;
 
 --
 -- Name: note_data_change_fn(); Type: FUNCTION; Schema: public; Owner: -
@@ -692,6 +730,12 @@ CREATE TRIGGER audit_loans AFTER INSERT OR DELETE OR UPDATE ON public.loans FOR 
 --
 
 CREATE TRIGGER audit_member_payouts AFTER INSERT OR DELETE OR UPDATE ON public.member_payouts FOR EACH ROW EXECUTE FUNCTION public.audit_trigger_fn();
+
+--
+-- Name: members audit_members; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_members AFTER INSERT OR DELETE OR UPDATE ON public.members FOR EACH ROW EXECUTE FUNCTION public.audit_member_fn();
 
 --
 -- Name: monthly_contributions audit_monthly_contributions; Type: TRIGGER; Schema: public; Owner: -

@@ -145,7 +145,7 @@ export default function AuditLog() {
       <div className="ledger-head flex flex-wrap items-end justify-between gap-4 pb-3">
         <div>
           <h1 className="font-headline text-headline-lg text-foreground">Audit Log</h1>
-          <p className="text-body-md text-muted-foreground">Every financial record change, automatically tracked</p>
+          <p className="text-body-md text-muted-foreground">Every change to members and money records, automatically tracked</p>
         </div>
         {isAdmin && (
           <Button

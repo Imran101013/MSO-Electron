@@ -3,6 +3,9 @@ import { dbQuery } from "@/lib/db";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/contexts/SettingsContext";
 import { cutoverBlock } from "@/lib/books";
+import type { AttendanceStatus } from "@/hooks/useAttendance";
+import type { BankProfitInput } from "@/hooks/useBankProfits";
+import type { AccountChargeInput } from "@/hooks/useAccountCharges";
 
 export interface DbMeeting {
   id: string;
@@ -35,6 +38,58 @@ export interface UpcomingMeetingFormData {
   meeting_time?: string;
   venue?: string;
 }
+
+/** Everything entered in Add New Meeting. */
+export interface MeetingEntry extends MeetingFormData {
+  /** Each member's mark, and the savings they paid (0 for none; an absent member's is not accepted). */
+  members: { memberId: string; status: AttendanceStatus; amount: number }[];
+  bankProfit?: BankProfitInput | null;
+  bankCharges?: AccountChargeInput[];
+}
+
+// The meeting with its attendance, savings (which also go on each member's balance), bank profit and
+// bank charges, in one statement: all of it is saved or none of it, whatever happens meanwhile. No
+// row comes back when a profit year was distributed, or its SMS charge recorded, since the form was checked.
+const SAVE_MEETING_SQL = `
+  WITH bp AS (
+    SELECT $9::numeric AS amount, $10::date AS credited_on, $11::int AS profit_year WHERE $9::numeric > 0
+  ),
+  bc AS (
+    SELECT * FROM unnest($12::text[], $13::numeric[], $14::date[], $15::int[]) AS t(kind, amount, charged_on, profit_year)
+  ),
+  mt AS (
+    INSERT INTO public.meetings (meeting_date, agenda, decisions, venue)
+    SELECT $1::date, $2::text, $3::text, $4::text
+    WHERE NOT EXISTS (SELECT 1 FROM public.profit_distributions d WHERE d.profit_year IN (SELECT profit_year FROM bp UNION ALL SELECT profit_year FROM bc))
+      AND NOT EXISTS (SELECT 1 FROM public.account_charges a JOIN bc ON bc.kind = a.kind AND bc.profit_year = a.profit_year WHERE a.kind = 'sms')
+    RETURNING *
+  ),
+  marks AS (
+    SELECT * FROM unnest($5::uuid[], $6::text[], $7::numeric[]) AS t(member_id, status, amount)
+  ),
+  att AS (
+    INSERT INTO public.attendance (meeting_id, member_id, present, on_leave, out_of_station)
+    SELECT mt.id, k.member_id, k.status = 'present', k.status = 'leave', k.status = 'out' FROM mt, marks k
+    RETURNING id
+  ),
+  paid AS (
+    INSERT INTO public.monthly_contributions (member_id, meeting_id, amount, contribution_date)
+    SELECT k.member_id, mt.id, k.amount, $8::date FROM mt, marks k WHERE k.amount > 0 AND k.status <> 'absent'
+    RETURNING member_id, amount
+  ),
+  savings AS (
+    UPDATE public.members m SET total_budget = COALESCE(m.total_budget, 0) + paid.amount FROM paid WHERE m.id = paid.member_id
+    RETURNING m.id
+  ),
+  profit AS (
+    INSERT INTO public.bank_profits (meeting_id, amount, credited_on, profit_year)
+    SELECT mt.id, bp.amount, bp.credited_on, bp.profit_year FROM mt, bp RETURNING id
+  ),
+  charges AS (
+    INSERT INTO public.account_charges (meeting_id, kind, amount, charged_on, profit_year)
+    SELECT mt.id, bc.kind, bc.amount, bc.charged_on, bc.profit_year FROM mt, bc RETURNING id
+  )
+  SELECT * FROM mt`;
 
 /** What a meeting holds that the figures are worked out from. */
 export interface MeetingFigures {
@@ -106,19 +161,26 @@ export function useMeetings() {
     }
   };
 
-  const addMeeting = async (formData: MeetingFormData) => {
+  /** Records a meeting with everything entered for it; null if nothing was saved (the message says why). */
+  const addMeeting = async (entry: MeetingEntry): Promise<DbMeeting | null> => {
     try {
-      const block = await cutoverBlock(formData.meeting_date, settings.dateFormat);
+      const block = await cutoverBlock(entry.meeting_date, settings.dateFormat);
       if (block) { toast({ title: "Date is before the cut-over", description: block, variant: "destructive" }); return null; }
-      const rows = await dbQuery<DbMeeting>(
-        'INSERT INTO public.meetings (meeting_date, agenda, decisions, venue) VALUES ($1,$2,$3,$4) RETURNING *',
-        [formData.meeting_date, formData.agenda, formData.decisions || null, formData.venue?.trim() || null]
-      );
-      toast({ title: "Meeting Added", description: "Meeting has been successfully recorded." });
+      const { members, bankProfit, bankCharges = [] } = entry;
+      const rows = await dbQuery<DbMeeting>(SAVE_MEETING_SQL, [
+        entry.meeting_date, entry.agenda, entry.decisions || null, entry.venue?.trim() || null,
+        members.map((m) => m.memberId), members.map((m) => m.status), members.map((m) => m.amount || 0), entry.meeting_date,
+        bankProfit?.amount ?? 0, bankProfit?.creditedOn ?? null, bankProfit?.profitYear ?? null,
+        bankCharges.map((c) => c.kind), bankCharges.map((c) => c.amount), bankCharges.map((c) => c.chargedOn), bankCharges.map((c) => c.profitYear),
+      ]);
+      if (!rows.length) {
+        toast({ title: "Meeting not saved", description: "The year of its bank profit or bank charges has been distributed, or that year's SMS alert charges were recorded, since you opened this form. Nothing was saved.", variant: "destructive" });
+        return null;
+      }
       await fetchMeetings();
       return rows[0];
     } catch (err: any) {
-      toast({ title: "Error", description: err.message || "Failed to add meeting", variant: "destructive" });
+      toast({ title: "Meeting not saved", description: err.message || "Failed to add meeting", variant: "destructive" });
       return null;
     }
   };

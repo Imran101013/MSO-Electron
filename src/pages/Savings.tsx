@@ -4,6 +4,7 @@ import { Landmark, PiggyBank, HandCoins } from "lucide-react";
 import { TablePager, usePaged } from "@/components/TablePager";
 import { useMemo, useEffect, useState } from "react";
 import StatCard from "@/components/StatCard";
+import TotalFundsCard from "@/components/TotalFundsCard";
 import AmountsNote from "@/components/AmountsNote";
 import { chartMotion, useMotionAllowed } from "@/lib/motion";
 import ViewReportButton from "@/components/ViewReportButton";
@@ -60,7 +61,7 @@ export default function Savings() {
   }, []);
 
   // Total savings: the money in the bank account (see hooks/useTotalSavings.ts).
-  const { totalSavings, isLoading: savingsLoading } = useTotalSavings();
+  const { totalSavings, funds, isLoading: savingsLoading } = useTotalSavings();
 
   // Always the most recent meeting by date — every "latest meeting" figure below tracks it.
   const latestMeeting = useMemo(() => {
@@ -131,7 +132,7 @@ export default function Savings() {
       {/* Page head */}
       <div className="ledger-head flex flex-wrap items-end justify-between gap-4 pb-3">
         <div>
-          <h1 className="font-headline text-headline-lg text-foreground">Monthly Savings</h1>
+          <h1 className="font-headline text-headline-lg text-foreground">Savings</h1>
           <p className="text-body-md text-muted-foreground">
             Total savings' running total and the latest meeting's collection · <AmountsNote />
           </p>
@@ -185,6 +186,8 @@ export default function Savings() {
           note={latestDate ? `Loans collected on ${latestDate}` : "No meeting yet"}
         />
       </section>
+
+      <TotalFundsCard funds={funds} loading={isLoading || savingsLoading} />
 
       {/* The latest meeting's contributions beside the monthly trend. Both panels take the row's
           height; the chart fills its panel. */}

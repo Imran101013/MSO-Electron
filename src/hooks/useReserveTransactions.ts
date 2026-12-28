@@ -64,9 +64,17 @@ export function useReserveTransactions() {
         `INSERT INTO public.reserve_transactions (transaction_type, amount, donor_name, notes, transaction_date)
          SELECT * FROM (VALUES ($1, $2::numeric, $3, $4, $5::date), ('expense', $6::numeric, 'Bank', $7, $5::date)) AS v(t, a, d, n, dt)
          WHERE v.a > 0
+           -- The balance as it is now: this window's copy may be from before another page's change.
+           AND ($1 <> 'expense' OR $2::numeric + $6::numeric <= 0.005 +
+             (SELECT COALESCE(SUM(CASE WHEN r.transaction_type = 'expense' THEN -r.amount ELSE r.amount END), 0) FROM public.reserve_transactions r))
          RETURNING *`,
         [formData.transaction_type, formData.amount, formData.donor_name || null, formData.notes || null, formData.transaction_date, charge, `Bank charge on the cheque withdrawal for ${what}`]
       );
+      if (!rows.length) {
+        toast({ title: "Not saved", description: "The reserve fund no longer has enough for this expense. Its balance has been reloaded; check it and try again.", variant: "destructive" });
+        await fetchTransactions();
+        return null;
+      }
       toast({ title: "Transaction Added", description: `${formData.transaction_type} of ${settings.currency} ${formData.amount.toLocaleString()} has been recorded.` });
       await fetchTransactions();
       return rows[0];

@@ -52,7 +52,7 @@ const SELECT_SQL = `SELECT c.*, m.meeting_date::text AS meeting_date FROM public
 
 const day = (key: string) => `${key.slice(8, 10)}/${key.slice(5, 7)}/${key.slice(0, 4)}`;
 
-/** Why this bank charge can't be recorded, or null when it can. */
+/** Why this bank charge can't be recorded, or null when it can. It is saved with its meeting (saveMeeting in useMeetings.ts). */
 export async function accountChargeProblem(input: AccountChargeInput, dateFormat: string): Promise<string | null> {
   const what = ACCOUNT_CHARGE_LABEL[input.kind];
   if (!Number.isFinite(input.amount) || input.amount <= 0) return `Enter the ${what.toLowerCase()} as an amount above 0.`;
@@ -76,20 +76,6 @@ export async function accountChargeProblem(input: AccountChargeInput, dateFormat
     }
   }
   return null;
-}
-
-/** Saves a bank charge against a meeting; refused if its year has been distributed in the meantime,
- *  or (SMS alerts) if that year's charge was recorded in the meantime. */
-export async function addAccountCharge(meetingId: string, input: AccountChargeInput): Promise<boolean> {
-  const rows = await dbQuery<{ id: string }>(
-    `INSERT INTO public.account_charges (meeting_id, kind, amount, charged_on, profit_year)
-     SELECT $1::uuid, $2::text, $3::numeric, $4::date, $5::int
-     WHERE NOT EXISTS (SELECT 1 FROM public.profit_distributions WHERE profit_year = $5::int)
-       AND ($2::text <> 'sms' OR NOT EXISTS (SELECT 1 FROM public.account_charges WHERE kind = 'sms' AND profit_year = $5::int))
-     RETURNING id`,
-    [meetingId, input.kind, input.amount, input.chargedOn, input.profitYear],
-  );
-  return rows.length > 0;
 }
 
 /** Removes a bank charge, while its year hasn't been distributed. */

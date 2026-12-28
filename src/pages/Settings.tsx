@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import AmountsNote from "@/components/AmountsNote";
 import { DEFAULT_SETTINGS, useSettings, type Settings as AppSettings } from "@/contexts/SettingsContext";
-import { backupAge, backupDatabase, restoreDatabase, useBackupStatus } from "@/lib/backup";
+import { backupAge, backupDatabase, restoreDatabase, useAutoBackup, useBackupStatus } from "@/lib/backup";
 import { cn, timePattern } from "@/lib/utils";
 import type { Tone } from "@/lib/tones";
 import { ClearRecordsStrip, PaperRegistersCard } from "@/components/PaperRegisters";
@@ -121,6 +121,8 @@ const money = (n: number) => finite(n).toLocaleString("en-US", { minimumFraction
 export default function SettingsPage() {
   const { settings, updateSettings } = useSettings();
   const { lastBackupAt, due: backupDue } = useBackupStatus();
+  const { status: auto, pickFolder, openFolder } = useAutoBackup();
+  const [pickingFolder, setPickingFolder] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [circularOpen, setCircularOpen] = useState(false);
@@ -198,6 +200,24 @@ export default function SettingsPage() {
     } finally {
       setBackingUp(false);
     }
+  };
+
+  const changeAutoFolder = async () => {
+    setPickingFolder(true);
+    try {
+      const res = await pickFolder();
+      if (!res) return;
+      if (res.problem) toast.error("Automatic backup", { description: res.problem });
+      else toast.success("Automatic backups folder changed", { description: res.folder });
+    } catch (err) {
+      toast.error("Folder not changed", { description: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setPickingFolder(false);
+    }
+  };
+  const showAutoFolder = async () => {
+    const res = await openFolder();
+    if (res.error) toast.error("Unable to open the folder", { description: res.error });
   };
 
   const runRestore = async () => {
@@ -557,7 +577,7 @@ export default function SettingsPage() {
         <Panel
           tone="cyan"
           title="Data Safety"
-          description="Every record lives in the database on this computer. A backup copies it all into one file you can keep on a USB drive or another disk."
+          description="Every record lives in the database on this computer. A backup copies it all, with these settings, into one file you can keep on a USB drive or another disk."
           className="[container-type:inline-size]"
         >
           <div className="grid gap-4 px-4 py-3 [@container(min-width:54rem)]:grid-cols-[minmax(0,1fr)_auto] [@container(min-width:54rem)]:items-center">
@@ -565,7 +585,7 @@ export default function SettingsPage() {
               {lastBackupAt && !backupDue ? (
                 <Badge variant="success" className="mt-px shrink-0">Backed up</Badge>
               ) : (
-                <Badge variant="warning" className="mt-px shrink-0">{lastBackupAt ? "Backup due" : "No backup"}</Badge>
+                <Badge variant="warning" className="mt-px shrink-0">{lastBackupAt ? "Backup due" : "None yet"}</Badge>
               )}
               <div>
                 <p className="text-label-lg text-foreground">
@@ -575,7 +595,7 @@ export default function SettingsPage() {
                       <span className="font-normal text-muted-foreground">{backupAge(lastBackupAt)}</span>
                     </>
                   ) : (
-                    "No backup has been made on this computer yet"
+                    "No backup made with Back up now yet"
                   )}
                 </p>
                 <p className="mt-0.5 text-body-sm text-muted-foreground">{reminderInForce}</p>
@@ -609,12 +629,39 @@ export default function SettingsPage() {
               </HintSlot>
             </div>
           </div>
+          {auto?.enabled && (
+            <div className="grid gap-4 border-t border-border px-4 py-3 [@container(min-width:54rem)]:grid-cols-[minmax(0,1fr)_auto] [@container(min-width:54rem)]:items-center">
+              <div className="flex min-w-0 items-start gap-3">
+                <Badge variant={auto.problem ? "warning" : "success"} className="mt-px shrink-0">{auto.problem ? "Check" : "Automatic"}</Badge>
+                <div className="min-w-0">
+                  <p className="text-label-lg text-foreground">
+                    {auto.lastAt ? (
+                      <>Last automatic backup <span className="figure">{format(new Date(auto.lastAt), `${settings.dateFormat} ${timePattern(settings.timeFormat)}`)}</span></>
+                    ) : (
+                      "Automatic backups start once there are records"
+                    )}
+                  </p>
+                  {auto.problem && <p className="mt-0.5 text-body-sm text-warning">{auto.problem}</p>}
+                  <p className="mt-0.5 max-w-[80ch] text-body-sm text-muted-foreground">
+                    One file for each day something changes, saved by itself while MSO is open and as it closes. Kept in{" "}
+                    <span className="break-all text-foreground">{auto.folder}</span>. Choose a USB drive or another disk to be safe if this computer's disk fails.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" variant="outline" onClick={showAutoFolder}>Open folder</Button>
+                <Button type="button" variant="outline" onClick={changeAutoFolder} disabled={pickingFolder}>
+                  {pickingFolder && <Loader2 className="animate-spin" />} Change folder
+                </Button>
+              </div>
+            </div>
+          )}
           {/* The destructive actions, on a rose strip. */}
           <div className="flex flex-col gap-3 border-t border-destructive/20 bg-destructive-soft/30 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-label-lg text-foreground">Restore from a backup</p>
               <p className="mt-0.5 max-w-[80ch] text-body-sm text-muted-foreground">
-                Replaces every record in the app with the contents of a backup file. Back up first.
+                Replaces every record in the app, and these settings, with those in a backup file. Back up first.
               </p>
             </div>
             <AlertDialog>

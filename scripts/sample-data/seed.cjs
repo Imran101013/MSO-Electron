@@ -235,8 +235,8 @@ async function seedInApp(D) {
   const useContributions = (await import('/src/hooks/useContributions.ts')).useContributions;
   const { useLoans, syncLoanPenalties } = await import('/src/hooks/useLoans.ts');
   const useReserveTransactions = (await import('/src/hooks/useReserveTransactions.ts')).useReserveTransactions;
-  const { addBankProfit, bankProfitProblem, removeBankProfit } = await import('/src/hooks/useBankProfits.ts');
-  const { addAccountCharge, accountChargeProblem } = await import('/src/hooks/useAccountCharges.ts');
+  const { bankProfitProblem, removeBankProfit } = await import('/src/hooks/useBankProfits.ts');
+  const { accountChargeProblem } = await import('/src/hooks/useAccountCharges.ts');
   const { useToast } = await import('/src/hooks/use-toast.ts');
   const books = await import('/src/lib/books.ts');
   const { dbQuery } = await import('/src/lib/db.ts');
@@ -437,14 +437,10 @@ async function seedInApp(D) {
         const problem = await accountChargeProblem(c, S0.dateFormat);
         if (problem) throw new Error(`Bank charge at ${mt.date}: ${problem}`);
       }
-      const meeting = await act(`Meeting ${mt.date}`, (L) => L.meetings.addMeeting({ meeting_date: mt.date, venue, agenda: mt.agenda, decisions: mt.decisions }));
+      const meeting = await act(`Meeting ${mt.date}`, (L) => L.meetings.addMeeting({
+        meeting_date: mt.date, venue, agenda: mt.agenda, decisions: mt.decisions, members: rows, bankProfit: bankInput, bankCharges: chargeInputs,
+      }));
       meetingId[mt.date] = meeting.id;
-      await act(`Attendance ${mt.date}`, (L) => L.attendance.bulkRecordAttendance(meeting.id, rows.map((r) => ({ memberId: r.memberId, status: r.status }))));
-      await act(`Contributions ${mt.date}`, (L) => L.contributions.bulkAddContributions(meeting.id, rows.map((r) => ({ memberId: r.memberId, amount: r.amount })), mt.date));
-      if (bankInput && !(await addBankProfit(meeting.id, bankInput))) throw new Error(`Bank profit at ${mt.date} was refused`);
-      for (const c of chargeInputs) {
-        if (!(await addAccountCharge(meeting.id, c))) throw new Error(`Bank charge at ${mt.date} was refused`);
-      }
 
       // Loans page: repayments, new loans, bank charges from the statement, defaults.
       for (const p of payments.filter((x) => x.date === mt.date)) {
@@ -524,10 +520,11 @@ async function seedInApp(D) {
     const fixed = await saveMeetingAttendance(meetingId[corr.meeting], [{ memberId: memberId[corr.member], status: 'leave' }]);
     if (!fixed.saved || fixed.changed !== 1) throw new Error('The attendance correction was not saved');
     const dup = D.corrections.duplicateBankProfit;
-    if (!(await addBankProfit(meetingId[dup.meeting], { amount: dup.amount, creditedOn: dup.creditedOn, profitYear: dup.profitYear, meetingDate: dup.meeting }))) {
-      throw new Error('The duplicate bank profit was refused');
-    }
-    const [dupRow] = await dbQuery('SELECT id FROM public.bank_profits WHERE meeting_id = $1', [meetingId[dup.meeting]]);
+    // The app saves a bank profit only with its meeting, so this slip is put in directly.
+    const [dupRow] = await dbQuery(
+      'INSERT INTO public.bank_profits (meeting_id, amount, credited_on, profit_year) VALUES ($1, $2, $3, $4) RETURNING id',
+      [meetingId[dup.meeting], dup.amount, dup.creditedOn, dup.profitYear],
+    );
     if (!(await removeBankProfit(dupRow.id))) throw new Error('The duplicate bank profit could not be removed');
 
     // ── Joined since the last meeting, and meetings still to come

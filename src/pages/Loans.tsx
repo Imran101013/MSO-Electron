@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 import { tinted } from "@/lib/tones";
 import { useBooksConfig } from "@/lib/books";
 import { TablePager, usePaged } from "@/components/TablePager";
+import { useOnce } from "@/hooks/useOnce";
 
 /** Longest duration a loan can be given, so a typo (120 for 12) is caught. Checked by the schema,
  * not the input's max, so the browser's own tooltip doesn't replace the form's message. */
@@ -144,9 +145,9 @@ export default function Loans() {
     [watchedMemberId, loans]
   );
 
-  const handleIssueSubmit = async (values: IssueFormValues) => {
+  const handleIssueSubmit = useOnce(async (values: IssueFormValues) => {
     setIsSubmitting(true);
-    await issueLoan({
+    const loan = await issueLoan({
       member_id: values.memberId,
       amount: values.amount,
       loan_date: format(values.date, "yyyy-MM-dd"),
@@ -155,9 +156,11 @@ export default function Loans() {
       bank_charge: values.amount > settings.bankChargeThreshold ? Number(values.bankCharge) || 0 : 0,
     });
     setIsSubmitting(false);
+    // Refused: the form stays open with what was typed, and the message says why.
+    if (!loan) return;
     setOpenIssue(false);
     issueForm.reset(blankIssue());
-  };
+  });
 
   const handleViewLoan = (loan: LoanWithMember) => setViewLoan(loan);
 
@@ -207,13 +210,14 @@ export default function Loans() {
     return rows;
   })();
 
-  const handleCollectionSubmit = async (values: PaymentFormValues) => {
+  const handleCollectionSubmit = useOnce(async (values: PaymentFormValues) => {
     setIsSubmitting(true);
-    await recordPayment({ loan_id: values.loanId, amount: values.amount, payment_date: format(values.date, "yyyy-MM-dd") });
+    const saved = await recordPayment({ loan_id: values.loanId, amount: values.amount, payment_date: format(values.date, "yyyy-MM-dd") });
     setIsSubmitting(false);
+    if (!saved) return;
     setOpenCollection(false);
     paymentForm.reset({ memberId: "", loanId: "", amount: 0, date: new Date() });
-  };
+  });
 
   const { config: books } = useBooksConfig();
   const activeLoans = getActiveLoans();

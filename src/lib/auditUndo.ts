@@ -33,6 +33,7 @@ export type UndoKind =
   | "default-undo" | "default-redo" | "bank-charge-undo"
   | "reserve-remove" | "reserve-restore"
   | "registration-remove"
+  | "member-remove" | "member-revert"
   | "bank-profit-remove" | "bank-profit-restore"
   | "account-charge-remove" | "account-charge-restore"
   | "attendance-revert"
@@ -47,11 +48,23 @@ const SETTLEMENT = "This is part of a member's settlement on leaving MSO. Undo t
 const IS_BANK_CHARGE = (t: Row) =>
   t.transaction_type === "expense" && t.donor_name === "Bank" && String(t.notes ?? "").startsWith("Bank charge on the cheque withdrawal for ");
 
+// A member's details that an edit can be undone for; the photo is only a fingerprint in the log.
+const MEMBER_DETAILS: [string, string][] = [
+  ["name", "name"], ["father_name", "father's name"], ["cnic", "CNIC"], ["phone", "phone"], ["address", "address"],
+  ["dob", "date of birth"], ["join_date", "joining date"],
+];
+const changedDetails = (before: Row, after: Row) => MEMBER_DETAILS.filter(([k]) => String(before[k] ?? "") !== String(after[k] ?? ""));
+
 /** Whether an entry can be undone, without looking at the database (for the button). */
 export function undoKind(e: AuditLogEntry): UndoCheck {
   const row: Row = (e.action === "delete" ? e.old_data : e.new_data) ?? {};
   const no = (reason: string): UndoCheck => ({ kind: null, reason });
   switch (e.table_name) {
+    case "members":
+      if (e.action === "delete") return no("To put this member back, add them again on the Members page. Their details are listed here.");
+      if (e.action === "insert") return row.is_opening ? no(OPENING) : { kind: "member-remove" };
+      if (!changedDetails(e.old_data ?? {}, row).length) return no("Only the photo was changed, and the log doesn't keep pictures. Change it on the Members page (Edit).");
+      return { kind: "member-revert" };
     case "monthly_contributions":
       if (row.is_opening) return no(OPENING);
       if (e.action === "insert") return { kind: "contribution-remove" };
@@ -189,6 +202,8 @@ export async function prepareUndo(e: AuditLogEntry, f: UndoFormat): Promise<Prep
     case "reserve-remove": return reserveRemove(after, f);
     case "reserve-restore": return reserveRestore(before, f);
     case "registration-remove": return registrationRemove(after, f);
+    case "member-remove": return memberRemove(after, f);
+    case "member-revert": return memberRevert(e.record_id, before, after, f);
     case "bank-profit-remove": return bankProfitRemove(after, f);
     case "bank-profit-restore": return bankProfitRestore(before, f);
     case "account-charge-remove": return accountChargeRemove(after, f);
@@ -581,6 +596,76 @@ async function registrationRemove(t: Row, f: UndoFormat): Promise<Prepared> {
     run: async () => {
       if (!(await removeMemberWithFee(id))) throw new Error(CHANGED);
       return `${name} was removed, with their registration fee of ${f.money(amount)}.`;
+    },
+  };
+}
+
+// ── Members: one added by mistake is removed (with their registration fee, if they paid one); an edit
+// has the old details put back.
+
+async function memberRemove(m: Row, f: UndoFormat): Promise<Prepared> {
+  const id = String(m.id);
+  const [cur] = await dbQuery<{ id: string }>("SELECT id FROM public.members WHERE id = $1", [id]);
+  if (!cur) return { reason: "This member is no longer in the records: they were already removed." };
+  const [fee] = await dbQuery<Row>("SELECT id, member_id FROM public.reserve_transactions WHERE member_id = $1 AND transaction_type = 'registration_fee'", [id]);
+  if (fee) return registrationRemove(fee, f);
+  const name = await memberName(id);
+  if (await memberHasRecords(id)) {
+    return { reason: `${name} has savings, loans or attendance on record, so can't be removed. A member who leaves is settled with Leaves MSO.` };
+  }
+  return {
+    title: "Remove this member?",
+    body: `Deletes ${name}, who has nothing else recorded. This can't be put back with Undo: the member would have to be added again.`,
+    run: async () => {
+      if (!(await removeMemberWithFee(id))) throw new Error(CHANGED);
+      return `${name} was removed.`;
+    },
+  };
+}
+
+async function memberRevert(id: string | null, before: Row, after: Row, f: UndoFormat): Promise<Prepared> {
+  const changed = changedDetails(before, after);
+  const [cur] = await dbQuery<Row>(
+    `SELECT m.name, m.father_name, m.cnic, m.phone, m.address, m.dob::text AS dob, m.join_date::text AS join_date,
+       m.left_on::text AS left_on, EXISTS (SELECT 1 FROM public.reserve_transactions r WHERE r.member_id = m.id AND r.transaction_type = 'registration_fee') AS fee
+     FROM public.members m WHERE m.id = $1`,
+    [id],
+  );
+  if (!cur) return { reason: "This member is no longer in the records." };
+  const later = changed.filter(([k]) => String(cur[k] ?? "") !== String(after[k] ?? "")).map(([, label]) => label);
+  if (later.length) return { reason: `Their ${later.join(", ")} was changed again after this. Undo the later change first, or use Edit on the Members page.` };
+  if (changed.some(([k]) => k === "join_date")) {
+    // The leaving charge was worked out from the joining date; a registration fee is dated on it.
+    if (cur.left_on) return { reason: "This member has left MSO, and their leaving charge was worked out from the joining date." };
+    const block = cur.fee ? await cutoverBlock(key(before.join_date), f.dateFormat) : null;
+    if (block) return { reason: block };
+  }
+  const show = (k: string, v: unknown) => (!v ? "blank" : k === "dob" || k === "join_date" ? f.day(key(v)) : String(v));
+  const name = String(cur.name);
+  return {
+    title: "Undo this change to the member's details?",
+    body: `Puts back ${name}'s ${changed.map(([k, label]) => `${label} (${show(k, after[k])} → ${show(k, before[k])})`).join(", ")}.${changed.some(([k]) => k === "join_date") && cur.fee ? " Their registration fee moves to that joining date." : ""}${before.profile_picture !== after.profile_picture ? " The photo stays as it is now." : ""}`,
+    run: async () => {
+      // Only the columns this edit changed, and only while they still hold what it set. The names
+      // come from MEMBER_DETAILS, never from the entry.
+      const type = (k: string) => (k === "dob" || k === "join_date" ? "date" : "text");
+      const blank = (k: string) => (k === "name" || k === "father_name" ? "''" : "NULL");
+      const n = changed.length;
+      const rows = await dbQuery(
+        `WITH m AS (
+           UPDATE public.members SET ${changed.map(([k], i) => `${k} = COALESCE($${i + 2}::${type(k)}, ${blank(k)})`).join(", ")}
+           WHERE id = $1 AND ${changed.map(([k], i) => `COALESCE(${k}::text, '') = $${i + 2 + n}::text`).join(" AND ")}
+           RETURNING id, join_date
+         ), fee AS (
+           UPDATE public.reserve_transactions r SET transaction_date = m.join_date
+           FROM m WHERE r.member_id = m.id AND r.transaction_type = 'registration_fee' AND r.transaction_date <> m.join_date
+           RETURNING r.id
+         )
+         SELECT id FROM m`,
+        [id, ...changed.map(([k]) => before[k] ?? null), ...changed.map(([k]) => String(after[k] ?? ""))],
+      );
+      if (!rows.length) throw new Error(CHANGED);
+      return `${name}'s ${changed.map(([, label]) => label).join(", ")} put back as before.`;
     },
   };
 }

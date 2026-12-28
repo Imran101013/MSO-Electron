@@ -23,6 +23,7 @@ import ViewReportButton from "@/components/ViewReportButton";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useSettings } from "@/contexts/SettingsContext";
+import { useOnce } from "@/hooks/useOnce";
 
 const yearOfTx = (tx: ReserveTransaction) => yearOfDay(String(tx.date).slice(0, 10));
 
@@ -79,8 +80,7 @@ export default function Reserve() {
   // An expense above the limit in Settings is paid by a cheque the bank charges for.
   const needsCharge = formData.type === "expense" && Number(formData.amount) > settings.bankChargeThreshold;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = useOnce(async () => {
     const amount = Number(formData.amount);
     if (!formData.amount || !Number.isFinite(amount) || amount <= 0) return;
     setIsSubmitting(true);
@@ -97,7 +97,7 @@ export default function Reserve() {
       setOpen(false);
       setFormData({ type: "donation", amount: "", date: undefined, donorName: "", notes: "", bankCharge: "" });
     }
-  };
+  });
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
@@ -132,7 +132,7 @@ export default function Reserve() {
                 <DialogDescription>Record a deposit or expense</DialogDescription>
               </div>
 
-              <form onSubmit={handleSubmit} className="flex min-h-0 flex-col">
+              <form onSubmit={(e) => { e.preventDefault(); handleSubmit(); }} className="flex min-h-0 flex-col">
                 <div className="grid max-h-[70vh] grid-cols-12 gap-x-4 gap-y-4 overflow-y-auto p-5">
                   <div className="col-span-12 space-y-1">
                     <span id="reserve-type" className={fieldLabel}>Transaction Type</span>

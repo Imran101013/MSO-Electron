@@ -41,9 +41,10 @@ import { emitMeetingSaved, onMeetingSaved } from "@/lib/events";
 import { TablePager, usePaged } from "@/components/TablePager";
 import YearGroups from "@/components/YearGroups";
 import { useSettledYear, yearOfDay } from "@/lib/openYears";
-import { addBankProfit, bankProfitProblem } from "@/hooks/useBankProfits";
-import { ACCOUNT_CHARGE_KINDS, ACCOUNT_CHARGE_LABEL, accountChargeProblem, addAccountCharge, type AccountChargeInput, type AccountChargeKind } from "@/hooks/useAccountCharges";
+import { bankProfitProblem } from "@/hooks/useBankProfits";
+import { ACCOUNT_CHARGE_KINDS, ACCOUNT_CHARGE_LABEL, accountChargeProblem, type AccountChargeInput, type AccountChargeKind } from "@/hooks/useAccountCharges";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useOnce } from "@/hooks/useOnce";
 
 const meetingSchema = z.object({ date: z.date(), venue: z.string().trim().min(1, "Venue is required"), agenda: z.string().min(1, "Agenda is required"), decisions: z.string().optional() });
 // A scheduled meeting is an upcoming one: today or later (the Dashboard and the list here hide past dates).
@@ -88,8 +89,8 @@ const marksLine = (t: MarkCounts) =>
 export default function Meetings() {
   const { meetings, upcomingMeetings, isLoading, addMeeting, deleteMeeting, addUpcomingMeeting, deleteUpcomingMeeting } = useMeetings();
   const { members, isLoading: membersLoading } = useMembers();
-  const { attendance, bulkRecordAttendance, fetchAttendance } = useAttendance();
-  const { contributions, bulkAddContributions, fetchContributions } = useContributions();
+  const { attendance, fetchAttendance } = useAttendance();
+  const { contributions, fetchContributions } = useContributions();
   // The year lines and the meeting rows total each meeting's collections and count its marks; a
   // change to a meeting's attendance can change them.
   useEffect(() => onMeetingSaved(() => { fetchContributions(); fetchAttendance(); }), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -226,7 +227,20 @@ export default function Meetings() {
   const updateContribution = (memberId: string, field: 'amount' | 'status', value: number | AttendanceStatus) =>
     setMemberContributions(prev => prev.map(mc => mc.memberId !== memberId ? mc : value === "absent" ? { ...mc, status: "absent", amount: 0 } : { ...mc, [field]: value }));
 
-  const onSubmit = async (data: MeetingFormValues) => {
+  // Nothing is saved unless all of it is (addMeeting's one statement), and the form stays open with
+  // what was typed when it isn't.
+  const onSubmit = useOnce(async (data: MeetingFormValues) => {
+    setIsSubmitting(true);
+    try {
+      await saveMeeting(data);
+    } catch (err) {
+      toast.error("Meeting not saved", { description: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setIsSubmitting(false);
+    }
+  });
+
+  const saveMeeting = async (data: MeetingFormValues) => {
     const dateString = format(data.date, "yyyy-MM-dd");
     // The bank profit is checked before anything is saved, so a wrong entry doesn't leave half a meeting.
     const bankValue = bankAmount.trim() === "" ? 0 : Number(bankAmount.replace(/,/g, ""));
@@ -246,35 +260,22 @@ export default function Meetings() {
       const problem = await accountChargeProblem(input, settings.dateFormat);
       if (problem) { toast.error(`${ACCOUNT_CHARGE_LABEL[input.kind]} not recorded`, { description: problem }); return; }
     }
-    setIsSubmitting(true);
-    const accepted = memberContributions.map(mc => ({ memberId: mc.memberId, amount: mc.status === "absent" ? 0 : mc.amount }));
-    const newMeeting = await addMeeting({ meeting_date: dateString, venue: data.venue, agenda: data.agenda, decisions: data.decisions });
-    if (newMeeting) {
-      await bulkRecordAttendance(newMeeting.id, memberContributions.map(mc => ({ memberId: mc.memberId, status: mc.status })));
-      await bulkAddContributions(newMeeting.id, accepted, dateString);
-      if (bankValue > 0 && !(await addBankProfit(newMeeting.id, bankInput).catch(() => false))) {
-        toast.error("Bank profit not recorded", { description: `The ${bankInput.profitYear} profit has already been distributed.` });
-      }
-      for (const input of chargeInputs) {
-        if (!(await addAccountCharge(newMeeting.id, input).catch(() => false))) {
-          toast.error(`${ACCOUNT_CHARGE_LABEL[input.kind]} not recorded`, {
-            description: input.kind === "sms"
-              ? `The ${input.profitYear} profit has already been distributed, or its SMS alert charges were recorded in the meantime.`
-              : `The ${input.profitYear} profit has already been distributed.`,
-          });
-        }
-      }
-      toast.success(`Meeting added! Total: ${settings.currency} ${accepted.reduce((s, c) => s + c.amount, 0).toLocaleString()}`);
-      emitMeetingSaved();
-    }
-    setIsSubmitting(false); setIsAddOpen(false); form.reset(); setMemberContributions([]);
+    const accepted = memberContributions.map(mc => ({ memberId: mc.memberId, status: mc.status, amount: mc.status === "absent" ? 0 : mc.amount }));
+    const saved = await addMeeting({
+      meeting_date: dateString, venue: data.venue, agenda: data.agenda, decisions: data.decisions,
+      members: accepted, bankProfit: bankValue > 0 ? bankInput : null, bankCharges: chargeInputs,
+    });
+    if (!saved) return;
+    toast.success(`Meeting added! Total: ${settings.currency} ${accepted.reduce((s, c) => s + c.amount, 0).toLocaleString()}`);
+    emitMeetingSaved();
+    setIsAddOpen(false); form.reset(); setMemberContributions([]);
   };
 
-  const onScheduleSubmit = async (data: UpcomingMeetingFormValues) => {
+  const onScheduleSubmit = useOnce(async (data: UpcomingMeetingFormValues) => {
     setIsSubmitting(true);
     await addUpcomingMeeting({ meeting_date: format(data.date, "yyyy-MM-dd"), meeting_time: data.time, venue: data.venue });
     setIsSubmitting(false); setIsScheduleOpen(false); scheduleForm.reset();
-  };
+  });
 
   const handleDeleteClick = async (meeting: DbMeeting) => {
     try {

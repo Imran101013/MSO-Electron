@@ -4,9 +4,11 @@ import {
   useState,
   ReactNode,
   useEffect,
+  useRef,
 } from "react";
 import { ORGANIZATION_CONFIG } from "@/config/organization";
 import { DEFAULT_CIRCULAR } from "@/lib/circular";
+import { readStoredSettings, SETTINGS_KEY as STORAGE_KEY, storeSettings } from "@/lib/storedSettings";
 
 export interface Settings {
   /** Penalty per full month late, recorded on each loan when it is issued. */
@@ -61,8 +63,6 @@ const SettingsContext = createContext<SettingsContextType | undefined>(
   undefined
 );
 
-const STORAGE_KEY = "hc_settings_v1";
-
 export const DEFAULT_SETTINGS: Settings = {
   latePenaltyPerMonth: ORGANIZATION_CONFIG.LATE_PENALTY_PER_MONTH,
   absencePenaltyPerMeeting: ORGANIZATION_CONFIG.ABSENCE_PENALTY_PER_MEETING,
@@ -85,6 +85,15 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
+  // Whether this computer had settings saved when the app opened (noted before they are written below).
+  const hadSaved = useRef<boolean | null>(null);
+  if (hadSaved.current === null) {
+    try {
+      hadSaved.current = localStorage.getItem(STORAGE_KEY) !== null;
+    } catch {
+      hadSaved.current = false;
+    }
+  }
   const [settings, setSettings] = useState<Settings>(() => {
     const defaults = DEFAULT_SETTINGS;
     try {
@@ -126,6 +135,27 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       // ignore
     }
   }, [settings]);
+
+  // The database's copy, for backups (lib/storedSettings.ts). A computer with no settings of its own
+  // takes the copy first, so it isn't overwritten with the defaults.
+  const [copyReady, setCopyReady] = useState(false);
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const stored = hadSaved.current ? null : await readStoredSettings();
+        if (!active) return;
+        if (stored) setSettings((s) => ({ ...s, ...(stored as Partial<Settings>) }));
+        setCopyReady(true);
+      } catch (err) {
+        console.error("Could not read the settings kept with the records:", err);
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    if (copyReady) storeSettings(settings).catch((err) => console.error("Could not keep the settings with the records:", err));
+  }, [copyReady, settings]);
 
   const updateSettings = (patch: Partial<Settings>) => {
     setSettings((s) => ({ ...s, ...patch }));

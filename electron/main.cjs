@@ -39,10 +39,16 @@ const pool = new Pool({ ...DB_CONFIG, database: DB_NAME });
 
 pool.on('error', (err) => console.error('Idle pool client error:', err));
 
+// The database stopped while MSO was open: said in words, as no save or load can work until it is back.
+const DB_DOWN = new Set(['ECONNREFUSED', 'ECONNRESET', '57P01', '57P03']);
+const queryProblem = (err) =>
+  DB_DOWN.has(err.code) ? 'The database is not running, so this was not done. Restart the computer, then open MSO again.' : err.message;
+
 // Generic DB query handler
 ipcMain.handle('db-query', async (_, { sql, params, actor }) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     // Pooled clients are reused across requests, so this session variable is set
     // unconditionally on every call (never skipped when actor is missing) — otherwise
     // a later request without an actor would inherit a previous caller's identity.
@@ -50,9 +56,9 @@ ipcMain.handle('db-query', async (_, { sql, params, actor }) => {
     const result = await client.query(sql, params);
     return { rows: result.rows };
   } catch (err) {
-    return { error: err.message };
+    return { error: queryProblem(err) };
   } finally {
-    client.release();
+    client?.release();
   }
 });
 
@@ -64,7 +70,34 @@ const BACKUP_TABLES = [
   'audit_log', 'app_config',
 ];
 
-// Backup: export every table to a single JSON file the user picks.
+// Saves every table to one JSON file. Written beside it and renamed once complete, so a full disk or a
+// USB drive pulled out never leaves half a backup, or destroys the one being replaced.
+async function writeBackup(filePath) {
+  const partFile = `${filePath}.part`;
+  let client;
+  try {
+    client = await pool.connect();
+    // Every table as it was at one moment.
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const tables = {};
+    for (const table of BACKUP_TABLES) {
+      const result = await client.query(`SELECT * FROM public.${table}`);
+      tables[table] = result.rows;
+    }
+    await client.query('COMMIT');
+    const payload = { version: 1, exportedAt: new Date().toISOString(), tables };
+    fs.writeFileSync(partFile, JSON.stringify(payload, null, 2), { encoding: 'utf-8', flush: true });
+    fs.renameSync(partFile, filePath);
+  } catch (err) {
+    await client?.query('ROLLBACK').catch(() => {});
+    fs.rmSync(partFile, { force: true });
+    throw err;
+  } finally {
+    client?.release();
+  }
+}
+
+// Back up now: to a file the user picks.
 ipcMain.handle('db-backup', async () => {
   const { canceled, filePath } = await dialog.showSaveDialog({
     title: 'Backup Database',
@@ -72,23 +105,16 @@ ipcMain.handle('db-backup', async () => {
     filters: [{ name: 'MSO Backup', extensions: ['json'] }],
   });
   if (canceled || !filePath) return { canceled: true };
-
-  const client = await pool.connect();
   try {
-    const tables = {};
-    for (const table of BACKUP_TABLES) {
-      const result = await client.query(`SELECT * FROM public.${table}`);
-      tables[table] = result.rows;
-    }
-    const payload = { version: 1, exportedAt: new Date().toISOString(), tables };
-    fs.writeFileSync(filePath, JSON.stringify(payload, null, 2), 'utf-8');
+    await writeBackup(filePath);
     return { success: true, path: filePath };
   } catch (err) {
-    return { error: err.message };
-  } finally {
-    client.release();
+    return { error: queryProblem(err) };
   }
 });
+
+// The day's automatic backup.
+const autoBackup = require('./autoBackup.cjs').createAutoBackup({ app, ipcMain, dialog, shell, pool, writeBackup });
 
 // Restore: truncate all known tables and re-insert rows from a chosen JSON backup file.
 ipcMain.handle('db-restore', async () => {
@@ -113,8 +139,9 @@ ipcMain.handle('db-restore', async () => {
     return { error: 'Backup contains no users — restore aborted to prevent lockout.' };
   }
 
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await client.query('BEGIN');
     await client.query('SET LOCAL session_replication_role = replica');
     await client.query(`TRUNCATE TABLE ${BACKUP_TABLES.map((t) => `public.${t}`).join(', ')} CASCADE`);
@@ -138,10 +165,10 @@ ipcMain.handle('db-restore', async () => {
     await client.query('COMMIT');
     return { success: true };
   } catch (err) {
-    await client.query('ROLLBACK');
-    return { error: err.message };
+    await client?.query('ROLLBACK').catch(() => {});
+    return { error: queryProblem(err) };
   } finally {
-    client.release();
+    client?.release();
   }
 });
 
@@ -444,10 +471,6 @@ async function ensureSchema() {
       -- A member's CNIC number (optional), kept as 12345-1234567-1. Members no longer take an email
       -- address; any already saved stays in the column.
       ALTER TABLE public.members ADD COLUMN IF NOT EXISTS cnic TEXT;
-      -- Phone numbers brought in from Excel lost their leading 0 (Excel keeps them as numbers):
-      -- 3001234567 becomes 03001234567 again, and 923001234567 becomes +923001234567.
-      UPDATE public.members SET phone = '0' || phone WHERE phone ~ '^3[0-9]{9}$';
-      UPDATE public.members SET phone = '+' || phone WHERE phone ~ '^923[0-9]{9}$';
       ALTER TABLE public.monthly_contributions ADD COLUMN IF NOT EXISTS is_opening BOOLEAN NOT NULL DEFAULT false;
       ALTER TABLE public.loans ADD COLUMN IF NOT EXISTS opening_as_at DATE;
       -- The day the committee marked a loan defaulted: late penalties stop then (utils/loanPenalty.ts)
@@ -608,11 +631,15 @@ async function ensureSchema() {
       );
     `);
 
-    // With triggers off (as a restore runs), so setting old loans' duration is not an Audit Log action.
+    // With triggers off (as a restore runs), so putting old values right is not an Audit Log action.
     await client.query('BEGIN');
     try {
       await client.query('SET LOCAL session_replication_role = replica');
       await settleOldLoanTerms(client);
+      // Phone numbers brought in from Excel lost their leading 0 (Excel keeps them as numbers):
+      // 3001234567 becomes 03001234567 again, and 923001234567 becomes +923001234567.
+      await client.query("UPDATE public.members SET phone = '0' || phone WHERE phone ~ '^3[0-9]{9}$'");
+      await client.query("UPDATE public.members SET phone = '+' || phone WHERE phone ~ '^923[0-9]{9}$'");
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK');
@@ -629,16 +656,16 @@ async function ensureSchema() {
       BEGIN
         actor := current_setting('app.current_user', true);
         IF TG_OP = 'DELETE' THEN
-          INSERT INTO public.audit_log(table_name, record_id, action, changed_by, old_data)
-          VALUES (TG_TABLE_NAME, OLD.id, 'delete', actor, row_to_json(OLD)::jsonb);
+          INSERT INTO public.audit_log(table_name, record_id, action, changed_by, changed_at, old_data)
+          VALUES (TG_TABLE_NAME, OLD.id, 'delete', actor, clock_timestamp(), row_to_json(OLD)::jsonb);
           RETURN OLD;
         ELSIF TG_OP = 'UPDATE' THEN
-          INSERT INTO public.audit_log(table_name, record_id, action, changed_by, old_data, new_data)
-          VALUES (TG_TABLE_NAME, NEW.id, 'update', actor, row_to_json(OLD)::jsonb, row_to_json(NEW)::jsonb);
+          INSERT INTO public.audit_log(table_name, record_id, action, changed_by, changed_at, old_data, new_data)
+          VALUES (TG_TABLE_NAME, NEW.id, 'update', actor, clock_timestamp(), row_to_json(OLD)::jsonb, row_to_json(NEW)::jsonb);
           RETURN NEW;
         ELSE
-          INSERT INTO public.audit_log(table_name, record_id, action, changed_by, new_data)
-          VALUES (TG_TABLE_NAME, NEW.id, 'insert', actor, row_to_json(NEW)::jsonb);
+          INSERT INTO public.audit_log(table_name, record_id, action, changed_by, changed_at, new_data)
+          VALUES (TG_TABLE_NAME, NEW.id, 'insert', actor, clock_timestamp(), row_to_json(NEW)::jsonb);
           RETURN NEW;
         END IF;
       END;
@@ -662,6 +689,50 @@ async function ensureSchema() {
         FOR EACH ROW EXECUTE FUNCTION public.audit_trigger_fn();
       `);
     }
+
+    // Members have a function of their own (user, 2026-12-28: members added, edited and deleted are in
+    // the Audit Log). Their savings, leaving and approval are left out: those change with money
+    // records that have entries of their own. A change to nothing else is not an entry. The photo is
+    // kept only as a fingerprint, enough to say that it changed, so the log doesn't fill with pictures.
+    await client.query(`
+      CREATE OR REPLACE FUNCTION public.audit_member_fn()
+      RETURNS TRIGGER
+      LANGUAGE plpgsql
+      AS $$
+      DECLARE
+        actor TEXT := current_setting('app.current_user', true);
+        before_row JSONB;
+        after_row JSONB;
+      BEGIN
+        IF TG_OP <> 'INSERT' THEN
+          SELECT COALESCE(jsonb_object_agg(key, value), '{}'::jsonb) INTO before_row
+          FROM jsonb_each(to_jsonb(OLD) - ARRAY['total_budget', 'left_on', 'is_approved', 'updated_at', 'login_password'])
+          WHERE value NOT IN ('null'::jsonb, '""'::jsonb);
+          IF COALESCE(OLD.profile_picture, '') <> '' THEN
+            before_row := before_row || jsonb_build_object('profile_picture', 'photo:' || md5(OLD.profile_picture));
+          END IF;
+        END IF;
+        IF TG_OP <> 'DELETE' THEN
+          SELECT COALESCE(jsonb_object_agg(key, value), '{}'::jsonb) INTO after_row
+          FROM jsonb_each(to_jsonb(NEW) - ARRAY['total_budget', 'left_on', 'is_approved', 'updated_at', 'login_password'])
+          WHERE value NOT IN ('null'::jsonb, '""'::jsonb);
+          IF COALESCE(NEW.profile_picture, '') <> '' THEN
+            after_row := after_row || jsonb_build_object('profile_picture', 'photo:' || md5(NEW.profile_picture));
+          END IF;
+        END IF;
+        IF TG_OP = 'UPDATE' AND (before_row - 'is_opening') = (after_row - 'is_opening') THEN
+          RETURN NULL;
+        END IF;
+        INSERT INTO public.audit_log(table_name, record_id, action, changed_by, changed_at, old_data, new_data)
+        VALUES (TG_TABLE_NAME, COALESCE(NEW.id, OLD.id), lower(TG_OP), actor, clock_timestamp(), before_row, after_row);
+        RETURN NULL;
+      END;
+      $$;
+      DROP TRIGGER IF EXISTS audit_members ON public.members;
+      CREATE TRIGGER audit_members
+      AFTER INSERT OR UPDATE OR DELETE ON public.members
+      FOR EACH ROW EXECUTE FUNCTION public.audit_member_fn();
+    `);
 
     // When any record that a backup holds last changed, for the "After every change" backup
     // reminder (src/lib/backup.ts). An update counts only if it changes the row (updated_at aside).
@@ -716,8 +787,9 @@ const signIn = (user) => {
 };
 
 ipcMain.handle('auth-login', async (_, { email, password }) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     const result = await client.query(
       'SELECT id, email, password_hash, full_name FROM public.users WHERE lower(email) = lower($1)',
       [String(email || '').trim()]
@@ -728,9 +800,9 @@ ipcMain.handle('auth-login', async (_, { email, password }) => {
     }
     return signIn(user);
   } catch (err) {
-    return { error: err.message };
+    return { error: queryProblem(err) };
   } finally {
-    client.release();
+    client?.release();
   }
 });
 
@@ -743,8 +815,9 @@ ipcMain.handle('auth-update-account', async (_, { userId, currentPassword, usern
   if (name.length < 3 || name.length > 64 || /\s/.test(name)) return { error: 'The username must be 3 to 64 characters, with no spaces.' };
   if (displayName.length > 60) return { error: 'Keep the name to 60 characters or fewer.' };
   if (password && password.length < 6) return { error: 'The new password must be at least 6 characters.' };
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     const result = await client.query('SELECT id, password_hash FROM public.users WHERE id = $1', [userId]);
     const user = result.rows[0];
     if (!user) return { error: 'This login no longer exists. Sign in again.' };
@@ -758,9 +831,9 @@ ipcMain.handle('auth-update-account', async (_, { userId, currentPassword, usern
     );
     return { success: true, ...signIn(updated.rows[0]) };
   } catch (err) {
-    return { error: err.message };
+    return { error: queryProblem(err) };
   } finally {
-    client.release();
+    client?.release();
   }
 });
 
@@ -812,18 +885,66 @@ function databaseProblem(err) {
   return `MSO could not set up its database.\n\n${err.message}`;
 }
 
-app.whenReady().then(async () => {
-  try {
-    await ensureDatabase();
-  } catch (err) {
-    console.error('Failed to set up the database:', err);
-    dialog.showErrorBox('MSO: database not available', databaseProblem(err));
+// When the computer has just been switched on, MSO can be opened before PostgreSQL is ready: wait for
+// it a while before saying anything is wrong (ECONNREFUSED: not listening yet; 57P03: starting up).
+const DB_WAIT_MS = 15000;
+async function waitForDatabase() {
+  const until = Date.now() + DB_WAIT_MS;
+  for (;;) {
+    try {
+      await ensureDatabase();
+      return;
+    } catch (err) {
+      if (!['ECONNREFUSED', '57P03'].includes(err.code) || Date.now() >= until) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
   }
-  try {
-    await ensureSchema();
-  } catch (err) {
-    console.error('Failed to apply schema updates:', err);
+}
+
+// The window opens only on a database that is reachable and up to date: on one that is half updated,
+// records could be saved without their checks or Audit Log entries. Returns false to close MSO.
+async function prepareDatabase() {
+  for (;;) {
+    try {
+      await waitForDatabase();
+      await ensureSchema();
+      return true;
+    } catch (err) {
+      console.error('Failed to set up the database:', err);
+      const { response } = await dialog.showMessageBox({
+        type: 'error',
+        title: 'MSO',
+        message: 'MSO: database not available',
+        detail: databaseProblem(err),
+        buttons: ['Try again', 'Close'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      });
+      if (response !== 0) return false;
+    }
   }
-  createWindow();
+}
+
+// One MSO window at a time: a second one would go on showing, and working from, records that the
+// first has changed since. Opening MSO again brings the open window forward.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const [win] = BrowserWindow.getAllWindows();
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  });
+  app.whenReady().then(async () => {
+    if (!(await prepareDatabase())) return app.quit();
+    createWindow();
+    autoBackup.start();
+  });
+}
+// What was entered since the last automatic backup is saved before MSO goes.
+app.on('window-all-closed', async () => {
+  await autoBackup.finish();
+  if (process.platform !== 'darwin') app.quit();
 });
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

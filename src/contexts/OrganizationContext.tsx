@@ -369,110 +369,106 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
 
   // Transform database data to context format
   useEffect(() => {
-    if (dbMembers.length > 0) {
-      const transformedMembers: Member[] = dbMembers.map((dbMember: DbMember, idx: number) => {
-        // Get loans for this member
-        const memberLoans = dbLoans
-          .filter((loan: DbLoan) => loan.member_id === dbMember.id)
-          .map((loan: DbLoan) => {
-            const loanInstallments = dbInstallments
-              .filter((inst: DbLoanInstallment) => inst.loan_id === loan.id)
-              .map((inst: DbLoanInstallment) => ({
-                id: inst.id,
-                date: inst.payment_date,
-                amount: inst.amount,
-                fromSavings: !!inst.from_savings,
-                payoutId: inst.payout_id ?? null,
-              }));
+    const transformedMembers: Member[] = dbMembers.map((dbMember: DbMember, idx: number) => {
+      // Get loans for this member
+      const memberLoans = dbLoans
+        .filter((loan: DbLoan) => loan.member_id === dbMember.id)
+        .map((loan: DbLoan) => {
+          const loanInstallments = dbInstallments
+            .filter((inst: DbLoanInstallment) => inst.loan_id === loan.id)
+            .map((inst: DbLoanInstallment) => ({
+              id: inst.id,
+              date: inst.payment_date,
+              amount: inst.amount,
+              fromSavings: !!inst.from_savings,
+              payoutId: inst.payout_id ?? null,
+            }));
 
-            return {
-              id: parseInt(loan.id),
-              dbId: loan.id,
-              amount: loan.amount,
-              date: loan.loan_date,
-              status: loan.status as LoanStatus,
-              remainingAmount: loan.remaining_amount,
-              installments: loanInstallments,
-              interestRate: Number(loan.interest_rate) || 0,
-              totalPayable: Number(loan.total_payable) || loan.amount,
-              termMonths: loan.term_months || 1,
-              penaltyPerMonth: Number(loan.penalty_per_month) || 0,
-              defaultedOn: loan.defaulted_on ?? null,
-              bankCharge: Number(loan.bank_charge) || 0,
-              openingAsAt: loan.opening_as_at ? String(loan.opening_as_at).slice(0, 10) : null,
-              penalties: dbPenalties
-                .filter((p) => p.loan_id === loan.id)
-                .map((p) => ({ month: p.penalty_month, chargeDate: p.charge_date, amount: Number(p.amount) })),
-            };
-          });
+          return {
+            id: parseInt(loan.id),
+            dbId: loan.id,
+            amount: loan.amount,
+            date: loan.loan_date,
+            status: loan.status as LoanStatus,
+            remainingAmount: loan.remaining_amount,
+            installments: loanInstallments,
+            interestRate: Number(loan.interest_rate) || 0,
+            totalPayable: Number(loan.total_payable) || loan.amount,
+            termMonths: loan.term_months || 1,
+            penaltyPerMonth: Number(loan.penalty_per_month) || 0,
+            defaultedOn: loan.defaulted_on ?? null,
+            bankCharge: Number(loan.bank_charge) || 0,
+            openingAsAt: loan.opening_as_at ? String(loan.opening_as_at).slice(0, 10) : null,
+            penalties: dbPenalties
+              .filter((p) => p.loan_id === loan.id)
+              .map((p) => ({ month: p.penalty_month, chargeDate: p.charge_date, amount: Number(p.amount) })),
+          };
+        });
 
-        // Get contributions for this member
-        const memberContributions = dbContributions
-          .filter((contrib: DbContribution) => contrib.member_id === dbMember.id)
-          .map((contrib: DbContribution) => ({
-            id: contrib.id,
-            month: contrib.contribution_date,
-            amount: contrib.amount,
-            paid: true, // Assume paid if contribution exists
-            meetingId: contrib.meeting_id,
-            isOpening: !!contrib.is_opening,
-            createdAt: contrib.created_at,
-          }));
+      // Get contributions for this member
+      const memberContributions = dbContributions
+        .filter((contrib: DbContribution) => contrib.member_id === dbMember.id)
+        .map((contrib: DbContribution) => ({
+          id: contrib.id,
+          month: contrib.contribution_date,
+          amount: contrib.amount,
+          paid: true, // Assume paid if contribution exists
+          meetingId: contrib.meeting_id,
+          isOpening: !!contrib.is_opening,
+          createdAt: contrib.created_at,
+        }));
 
-        // Get attendance for this member
-        const memberAttendance = dbAttendance
-          .filter((att: DbAttendance) => att.member_id === dbMember.id)
-          .map((att: DbAttendance) => ({
-            date: att.created_at.substring(0, 10),
-            present: att.present,
-            onLeave: !!att.on_leave,
-            outOfStation: !!att.out_of_station,
-            meetingId: att.meeting_id,
-          }));
+      // Get attendance for this member
+      const memberAttendance = dbAttendance
+        .filter((att: DbAttendance) => att.member_id === dbMember.id)
+        .map((att: DbAttendance) => ({
+          date: att.created_at.substring(0, 10),
+          present: att.present,
+          onLeave: !!att.on_leave,
+          outOfStation: !!att.out_of_station,
+          meetingId: att.meeting_id,
+        }));
 
-        return {
-          id: idx + 1,
-          dbId: dbMember.id,
-          name: dbMember.name,
-          fatherName: dbMember.father_name,
-          dob: dbMember.dob ? new Date(dbMember.dob) : new Date(),
-          birthDate: dbMember.dob ? String(dbMember.dob).slice(0, 10) : null,
-          cnic: dbMember.cnic || '',
-          email: dbMember.email || '',
-          phone: dbMember.phone || '',
-          address: dbMember.address || '',
-          joinDate: new Date(dbMember.join_date),
-          profilePicture: dbMember.profile_picture || undefined,
-          monthlyContributions: memberContributions,
-          attendance: memberAttendance,
-          loans: memberLoans,
-          totalSavings: dbMember.total_budget,
-          leftOn: dbMember.left_on ? String(dbMember.left_on).slice(0, 10) : null,
-          payouts: dbPayouts.filter((p) => p.member_id === dbMember.id).map(toMemberPayout),
-        };
-      });
+      return {
+        id: idx + 1,
+        dbId: dbMember.id,
+        name: dbMember.name,
+        fatherName: dbMember.father_name,
+        dob: dbMember.dob ? new Date(dbMember.dob) : new Date(),
+        birthDate: dbMember.dob ? String(dbMember.dob).slice(0, 10) : null,
+        cnic: dbMember.cnic || '',
+        email: dbMember.email || '',
+        phone: dbMember.phone || '',
+        address: dbMember.address || '',
+        joinDate: new Date(dbMember.join_date),
+        profilePicture: dbMember.profile_picture || undefined,
+        monthlyContributions: memberContributions,
+        attendance: memberAttendance,
+        loans: memberLoans,
+        totalSavings: dbMember.total_budget,
+        leftOn: dbMember.left_on ? String(dbMember.left_on).slice(0, 10) : null,
+        payouts: dbPayouts.filter((p) => p.member_id === dbMember.id).map(toMemberPayout),
+      };
+    });
 
-      setMembers(transformedMembers);
-    }
+    setMembers(transformedMembers);
   }, [dbMembers, dbLoans, dbInstallments, dbPenalties, dbContributions, dbAttendance, dbPayouts]);
 
   // Transform meetings data
   useEffect(() => {
-    if (dbMeetings.length > 0) {
-      const transformedMeetings: Meeting[] = dbMeetings.map((dbMeeting: DbMeeting) => ({
-        id: parseInt(dbMeeting.id),
-        dbId: dbMeeting.id,
-        date: dbMeeting.meeting_date,
-        agenda: dbMeeting.agenda,
-        decisions: dbMeeting.decisions || '',
-        contributions: [], // TODO: Load meeting contributions
-        loanCollections: [], // TODO: Load meeting loan collections
-        loanIssues: [], // TODO: Load meeting loan issues
-        reserveFundDonations: [], // TODO: Load reserve fund donations
-      }));
+    const transformedMeetings: Meeting[] = dbMeetings.map((dbMeeting: DbMeeting) => ({
+      id: parseInt(dbMeeting.id),
+      dbId: dbMeeting.id,
+      date: dbMeeting.meeting_date,
+      agenda: dbMeeting.agenda,
+      decisions: dbMeeting.decisions || '',
+      contributions: [], // TODO: Load meeting contributions
+      loanCollections: [], // TODO: Load meeting loan collections
+      loanIssues: [], // TODO: Load meeting loan issues
+      reserveFundDonations: [], // TODO: Load reserve fund donations
+    }));
 
-      setMeetings(transformedMeetings);
-    }
+    setMeetings(transformedMeetings);
   }, [dbMeetings]);
 
   // Transform reserve transactions data

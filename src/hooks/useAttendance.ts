@@ -24,13 +24,6 @@ export type AttendanceStatus = "present" | "absent" | "leave" | "out";
 export const attendanceStatus = (a: { present: boolean; on_leave?: boolean | null; out_of_station?: boolean | null }): AttendanceStatus =>
   a.present ? "present" : a.out_of_station ? "out" : a.on_leave ? "leave" : "absent";
 
-/** The stored columns for a mark. */
-export const attendanceColumns = (status: AttendanceStatus) => ({
-  present: status === "present",
-  on_leave: status === "leave",
-  out_of_station: status === "out",
-});
-
 export const ATTENDANCE_LABEL: Record<AttendanceStatus, string> = { present: "Present", absent: "Absent", leave: "On leave", out: "Out of station" };
 
 /**
@@ -86,12 +79,6 @@ export async function saveMeetingAttendance(
   return { saved: Number(res?.allowed) > 0, changed: Number(res?.changed) || 0 };
 }
 
-export interface AttendanceFormData {
-  meeting_id: string;
-  member_id: string;
-  status: AttendanceStatus;
-}
-
 export function useAttendance() {
   const [attendance, setAttendance] = useState<DbAttendance[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -111,41 +98,6 @@ export function useAttendance() {
     setIsLoading(false);
   };
 
-  const recordAttendance = async (formData: AttendanceFormData) => {
-    const c = attendanceColumns(formData.status);
-    try {
-      const existing = await dbQuery<{ id: string }>(
-        'SELECT id FROM public.attendance WHERE meeting_id=$1 AND member_id=$2',
-        [formData.meeting_id, formData.member_id]
-      );
-      if (existing.length > 0) {
-        await dbQuery('UPDATE public.attendance SET present=$1, on_leave=$2, out_of_station=$3 WHERE id=$4', [c.present, c.on_leave, c.out_of_station, existing[0].id]);
-      } else {
-        await dbQuery('INSERT INTO public.attendance (meeting_id, member_id, present, on_leave, out_of_station) VALUES ($1,$2,$3,$4,$5)', [formData.meeting_id, formData.member_id, c.present, c.on_leave, c.out_of_station]);
-      }
-      await fetchAttendance(formData.meeting_id);
-      return true;
-    } catch (err: any) {
-      toast({ title: "Error", description: err.message || "Failed to record attendance", variant: "destructive" });
-      return false;
-    }
-  };
-
-  const bulkRecordAttendance = async (meetingId: string, attendanceList: { memberId: string; status: AttendanceStatus }[]) => {
-    try {
-      await dbQuery('DELETE FROM public.attendance WHERE meeting_id=$1', [meetingId]);
-      for (const item of attendanceList) {
-        const c = attendanceColumns(item.status);
-        await dbQuery('INSERT INTO public.attendance (meeting_id, member_id, present, on_leave, out_of_station) VALUES ($1,$2,$3,$4,$5)', [meetingId, item.memberId, c.present, c.on_leave, c.out_of_station]);
-      }
-      toast({ title: "Attendance Recorded", description: "Attendance has been saved successfully." });
-      return true;
-    } catch (err: any) {
-      toast({ title: "Error", description: err.message || "Failed to record attendance", variant: "destructive" });
-      return false;
-    }
-  };
-
   const getAttendanceForMeeting = async (meetingId: string) => {
     try {
       return await dbQuery<DbAttendance>('SELECT * FROM public.attendance WHERE meeting_id=$1', [meetingId]);
@@ -163,5 +115,5 @@ export function useAttendance() {
 
   useEffect(() => { fetchAttendance(); }, []);
 
-  return { attendance, isLoading, fetchAttendance, recordAttendance, bulkRecordAttendance, getAttendanceForMeeting, getMemberAttendance };
+  return { attendance, isLoading, fetchAttendance, getAttendanceForMeeting, getMemberAttendance };
 }
