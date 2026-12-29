@@ -299,6 +299,27 @@
     border-top: 1px solid hsl(var(--foreground));
     border-bottom: 2px solid hsl(var(--foreground));
   }
+  /* The action column of a wide table, kept in view while the rest scrolls under it: so it is
+     opaque, in its row's colour. */
+  .ledger-table .ledger-stick {
+    position: sticky;
+    right: 0;
+    background-color: hsl(var(--card));
+    box-shadow: -1px 0 0 hsl(var(--ledger-margin));
+  }
+  .ledger-table thead .ledger-stick {
+    background-color: hsl(var(--ledger-wash));
+  }
+  .ledger-table tbody > tr:nth-child(even):not([data-overdue]) > .ledger-stick {
+    background-color: hsl(var(--ledger-zebra));
+  }
+  .ledger-table tbody > tr[data-overdue] > .ledger-stick {
+    background-image: linear-gradient(hsl(var(--destructive-soft) / 0.2), hsl(var(--destructive-soft) / 0.2));
+  }
+  .ledger-table tbody > tr:hover > .ledger-stick {
+    background-color: hsl(var(--card));
+    background-image: linear-gradient(hsl(var(--t) / 0.07), hsl(var(--t) / 0.07));
+  }
   /* Money columns: right-aligned tabular figures, each with a hairline on its left. */
   .ledger-table :where(th.num, td.num) {
     font-variant-numeric: tabular-nums lining-nums;

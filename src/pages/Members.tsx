@@ -1,6 +1,6 @@
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ChevronLeft, ChevronRight, Search, Pencil, Trash2, Eye, Upload, Loader2, Users, PiggyBank, UserPlus, X, MessageCircle } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, Pencil, Trash2, Eye, Upload, Loader2, Users, PiggyBank, UserPlus, Banknote, X, MessageCircle } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -22,6 +22,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useAuth } from "@/contexts/AuthContext";
 import { format } from "date-fns";
 import { DatePicker } from "@/components/ui/date-picker";
+import { useLoans } from "@/hooks/useLoans";
 import { useMembers, memberHasRecords, DbMember, type AddedMember } from "@/hooks/useMembers";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { useBooksConfig } from "@/lib/books";
@@ -29,7 +30,7 @@ import { dbQuery } from "@/lib/db";
 import { PHOTO_ACCEPT, photoFromFile } from "@/lib/memberPhoto";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { memberTone, tinted } from "@/lib/tones";
+import { memberTone, toneClass } from "@/lib/tones";
 import MemberDetailsDialog from "@/components/MemberDetailsDialog";
 import SendStatementsDialog from "@/components/SendStatementsDialog";
 import ViewReportButton from "@/components/ViewReportButton";
@@ -116,11 +117,18 @@ export default function Members() {
   const filteredMembers = (list === "left" ? leftMembers : activeMembers).filter((m) => m.name.toLowerCase().includes(searchQuery.toLowerCase()));
   const totalPages = Math.ceil(filteredMembers.length / membersPerPage);
   const currentMembers = filteredMembers.slice((currentPage - 1) * membersPerPage, currentPage * membersPerPage);
-  const newThisMonth = activeMembers.filter((m) => {
-    const join = new Date(m.join_date);
-    const now = new Date();
-    return join.getFullYear() === now.getFullYear() && join.getMonth() === now.getMonth();
-  }).length;
+  // What each member owes on active and defaulted loans, for their card and the summary.
+  const { loans, isOverdue, isLoading: loansLoading, fetchLoans } = useLoans();
+  const owing = new Map<string, { active: number; defaulted: number; overdue: boolean }>();
+  for (const l of loans) {
+    if ((l.status !== "active" && l.status !== "defaulted") || Number(l.remaining_amount) <= 0.005) continue;
+    const o = owing.get(l.member_id) ?? { active: 0, defaulted: 0, overdue: false };
+    o[l.status] += Number(l.remaining_amount);
+    if (isOverdue(l)) o.overdue = true;
+    owing.set(l.member_id, o);
+  }
+  const borrowers = activeMembers.filter((m) => (owing.get(m.id)?.active ?? 0) > 0);
+  const overdueCount = borrowers.filter((m) => owing.get(m.id)?.overdue).length;
   const totalContributions = members.reduce((s, m) => s + m.total_budget, 0);
 
   const form = useForm<MemberFormValues>({
@@ -351,9 +359,9 @@ export default function Members() {
 
       {/* Summary slips */}
       <section className="stagger grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatCard title="Total Members" color="sky" value={activeMembers.length} icon={Users} />
-        <StatCard title="New This Month" color="violet" value={newThisMonth} icon={UserPlus} />
-        <StatCard title="Members' Savings" color="emerald" value={totalContributions.toLocaleString()} icon={PiggyBank} valueTone="success" />
+        <StatCard title="Total Members" color="sky" value={activeMembers.length} icon={Users} note={leftMembers.length > 0 ? `${leftMembers.length} left MSO` : undefined} />
+        <StatCard title="Members with Loans" color="teal" value={loansLoading ? "—" : borrowers.length} icon={Banknote} note={loansLoading ? undefined : overdueCount > 0 ? `${overdueCount} overdue` : "None overdue"} />
+        <StatCard title="Members' Savings" color="emerald" value={totalContributions.toLocaleString()} icon={PiggyBank} valueTone="success" note="Contributions and dividends" />
       </section>
 
       {/* Members / Left MSO, and the search. The search filters the cards below as you type; it has
@@ -387,9 +395,11 @@ export default function Members() {
         <ul className="stagger grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           {currentMembers.map((member) => {
             const left = !!member.left_on;
+            const owes = owing.get(member.id);
             return (
-              // Each member in their own colour (the same in their details); one who has left is a plain sheet.
-              <li key={member.id} className={cn("flex items-start justify-between gap-3 rounded-lg border border-border bg-card p-4 transition-colors duration-100", left ? "hover:border-foreground/30" : cn(tinted(memberTone(member.id)), "hover:border-tone"))}>
+              // A plain sheet, with the member's own colour (the same in their details) on their initials.
+              <li key={member.id} className={cn("flex flex-col gap-3 rounded-lg border border-border bg-card p-4 transition-colors duration-100", left ? "hover:border-foreground/30" : cn(toneClass(memberTone(member.id)), "hover:border-tone"))}>
+                <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 items-start gap-3">
                   <Avatar className="h-11 w-11 shrink-0 rounded-sm border border-border">
                     <AvatarImage src={member.profile_picture || undefined} className="object-cover" />
@@ -421,6 +431,18 @@ export default function Members() {
                     </>
                   )}
                 </div>
+                </div>
+                {!left && (
+                  <div className="figure mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border pt-2.5 text-body-sm text-muted-foreground">
+                    <span>Savings <span className="font-semibold text-foreground">{member.total_budget.toLocaleString()}</span></span>
+                    {owes && (
+                      <span className="ml-auto flex items-center gap-1.5">
+                        <span>Owes <span className={cn("font-semibold", owes.overdue || owes.defaulted > 0 ? "text-destructive" : "text-foreground")}>{(owes.active + owes.defaulted).toLocaleString()}</span></span>
+                        {owes.defaulted > 0 ? <Badge variant="destructive">Defaulted</Badge> : owes.overdue && <Badge variant="destructive">Overdue</Badge>}
+                      </span>
+                    )}
+                  </div>
+                )}
               </li>
             );
           })}
@@ -493,7 +515,7 @@ export default function Members() {
         memberId={selectedMemberId}
         open={detailsDialogOpen}
         onOpenChange={(o) => { setDetailsDialogOpen(o); if (!o) setSelectedMemberId(null); }}
-        onChanged={fetchMembers}
+        onChanged={() => { fetchMembers(); fetchLoans(); }}
       />
 
       <SendStatementsDialog open={statementsOpen} onOpenChange={setStatementsOpen} />

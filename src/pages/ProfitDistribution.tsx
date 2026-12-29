@@ -28,6 +28,8 @@ import AmountsNote from "@/components/AmountsNote";
 import { useOrganization, type ProfitDistribution as Distribution } from "@/contexts/OrganizationContext";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useAuth } from "@/contexts/AuthContext";
+import NamesakeNote from "@/components/NamesakeNote";
+import { namesakeNotes } from "@/lib/namesakes";
 import { registersAbsenceFine, useBooksConfig } from "@/lib/books";
 import { ACCOUNT_CHARGE_LABEL, type AccountChargeKind } from "@/hooks/useAccountCharges";
 import { buildBooks, dayKey, dividendOf, savingsEffect, type Books } from "@/utils/accounting";
@@ -126,6 +128,8 @@ export default function ProfitDistribution() {
   );
   const distributedYears = useMemo(() => new Set(history.map(yearOf)), [history]);
   const cutover = booksConfig.cutoverDate;
+  const namesakes = useMemo(() => namesakeNotes(books.members.map((m) => ({ ...m, id: m.dbId }))), [books]);
+
   // Years that can be shared out: from the first year the app keeps the books to this year.
   const years = useMemo(() => {
     const firstActivityYear = books.firstActivity ? Number(books.firstActivity.slice(0, 4)) : thisYear;
@@ -1041,6 +1045,7 @@ export default function ProfitDistribution() {
                       <TableRow key={r.memberId}>
                         <TableCell className="whitespace-nowrap pl-4 font-semibold text-foreground">
                           {r.name}
+                          <NamesakeNote note={namesakes.get(r.memberId)} />
                           {r.leftOn && (
                             // A leaver shares in the years they completed (to 31 December), and is
                             // paid the dividend afterwards with Settle balance.

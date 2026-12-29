@@ -111,14 +111,14 @@ export default function Reserve() {
 
       {/* Page head */}
       <div className="ledger-head flex flex-wrap items-end justify-between gap-4 pb-3">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1 basis-72">
           <h1 className="font-headline text-headline-lg text-foreground">Reserve Fund</h1>
           <p className="text-body-md text-muted-foreground">
             Receives {settings.reservePercent}% of each year's profit, donations, new members' registration fees and leaving members' charges, and pays the organisation's expenses&nbsp;· <AmountsNote />
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <ViewReportButton request={{ kind: "reserve-ledger" }} label="Reserve Fund Ledger" size="default" />
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>

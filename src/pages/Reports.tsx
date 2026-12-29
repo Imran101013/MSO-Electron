@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/select";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { useSettings } from "@/contexts/SettingsContext";
+import { fullName, namesakeNotes } from "@/lib/namesakes";
 import { buildBooks, parseDay } from "@/utils/accounting";
 import { type ReportKind, type ReportRequest } from "@/utils/pdfReports";
 import { useReportViewer } from "@/contexts/ReportViewerContext";
@@ -74,6 +75,8 @@ export default function ReportsPage() {
     () => buildBooks({ members, meetings, reserveTransactions, profitDistributions, bankProfits, accountCharges, openingProfit }),
     [members, meetings, reserveTransactions, profitDistributions, bankProfits, accountCharges, openingProfit],
   );
+
+  const namesakes = useMemo(() => namesakeNotes(books.members.map((m) => ({ ...m, id: m.dbId }))), [books]);
 
   const settledYear = settledYearOf(profitDistributions);
   const period = resolvePeriod(preset, settledYear, customFrom, customTo);
@@ -196,21 +199,11 @@ export default function ReportsPage() {
                 <SelectValue placeholder="Select a member…" />
               </SelectTrigger>
               <SelectContent>
-                {books.members.map((m) => {
-                  // Two members with the same name are told apart by father's name.
-                  const twin =
-                    !!m.fatherName &&
-                    books.members.some(
-                      (o) => o.dbId !== m.dbId && o.name === m.name,
-                    );
-                  return (
-                    <SelectItem key={m.dbId} value={m.dbId}>
-                      {twin
-                        ? `${m.name} (father's name ${m.fatherName})`
-                        : m.name}
-                    </SelectItem>
-                  );
-                })}
+                {books.members.map((m) => (
+                  <SelectItem key={m.dbId} value={m.dbId}>
+                    {fullName(m.name, namesakes.get(m.dbId))}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>,
             !selectedMemberId,
@@ -268,7 +261,7 @@ export default function ReportsPage() {
                   [...books.loans].reverse().map((l) => (
                     <SelectItem key={l.dbId} value={l.dbId}>
                       <span className="figure">
-                        {l.loanNo} · {l.memberName} · {l.principal.toLocaleString()}
+                        {l.loanNo} · {fullName(l.memberName, namesakes.get(l.memberId))} · {l.principal.toLocaleString()}
                       </span>
                     </SelectItem>
                   ))

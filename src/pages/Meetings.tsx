@@ -1,7 +1,7 @@
 import { Card } from "@/components/ui/card";
 import CountUp from "@/components/CountUp";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Plus, Clock, Loader2, Trash2, CalendarDays, MessageCircle, MapPin, Pencil } from "lucide-react";
+import { Plus, Clock, Loader2, Trash2, CalendarDays, MessageCircle, MapPin, Pencil, ChevronRight } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -18,6 +18,8 @@ import { differenceInCalendarDays, format, subDays } from "date-fns";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useAuth } from "@/contexts/AuthContext";
 import ViewReportButton from "@/components/ViewReportButton";
+import RowMenu from "@/components/RowMenu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import AmountsNote from "@/components/AmountsNote";
 import { thisYearToDate } from "@/utils/accounting";
 import UrduTextarea from "@/components/UrduTextarea";
@@ -29,6 +31,8 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { meetingFigures, useMeetings, DbMeeting, DbUpcomingMeeting, type MeetingFigures } from "@/hooks/useMeetings";
 import { dbQuery } from "@/lib/db";
 import { useMembers } from "@/hooks/useMembers";
+import NamesakeNote from "@/components/NamesakeNote";
+import { fullName, namesakesOf } from "@/lib/namesakes";
 import { parseLocalDate } from "@/hooks/useLoans";
 import { ATTENDANCE_LABEL, attendanceLockedYear, attendanceStatus, saveMeetingAttendance, useAttendance, type AttendanceStatus } from "@/hooks/useAttendance";
 import { useContributions } from "@/hooks/useContributions";
@@ -87,8 +91,9 @@ const marksLine = (t: MarkCounts) =>
     ));
 
 export default function Meetings() {
-  const { meetings, upcomingMeetings, isLoading, addMeeting, deleteMeeting, addUpcomingMeeting, deleteUpcomingMeeting } = useMeetings();
+  const { meetings, upcomingMeetings, unrecordedMeetings, isLoading, addMeeting, deleteMeeting, addUpcomingMeeting, deleteUpcomingMeeting } = useMeetings();
   const { members, isLoading: membersLoading } = useMembers();
+  const namesakes = useMemo(() => namesakesOf(members), [members]);
   const { attendance, fetchAttendance } = useAttendance();
   const { contributions, fetchContributions } = useContributions();
   // The year lines and the meeting rows total each meeting's collections and count its marks; a
@@ -101,6 +106,8 @@ export default function Meetings() {
   const location = useLocation();
   const navigate = useNavigate();
   const [isAddOpen, setIsAddOpen] = useState(false);
+  // Asking before Add New Meeting is closed with something typed in it.
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [isScheduleOpen, setIsScheduleOpen] = useState(false);
   const [viewMeetingId, setViewMeetingId] = useState<string | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -125,6 +132,8 @@ export default function Meetings() {
   // cheque book's charge, each with the day the bank took it (the meeting date unless set) and the
   // year whose profit it comes off (that day's year unless set).
   const [charges, setCharges] = useState<Record<AccountChargeKind, ChargeEntry>>(NO_CHARGES);
+  // The bank's profit and charges are folded away in Add New Meeting: most meetings have none.
+  const [bankOpen, setBankOpen] = useState(false);
   const setCharge = (kind: AccountChargeKind, patch: Partial<ChargeEntry>) =>
     setCharges((prev) => ({ ...prev, [kind]: { ...prev[kind], ...patch } }));
   const upcomingPaged = usePaged(upcomingMeetings);
@@ -174,16 +183,18 @@ export default function Meetings() {
     setVenueFrom(venue ? from : null);
   };
 
-  const handleOpenAddDialog = () => {
+  // `forDate`: the scheduled meeting being recorded (Record, beside "not recorded yet").
+  const handleOpenAddDialog = (forDate?: string) => {
     setMemberContributions(approvedMembers.map(m => ({ memberId: m.id, memberName: m.name, amount: 0, status: "present" })));
     setBankAmount("");
     setBankCreditedOn(undefined);
     setBankYear(null);
     setCharges(NO_CHARGES);
+    setBankOpen(false);
     setIsAddOpen(true);
-    // A fresh venue each time (not one typed before a Cancel); until the schedule loads, where the
-    // last meeting was.
-    form.resetField("venue", { defaultValue: "" });
+    // A fresh form each time (nothing typed before a Cancel); until the schedule loads, the venue is
+    // where the last meeting was.
+    form.reset({ date: forDate ? parseLocalDate(forDate) : undefined, venue: "", agenda: "", decisions: "" });
     const last = meetings.find((m) => m.venue?.trim());
     fillVenue(last?.venue ?? "", last ? `Same as the last meeting (${formatDay(last.meeting_date, settings)})` : null);
     // The venue set in Schedule Meeting. Past schedules count too: a meeting is often entered a day
@@ -197,10 +208,31 @@ export default function Meetings() {
         const recorded = new Set(meetings.map((m) => m.meeting_date.slice(0, 10)));
         const today = format(new Date(), "yyyy-MM-dd");
         const open = rows.filter((r) => !recorded.has(r.meeting_date.slice(0, 10)));
-        const due = [...open].reverse().find((r) => r.meeting_date <= today) ?? open.find((r) => r.meeting_date > today);
+        const due = (forDate ? open.find((r) => r.meeting_date.slice(0, 10) === forDate) : undefined) ?? [...open].reverse().find((r) => r.meeting_date <= today) ?? open.find((r) => r.meeting_date > today);
         if (due) fillVenue(due.venue, scheduledNote(due.meeting_date));
       })
       .catch(() => setSchedules([]));
+  };
+
+  // Anything typed or marked in Add New Meeting (not the date and venue it filled in itself).
+  const addHasEntries =
+    Object.keys(form.formState.dirtyFields).length > 0 ||
+    bankAmount.trim() !== "" || !!bankCreditedOn || bankYear !== null ||
+    ACCOUNT_CHARGE_KINDS.some((kind) => charges[kind].amount.trim() !== "" || !!charges[kind].takenOn || charges[kind].year !== null) ||
+    memberContributions.some((mc) => mc.amount > 0 || mc.status !== "present");
+
+  // The bank's figures typed so far, for the line they are folded into.
+  const bankEntered = [
+    ...(bankAmount.trim() ? [`bank profit ${bankAmount.trim()}`] : []),
+    ...ACCOUNT_CHARGE_KINDS.filter((kind) => charges[kind].amount.trim()).map((kind) => `${kind === "sms" ? "SMS alerts" : "cheque book"} ${charges[kind].amount.trim()}`),
+  ];
+
+  // Esc, a click outside, the X and Cancel: asks first when something would be lost, and waits for a
+  // save that is running.
+  const closeAddDialog = () => {
+    if (isSubmitting) return;
+    if (addHasEntries) setConfirmDiscard(true);
+    else setIsAddOpen(false);
   };
 
   // The Dashboard's "Add New Meeting" comes here with { open: "add-meeting" }: open the dialog once
@@ -209,9 +241,10 @@ export default function Meetings() {
   const openRequest = useRef<string | null>(null);
   useEffect(() => {
     if (isLoading || membersLoading) return;
-    if ((location.state as { open?: string } | null)?.open !== "add-meeting" || openRequest.current === location.key) return;
+    const request = location.state as { open?: string; date?: string } | null;
+    if (request?.open !== "add-meeting" || openRequest.current === location.key) return;
     openRequest.current = location.key;
-    if (isAdmin) handleOpenAddDialog();
+    if (isAdmin) handleOpenAddDialog(request.date);
     navigate(location.pathname, { replace: true, state: null });
   }, [location, isLoading, membersLoading, isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -442,8 +475,9 @@ export default function Meetings() {
                   <TableBody>
                     {editPaged.rows.map((r) => (
                       <TableRow key={r.memberId} className={cn(r.status === "absent" && !r.leftOn && "bg-destructive-soft/20")}>
-                        <TableCell className="truncate px-4 py-1.5 text-label-lg text-foreground" title={r.name}>
+                        <TableCell className="truncate px-4 py-1.5 text-label-lg text-foreground" title={fullName(r.name, namesakes.get(r.memberId))}>
                           {r.name}
+                          <NamesakeNote note={namesakes.get(r.memberId)} />
                         </TableCell>
                         <TableCell className="px-4 py-1.5">
                           {r.leftOn ? (
@@ -453,7 +487,7 @@ export default function Meetings() {
                           ) : (
                             <AttendanceToggle
                               value={r.status}
-                              memberName={r.name}
+                              memberName={fullName(r.name, namesakes.get(r.memberId))}
                               paid={paidSoNotAbsent(r.memberId)}
                               onChange={(s) => setAttendanceEdit((prev) => prev && prev.map((x) => (x.memberId === r.memberId ? { ...x, status: s } : x)))}
                             />
@@ -525,6 +559,7 @@ export default function Meetings() {
                 tagged, whether or not they sent their savings; an absent
                 member with an amount would be tagged Absent. */}
             <AmountTable
+              namesakes={namesakes}
               rows={record.savings.filter((r) => {
                 const mark = record.attendance.find((a) => a.memberId === r.memberId);
                 return !(Number(r.amount) === 0 && mark?.present === false && !mark.onLeave && !mark.outOfStation);
@@ -538,7 +573,7 @@ export default function Meetings() {
           {/* Loans collected */}
           <section>
             <SectionTitle>Loans collected</SectionTitle>
-            <AmountTable rows={record.collected} totalLabel="Total collected" empty="No loan repayments were received." />
+            <AmountTable namesakes={namesakes} rows={record.collected} totalLabel="Total collected" empty="No loan repayments were received." />
           </section>
         </div>
 
@@ -552,7 +587,7 @@ export default function Meetings() {
             {record.newLoans.length > 0 && (
               <section>
                 <SectionTitle>New loans issued</SectionTitle>
-                <AmountTable rows={record.newLoans} totalLabel="Total loans issued" empty="" />
+                <AmountTable namesakes={namesakes} rows={record.newLoans} totalLabel="Total loans issued" empty="" />
               </section>
             )}
 
@@ -660,14 +695,14 @@ export default function Meetings() {
     <div className="flex flex-col gap-5">
       {/* Page head */}
       <div className="ledger-head flex flex-wrap items-end justify-between gap-4 pb-3">
-        <div>
+        <div className="min-w-0 flex-1 basis-72">
           <h1 className="font-headline text-headline-lg text-foreground">Meeting Records</h1>
           <p className="text-body-md text-muted-foreground">
             Schedule and document meetings: attendance and savings contributions · <AmountsNote />
           </p>
         </div>
         {isAdmin && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             <ViewReportButton
               request={{ kind: "meetings-register", period: thisYearToDate() }}
               label="Register (PDF)"
@@ -766,7 +801,7 @@ export default function Meetings() {
               open={isAddOpen}
               onOpenChange={(o) => {
                 if (o) handleOpenAddDialog();
-                else setIsAddOpen(false);
+                else closeAddDialog();
               }}
             >
               <DialogTrigger asChild>
@@ -856,10 +891,28 @@ export default function Meetings() {
                         />
                       </div>
 
+                      {/* What the bank credited or took, folded away until it is wanted */}
+                      <div className="flex flex-col gap-3">
+                        <button
+                          type="button"
+                          aria-expanded={bankOpen}
+                          onClick={() => setBankOpen((o) => !o)}
+                          className="flex w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-border bg-muted/60 px-3 py-2 text-left transition-colors duration-100 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <ChevronRight aria-hidden className={cn("h-4 w-4 shrink-0 text-tone transition-transform duration-200", bankOpen && "rotate-90")} />
+                          <span className="text-label-lg text-foreground">Bank profit and charges (optional)</span>
+                          <span className="figure text-body-sm text-muted-foreground">
+                            {bankEntered.length > 0
+                              ? `Entered: ${bankEntered.join(" · ")}`
+                              : "Only if the bank has credited profit or taken a charge since the last meeting"}
+                          </span>
+                        </button>
+                        {bankOpen && (
+                          <>
                       {/* Bank profit reported at this meeting (optional) */}
                       <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/60 p-3">
                         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-                          <p className="text-label-lg text-foreground">Bank Profit (optional)</p>
+                          <p className="text-label-lg text-foreground">Bank Profit</p>
                           <p className="text-body-sm text-muted-foreground">
                             Only if the bank has credited its profit on the account since the last meeting. Leave blank otherwise.
                           </p>
@@ -921,7 +974,7 @@ export default function Meetings() {
                       {/* The bank's own charges reported at this meeting (optional) */}
                       <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/60 p-3">
                         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-                          <p className="text-label-lg text-foreground">Bank Charges (optional)</p>
+                          <p className="text-label-lg text-foreground">Bank Charges</p>
                           <p className="text-body-sm text-muted-foreground">
                             Only if the bank has taken its yearly SMS alert charge, or a charge for a cheque book, since the last meeting. They come off the year's profit before it is shared.
                           </p>
@@ -981,6 +1034,10 @@ export default function Meetings() {
                         </div>
                       </div>
 
+                          </>
+                        )}
+                      </div>
+
                       {/* Attendance and contributions */}
                       <section className="flex flex-col gap-2">
                         {/* The counts and Mark all buttons are left out here (hidden on 2026-12-07); they stay in
@@ -1003,7 +1060,7 @@ export default function Meetings() {
                                 return (
                                   <TableRow key={mc.memberId} className={cn(absent && "bg-destructive-soft/20")}>
                                     <TableCell className="px-4 py-1.5">
-                                      <span className="text-label-lg text-foreground">{mc.memberName}</span>
+                                      <span className="text-label-lg text-foreground">{mc.memberName}<NamesakeNote note={namesakes.get(mc.memberId)} /></span>
                                       {absent && absenceCharge > 0 && (
                                         <span className="figure ml-2 whitespace-nowrap text-body-sm text-destructive">
                                           {settings.currency} {absenceCharge.toLocaleString()} absence charge
@@ -1011,7 +1068,7 @@ export default function Meetings() {
                                       )}
                                     </TableCell>
                                     <TableCell className="px-4 py-1.5">
-                                      <AttendanceToggle value={mc.status} memberName={mc.memberName} onChange={(s) => updateContribution(mc.memberId, "status", s)} />
+                                      <AttendanceToggle value={mc.status} memberName={fullName(mc.memberName, namesakes.get(mc.memberId))} onChange={(s) => updateContribution(mc.memberId, "status", s)} />
                                     </TableCell>
                                     <TableCell className="num px-4 py-1.5">
                                       <Input
@@ -1019,7 +1076,7 @@ export default function Meetings() {
                                         placeholder={absent ? "Not accepted" : "0"}
                                         disabled={absent}
                                         title={absent ? "Absent without asking the committee: no contribution is accepted." : undefined}
-                                        aria-label={`Contribution of ${mc.memberName}`}
+                                        aria-label={`Contribution of ${fullName(mc.memberName, namesakes.get(mc.memberId))}`}
                                         value={mc.amount || ""}
                                         className={cn("figure ml-auto h-7 w-32 text-right", mc.amount > 0 && "font-semibold")}
                                         onChange={(e) => updateContribution(mc.memberId, "amount", Number(e.target.value) || 0)}
@@ -1045,7 +1102,7 @@ export default function Meetings() {
                     <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/50 px-5 py-3">
                       <span className="text-xs text-muted-foreground">Amounts in {settings.currency} · Absent members cannot contribute on meeting day</span>
                       <div className="flex gap-2">
-                        <Button type="button" variant="outline" onClick={() => setIsAddOpen(false)}>
+                        <Button type="button" variant="outline" onClick={closeAddDialog} disabled={isSubmitting}>
                           Cancel
                         </Button>
                         <Button type="submit" disabled={isSubmitting}>
@@ -1073,6 +1130,32 @@ export default function Meetings() {
           <h2 className="font-headline text-headline-md text-foreground">Upcoming Meetings</h2>
           {upcomingMeetings.length > 0 && <span className="figure text-xs text-muted-foreground"><CountUp value={upcomingMeetings.length} /> scheduled</span>}
         </div>
+        {/* Scheduled meetings whose day has passed with nothing recorded. */}
+        {unrecordedMeetings.length > 0 && (
+          <ul className="flex flex-col gap-2 px-4 pt-3">
+            {unrecordedMeetings.map((meeting) => {
+              const when = [formatDay(meeting.meeting_date, settings), formatTime(meeting.meeting_time, settings)].filter(Boolean).join(" · ");
+              return (
+                <li key={meeting.id} className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-warning/40 bg-warning-soft px-3 py-2 text-warning-soft-foreground">
+                  <p className="min-w-0 text-body-md">
+                    <span className="figure font-semibold">{when}</span>
+                    {meeting.venue && <> · {meeting.venue}</>}: not recorded yet
+                  </p>
+                  {isAdmin && (
+                    <div className="flex shrink-0 gap-2">
+                      <Button variant="outline" size="sm" className="text-label-sm" aria-label={`Record the meeting of ${when}`} onClick={() => handleOpenAddDialog(meeting.meeting_date.slice(0, 10))}>
+                        Record
+                      </Button>
+                      <Button variant="danger" size="sm" className="text-label-sm" aria-label={`The meeting of ${when} was not held`} onClick={() => setUpcomingToDelete(meeting)}>
+                        Not held
+                      </Button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
         {upcomingMeetings.length === 0 ? (
           <p className="px-4 pb-4 pt-1.5 text-body-md text-muted-foreground">
             No meeting is scheduled.
@@ -1144,7 +1227,7 @@ export default function Meetings() {
             {isAdmin && (
               <>
                 {" "}
-                <Button variant="link" className="text-body-md font-semibold" onClick={handleOpenAddDialog}>
+                <Button variant="link" className="text-body-md font-semibold" onClick={() => handleOpenAddDialog()}>
                   Add New Meeting
                 </Button>
               </>
@@ -1239,15 +1322,11 @@ export default function Meetings() {
                               </DialogContent>
                             </Dialog>
                             {isAdmin && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-7 w-7 text-destructive hover:bg-destructive-soft hover:text-destructive"
-                                aria-label={`Delete the meeting of ${formatDay(meeting.meeting_date, settings)}`}
-                                onClick={() => handleDeleteClick(meeting)}
-                              >
-                                <Trash2 />
-                              </Button>
+                              <RowMenu label={`More for the meeting of ${formatDay(meeting.meeting_date, settings)}`}>
+                                <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => handleDeleteClick(meeting)}>
+                                  <Trash2 aria-hidden /> Delete meeting
+                                </DropdownMenuItem>
+                              </RowMenu>
                             )}
                           </div>
                         </TableCell>
@@ -1328,6 +1407,24 @@ export default function Meetings() {
           </AlertDialogFooter>
         </AlertDialogContent>
         )}
+      </AlertDialog>
+
+      {/* Add New Meeting closed with something typed in it */}
+      <AlertDialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Close without saving this meeting?</AlertDialogTitle>
+            <AlertDialogDescription>
+              What you have entered for it, including attendance and contributions, will be lost.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogAction onClick={() => setIsAddOpen(false)} className={buttonVariants({ variant: "destructive" })}>
+              Close without saving
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
       </AlertDialog>
 
       <AlertDialog
@@ -1479,8 +1576,10 @@ function SectionTitle({ children, className }: { children: ReactNode; className?
 }
 
 /** Member / amount list with a total row, matching the lists in the WhatsApp message. */
-function AmountTable({ rows, totalLabel, empty, marks }: {
+function AmountTable({ rows, totalLabel, empty, marks, namesakes }: {
   rows: AmountRow[];
+  /** "s/o …" for members who share a name. */
+  namesakes: Map<string, string>;
   totalLabel: string;
   empty: string;
   /** Members not present at the meeting: their name is tagged On leave, Out of station or Absent. */
@@ -1504,6 +1603,7 @@ function AmountTable({ rows, totalLabel, empty, marks }: {
             <TableRow key={`${r.memberId}-${i}`}>
               <TableCell className="px-4 text-label-lg text-foreground">
                 {r.name}
+                <NamesakeNote note={namesakes.get(r.memberId)} />
                 {marks?.has(r.memberId) && <AwayTag mark={marks.get(r.memberId)!} />}
               </TableCell>
               <TableCell className={cn("num figure px-4", Number(r.amount) > 0 ? "font-semibold text-foreground" : "text-muted-foreground")}>

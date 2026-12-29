@@ -105,7 +105,10 @@ export default function Layout({ children }: LayoutProps) {
       <Sidebar className="border-r border-sidebar-border">
         {/* The brand: the seal, MSO and the organisation's name, on the header's 52px line. */}
         <SidebarHeader className="flex-row items-center gap-2 border border-l-[7px] border-tone-line border-l-seal-gold p-2 bg-sidebar-primary">
-          <MsoMark className="nav-enter-brand h-16 w-16 shrink-0 rounded-full border border-sidebar-border" />
+          {/* The entrance and the turning are each an animation, so each has its own element. */}
+          <span className="nav-enter-brand h-16 w-16 shrink-0 rounded-full border border-sidebar-border">
+            <MsoMark className="h-full w-full animate-[spin-slow_24s_linear_infinite] rounded-full motion-reduce:animate-none" />
+          </span>
           <div className="nav-enter-brand min-w-0">
             <p className="truncate text-[14px] font-semibold text-seal-gold">
               MOGH STUDENTS <br></br>ORGANISATION

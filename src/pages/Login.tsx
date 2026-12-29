@@ -83,7 +83,7 @@ export default function Login() {
           <div className="login-enter flex flex-col items-center gap-2" style={enterAt(260)}>
             <h1 className="text-balance font-headline text-headline-lg text-white lg:text-display-lg">Mogh Students Organisation</h1>
             <p className="text-body-md text-white/75">
-              Savings &amp; Loan Register · Est. <span className="figure">2008</span>
+              Savings &amp; Loan Register · Est. <span className="figure">2005</span>
             </p>
           </div>
           <span aria-hidden className="login-rule h-0.5 w-12 rounded-full bg-seal-gold" />
@@ -122,7 +122,7 @@ export default function Login() {
             <Seal className="h-16 w-16" />
             <div>
               <p className="font-headline text-headline-md text-foreground">Mogh Students Organisation</p>
-              <p className="text-body-sm text-muted-foreground">Savings &amp; Loan Register · Est. <span className="figure">2008</span></p>
+              <p className="text-body-sm text-muted-foreground">Savings &amp; Loan Register · Est. <span className="figure">2005</span></p>
             </div>
           </div>
 

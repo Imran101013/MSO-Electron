@@ -1,8 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { dbQuery } from "@/lib/db";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/contexts/SettingsContext";
-import { cutoverBlock } from "@/lib/books";
+import { cutoverBlock, useBooksConfig } from "@/lib/books";
 import type { AttendanceStatus } from "@/hooks/useAttendance";
 import type { BankProfitInput } from "@/hooks/useBankProfits";
 import type { AccountChargeInput } from "@/hooks/useAccountCharges";
@@ -38,6 +38,12 @@ export interface UpcomingMeetingFormData {
   meeting_time?: string;
   venue?: string;
 }
+
+// A meeting recorded within this many days of the scheduled date is that meeting, held on another day.
+const HELD_WITHIN_DAYS = 7;
+
+/** Whole days between two dates (YYYY-MM-DD). */
+const daysApart = (a: string, b: string) => Math.abs(Date.parse(a.slice(0, 10)) - Date.parse(b.slice(0, 10))) / 86_400_000;
 
 /** Everything entered in Add New Meeting. */
 export interface MeetingEntry extends MeetingFormData {
@@ -135,7 +141,9 @@ export async function meetingFigures(id: string): Promise<MeetingFigures | null>
 export function useMeetings() {
   const [meetings, setMeetings] = useState<DbMeeting[]>([]);
   const [upcomingMeetings, setUpcomingMeetings] = useState<DbUpcomingMeeting[]>([]);
+  const [pastSchedules, setPastSchedules] = useState<DbUpcomingMeeting[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const { config: books, loading: booksLoading } = useBooksConfig();
   const { toast } = useToast();
   const { settings } = useSettings();
 
@@ -156,10 +164,27 @@ export function useMeetings() {
         "SELECT * FROM public.upcoming_meetings WHERE meeting_date >= CURRENT_DATE ORDER BY meeting_date ASC"
       );
       setUpcomingMeetings(data);
+      setPastSchedules(await dbQuery<DbUpcomingMeeting>(
+        "SELECT * FROM public.upcoming_meetings WHERE meeting_date < CURRENT_DATE ORDER BY meeting_date ASC"
+      ));
     } catch (err) {
       console.error("Error fetching upcoming meetings:", err);
     }
   };
+
+  // Scheduled meetings whose day has passed with nothing recorded, oldest first. Not those on or
+  // before the cut-over, which are in the paper registers and can't be entered here.
+  const unrecordedMeetings = useMemo(
+    () =>
+      isLoading || booksLoading
+        ? []
+        : pastSchedules.filter(
+            (s) =>
+              (!books.cutoverDate || s.meeting_date.slice(0, 10) > books.cutoverDate) &&
+              !meetings.some((m) => daysApart(m.meeting_date, s.meeting_date) <= HELD_WITHIN_DAYS),
+          ),
+    [pastSchedules, meetings, books.cutoverDate, isLoading, booksLoading],
+  );
 
   /** Records a meeting with everything entered for it; null if nothing was saved (the message says why). */
   const addMeeting = async (entry: MeetingEntry): Promise<DbMeeting | null> => {
@@ -258,5 +283,5 @@ export function useMeetings() {
 
   useEffect(() => { fetchMeetings(); fetchUpcomingMeetings(); }, []);
 
-  return { meetings, upcomingMeetings, isLoading, fetchMeetings, fetchUpcomingMeetings, addMeeting, updateMeeting, deleteMeeting, addUpcomingMeeting, deleteUpcomingMeeting };
+  return { meetings, upcomingMeetings, unrecordedMeetings, isLoading, fetchMeetings, fetchUpcomingMeetings, addMeeting, updateMeeting, deleteMeeting, addUpcomingMeeting, deleteUpcomingMeeting };
 }

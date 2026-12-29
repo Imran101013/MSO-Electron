@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import AmountsNote from "@/components/AmountsNote";
 import CountUp from "@/components/CountUp";
 import ViewReportButton from "@/components/ViewReportButton";
+import ReportsMenu from "@/components/ReportsMenu";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSettings } from "@/contexts/SettingsContext";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -23,6 +24,8 @@ import { useLoans, LoanWithMember, parseLocalDate } from "@/hooks/useLoans";
 import { dueIn, endsMonth, loanDueDate, penaltyMonthFor, registersOverdueFrom } from "@/utils/loanPenalty";
 import { loanIncome } from "@/utils/loanInterest";
 import { useMembers } from "@/hooks/useMembers";
+import NamesakeNote from "@/components/NamesakeNote";
+import { fullName, namesakesOf } from "@/lib/namesakes";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import { tinted } from "@/lib/tones";
@@ -61,6 +64,9 @@ type IssueFormValues = z.infer<typeof issueSchema>;
 // The rate and duration start blank: they are agreed for each loan.
 const blankIssue = (): Partial<IssueFormValues> => ({ memberId: "", amount: 0, interestRate: undefined, termMonths: undefined, date: new Date(), bankCharge: undefined });
 
+/** Columns left out of the loan tables in a narrow window, so the balance and View always fit; View shows them. */
+const WIDE_ONLY = "max-[1180px]:hidden";
+
 /** What has been typed in a number field, or null if it is blank or not a number yet. */
 const typedNumber = (v: unknown): number | null => {
   const text = String(v ?? "").trim();
@@ -82,6 +88,7 @@ type PaymentFormValues = z.infer<ReturnType<typeof buildPaymentSchema>>;
 export default function Loans() {
   const { loans, installments, penalties, isLoading, issueLoan, recordPayment, markDefaulted, setBankCharge, getActiveLoans, getLoanStats, isOverdue } = useLoans();
   const { members, isLoading: membersLoading } = useMembers();
+  const namesakes = useMemo(() => namesakesOf(members), [members]);
   const { isAdmin } = useAuth();
   const { settings } = useSettings();
   const [openIssue, setOpenIssue] = useState(false);
@@ -144,6 +151,15 @@ export default function Loans() {
     () => (watchedMemberId ? loans.filter((l) => l.member_id === watchedMemberId && l.status === "active") : []),
     [watchedMemberId, loans]
   );
+
+  const watchedLoanId = paymentForm.watch("loanId");
+  const paymentLoan = memberLoansForCollection.find((l) => l.id === watchedLoanId) ?? null;
+  // The member's loan is chosen for them when they have only one.
+  const pickPaymentMember = (memberId: string) => {
+    const theirs = loans.filter((l) => l.member_id === memberId && l.status === "active");
+    paymentForm.setValue("loanId", theirs.length === 1 ? theirs[0].id : "");
+    paymentForm.clearErrors("loanId");
+  };
 
   const handleIssueSubmit = useOnce(async (values: IssueFormValues) => {
     setIsSubmitting(true);
@@ -280,19 +296,19 @@ export default function Loans() {
     <div className="space-y-5">
       {/* Page head */}
       <div className="ledger-head flex flex-wrap items-end justify-between gap-4 pb-3">
-        <div>
+        <div className="min-w-0 flex-1 basis-72">
           <h1 className="font-headline text-headline-lg text-foreground">Loan Management</h1>
           <p className="text-body-md text-muted-foreground">Active, overdue and defaulted member loans · <AmountsNote /></p>
         </div>
         {isAdmin && (
-          // The reports and the two entry actions wrap as groups, so on a narrow window Record
-          // Payment and Issue Loan stay side by side.
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <ViewReportButton request={{ kind: "active-loans" }} label="Active Loans" />
-              <ViewReportButton request={{ kind: "paid-loans" }} label="Paid Loans" />
-              <ViewReportButton request={{ kind: "loan-portfolio" }} label="Loan Portfolio" />
-            </div>
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            <ReportsMenu
+              reports={[
+                { label: "Active Loans", request: { kind: "active-loans" } },
+                { label: "Paid Loans", request: { kind: "paid-loans" } },
+                { label: "Loan Portfolio", request: { kind: "loan-portfolio" } },
+              ]}
+            />
             <div className="flex items-center gap-2">
               {/* Record Payment Dialog */}
               <Dialog open={openCollection} onOpenChange={(o) => { setOpenCollection(o); if (!o) paymentForm.reset({ memberId: "", loanId: "", amount: 0, date: new Date() }); }}>
@@ -310,7 +326,7 @@ export default function Loans() {
                         <FormField control={paymentForm.control} name="memberId" render={({ field }) => (
                           <FormItem className="col-span-7 space-y-1">
                             <FormLabel className={FIELD_LABEL}>Select Member</FormLabel>
-                            <Select value={field.value} onValueChange={(v) => { field.onChange(v); paymentForm.setValue("loanId", ""); }}>
+                            <Select value={field.value} onValueChange={(v) => { field.onChange(v); pickPaymentMember(v); }}>
                               <FormControl>
                                 <SelectTrigger><SelectValue placeholder="Select a member" /></SelectTrigger>
                               </FormControl>
@@ -318,7 +334,7 @@ export default function Loans() {
                                 {membersWithActiveLoans.length === 0 ? (
                                   <SelectItem value="__none" disabled>No members with outstanding loans</SelectItem>
                                 ) : (
-                                  membersWithActiveLoans.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)
+                                  membersWithActiveLoans.map((m) => <SelectItem key={m.id} value={m.id}>{fullName(m.name, namesakes.get(m.id))}</SelectItem>)
                                 )}
                               </SelectContent>
                             </Select>
@@ -333,11 +349,27 @@ export default function Loans() {
                                 <FormControl>
                                   <SelectTrigger className="figure"><SelectValue placeholder="Select a loan" /></SelectTrigger>
                                 </FormControl>
-                                <SelectContent>{memberLoansForCollection.map((l) => <SelectItem key={l.id} value={l.id} className="figure">Remaining: {l.remaining_amount.toLocaleString()}</SelectItem>)}</SelectContent>
+                                <SelectContent>{memberLoansForCollection.map((l) => <SelectItem key={l.id} value={l.id} className="figure">Lent {l.amount.toLocaleString()} on {format(parseLocalDate(l.loan_date), settings.dateFormat)}</SelectItem>)}</SelectContent>
                               </Select>
                               <FormMessage className="text-xs" />
                             </FormItem>
                           )} />
+                        )}
+                        {paymentLoan && (
+                          <div className="figure col-span-12 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-border bg-muted/60 px-3 py-2">
+                            <p className="text-body-md text-foreground">
+                              Owes <span className="font-semibold">{paymentLoan.remaining_amount.toLocaleString()}</span>
+                              {(Number(paymentLoan.penalty_total) || 0) > 0 && (
+                                <span className="text-body-sm text-muted-foreground"> · {Number(paymentLoan.penalty_total).toLocaleString()} late penalties charged so far</span>
+                              )}
+                              <span className={cn("block text-body-sm", isOverdue(paymentLoan) ? "text-destructive" : "text-muted-foreground")}>
+                                Due by {format(parseLocalDate(loanDueDate(paymentLoan.loan_date, paymentLoan.term_months)), settings.dateFormat)} · {dueIn(loanDueDate(paymentLoan.loan_date, paymentLoan.term_months), todayStr).text}
+                              </span>
+                            </p>
+                            <Button type="button" variant="outline" size="sm" onClick={() => paymentForm.setValue("amount", paymentLoan.remaining_amount, { shouldValidate: true, shouldDirty: true })}>
+                              Pay in full
+                            </Button>
+                          </div>
                         )}
                         <FormField control={paymentForm.control} name="amount" render={({ field }) => (
                           <FormItem className="col-span-6 space-y-1">
@@ -391,7 +423,7 @@ export default function Loans() {
                                 <FormControl>
                                   <SelectTrigger><SelectValue placeholder="Select a member" /></SelectTrigger>
                                 </FormControl>
-                                <SelectContent>{members.filter((m) => !m.left_on).map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}</SelectContent>
+                                <SelectContent>{members.filter((m) => !m.left_on).map((m) => <SelectItem key={m.id} value={m.id}>{fullName(m.name, namesakes.get(m.id))}</SelectItem>)}</SelectContent>
                               </Select>
                               <FormMessage className="text-xs" />
                             </FormItem>
@@ -582,12 +614,12 @@ export default function Loans() {
               <TableRow>
                 <TableHead>Member</TableHead>
                 <TableHead className="num">Lent</TableHead>
-                <TableHead className="num"><Op>+</Op>Interest</TableHead>
-                <TableHead className="num"><Op>+</Op>Penalties</TableHead>
+                <TableHead className={cn("num", WIDE_ONLY)}><Op>+</Op>Interest</TableHead>
+                <TableHead className={cn("num", WIDE_ONLY)}><Op>+</Op>Penalties</TableHead>
                 <TableHead className="num"><Op>−</Op>Repaid</TableHead>
                 <TableHead className="num"><Op>=</Op>Outstanding</TableHead>
                 <TableHead>Due By</TableHead>
-                <TableHead className="text-right">Account</TableHead>
+                <TableHead className="ledger-stick text-right">Account</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -597,17 +629,17 @@ export default function Loans() {
                 const penaltyTotal = Number(loan.penalty_total) || 0;
                 const interest = interestOf(loan);
                 return (
-                  <TableRow key={loan.id} className={cn(overdue && "bg-destructive-soft/20")}>
+                  <TableRow key={loan.id} data-overdue={overdue || undefined} className={cn(overdue && "bg-destructive-soft/20")}>
                     <TableCell className="min-w-[9rem]">
                       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                        <span className="whitespace-nowrap text-label-lg text-foreground">{loan.member_name || "Unknown"}</span>
+                        <span className="whitespace-nowrap text-label-lg text-foreground">{loan.member_name || "Unknown"}<NamesakeNote note={namesakes.get(loan.member_id)} /></span>
                         {overdue && <Badge variant="destructive">Overdue</Badge>}
                       </div>
                       <BankChargeNote loan={loan} />
                     </TableCell>
                     <TableCell className="figure num">{loan.amount.toLocaleString()}</TableCell>
-                    <TableCell className="figure num">{interest > 0.005 ? interest.toLocaleString() : "—"}</TableCell>
-                    <TableCell className={cn("figure num", penaltyTotal > 0 && "text-destructive")}>{penaltyTotal > 0 ? penaltyTotal.toLocaleString() : "—"}</TableCell>
+                    <TableCell className={cn("figure num", WIDE_ONLY)}>{interest > 0.005 ? interest.toLocaleString() : "—"}</TableCell>
+                    <TableCell className={cn("figure num", WIDE_ONLY, penaltyTotal > 0 && "text-destructive")}>{penaltyTotal > 0 ? penaltyTotal.toLocaleString() : "—"}</TableCell>
                     <TableCell className="figure num text-success">{repaidOf(loan).toLocaleString()}</TableCell>
                     <TableCell className={cn("figure num font-semibold", overdue ? "text-destructive" : "text-foreground")}>
                       {loan.remaining_amount.toLocaleString()}
@@ -618,7 +650,7 @@ export default function Loans() {
                       </span>
                       <span className={cn("figure block text-body-sm", overdue ? "text-destructive" : "text-muted-foreground")}>{due.text}</span>
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="ledger-stick text-right">
                       <Button variant="outline" size="sm" onClick={() => handleViewLoan(loan)}>View</Button>
                     </TableCell>
                   </TableRow>
@@ -629,8 +661,8 @@ export default function Loans() {
               <TableRow>
                 <TotalLabel count={activeLoans.length} charges={activeTotals.charges} />
                 <TableCell className="figure num">{activeTotals.lent.toLocaleString()}</TableCell>
-                <TableCell className="figure num">{activeTotals.interest.toLocaleString()}</TableCell>
-                <TableCell className="figure num">{activeTotals.penalties.toLocaleString()}</TableCell>
+                <TableCell className={cn("figure num", WIDE_ONLY)}>{activeTotals.interest.toLocaleString()}</TableCell>
+                <TableCell className={cn("figure num", WIDE_ONLY)}>{activeTotals.penalties.toLocaleString()}</TableCell>
                 <TableCell className="figure num text-success">{activeTotals.repaid.toLocaleString()}</TableCell>
                 <TableCell className="figure num">{activeTotals.outstanding.toLocaleString()}</TableCell>
                 <TableCell colSpan={2} />
@@ -656,13 +688,13 @@ export default function Loans() {
               <TableRow>
                 <TableHead>Member</TableHead>
                 <TableHead className="num">Lent</TableHead>
-                <TableHead className="num"><Op>+</Op>Interest</TableHead>
-                <TableHead className="num"><Op>+</Op>Penalties</TableHead>
+                <TableHead className={cn("num", WIDE_ONLY)}><Op>+</Op>Interest</TableHead>
+                <TableHead className={cn("num", WIDE_ONLY)}><Op>+</Op>Penalties</TableHead>
                 <TableHead className="num"><Op>−</Op>Repaid</TableHead>
                 <TableHead className="num"><Op>=</Op>Still owed</TableHead>
-                <TableHead>Due By</TableHead>
+                <TableHead className={WIDE_ONLY}>Due By</TableHead>
                 <TableHead>Defaulted On</TableHead>
-                <TableHead className="text-right">Account</TableHead>
+                <TableHead className="ledger-stick text-right">Account</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -673,13 +705,13 @@ export default function Loans() {
                   <TableRow key={loan.id}>
                     <TableCell className="min-w-[9rem]">
                       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                        <span className="whitespace-nowrap text-label-lg text-foreground">{loan.member_name || "Unknown"}</span>
+                        <span className="whitespace-nowrap text-label-lg text-foreground">{loan.member_name || "Unknown"}<NamesakeNote note={namesakes.get(loan.member_id)} /></span>
                         <Badge variant="destructive">Defaulted</Badge>
                       </div>
                       <BankChargeNote loan={loan} />
                     </TableCell>
                     <TableCell className="figure num">{loan.amount.toLocaleString()}</TableCell>
-                    <TableCell className="figure num">
+                    <TableCell className={cn("figure num", WIDE_ONLY)}>
                       {interest > 0.005 ? (
                         <>
                           {interest.toLocaleString()}
@@ -687,10 +719,10 @@ export default function Loans() {
                         </>
                       ) : "—"}
                     </TableCell>
-                    <TableCell className={cn("figure num", penaltyTotal > 0 && "text-destructive")}>{penaltyTotal > 0 ? penaltyTotal.toLocaleString() : "—"}</TableCell>
+                    <TableCell className={cn("figure num", WIDE_ONLY, penaltyTotal > 0 && "text-destructive")}>{penaltyTotal > 0 ? penaltyTotal.toLocaleString() : "—"}</TableCell>
                     <TableCell className="figure num text-success">{repaidOf(loan).toLocaleString()}</TableCell>
                     <TableCell className="figure num font-semibold text-destructive">{loan.remaining_amount.toLocaleString()}</TableCell>
-                    <TableCell className="figure whitespace-nowrap text-muted-foreground">
+                    <TableCell className={cn("figure whitespace-nowrap text-muted-foreground", WIDE_ONLY)}>
                       {format(parseLocalDate(loanDueDate(loan.loan_date, loan.term_months)), settings.dateFormat)}
                     </TableCell>
                     <TableCell className="figure whitespace-nowrap">
@@ -698,7 +730,7 @@ export default function Loans() {
                         <span className="font-semibold text-destructive">{format(parseLocalDate(loan.defaulted_on), settings.dateFormat)}</span>
                       ) : "—"}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="ledger-stick text-right">
                       <Button variant="outline" size="sm" onClick={() => handleViewLoan(loan)}>View</Button>
                     </TableCell>
                   </TableRow>
@@ -710,11 +742,12 @@ export default function Loans() {
                 <TableRow>
                   <TotalLabel count={defaultedLoans.length} charges={defaultedTotals.charges} />
                   <TableCell className="figure num">{defaultedTotals.lent.toLocaleString()}</TableCell>
-                  <TableCell className="figure num">{defaultedTotals.interest.toLocaleString()}</TableCell>
-                  <TableCell className="figure num">{defaultedTotals.penalties.toLocaleString()}</TableCell>
+                  <TableCell className={cn("figure num", WIDE_ONLY)}>{defaultedTotals.interest.toLocaleString()}</TableCell>
+                  <TableCell className={cn("figure num", WIDE_ONLY)}>{defaultedTotals.penalties.toLocaleString()}</TableCell>
                   <TableCell className="figure num text-success">{defaultedTotals.repaid.toLocaleString()}</TableCell>
                   <TableCell className="figure num text-destructive">{defaultedTotals.outstanding.toLocaleString()}</TableCell>
-                  <TableCell colSpan={3} />
+                  <TableCell className={WIDE_ONLY} />
+                  <TableCell colSpan={2} />
                 </TableRow>
               </TableFooter>
             )}
@@ -729,7 +762,7 @@ export default function Loans() {
           <div className="flex shrink-0 flex-wrap items-start justify-between gap-x-6 gap-y-3 border-b border-border px-5 py-3.5 pr-14">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <DialogTitle>{viewLoan?.member_name || "Unknown"}</DialogTitle>
+                <DialogTitle>{viewLoan?.member_name || "Unknown"}<NamesakeNote note={viewLoan ? namesakes.get(viewLoan.member_id) : undefined} /></DialogTitle>
                 {viewLoan?.status === "defaulted" ? (
                   <Badge variant="destructive">Defaulted</Badge>
                 ) : viewOverdue ? (
@@ -979,7 +1012,7 @@ const totalsOf = (list: LoanWithMember[]) => {
 
 /** The + / − / = before a money column's head: the columns read as the balance, left to right. */
 function Op({ children }: { children: ReactNode }) {
-  return <span className="mr-1 text-muted-foreground/60">{children}</span>;
+  return <span className={cn("mr-1 text-muted-foreground/60", WIDE_ONLY)}>{children}</span>;
 }
 
 /** Under a member's name: the bank charge on the loan's cheque, which is in the balance. */

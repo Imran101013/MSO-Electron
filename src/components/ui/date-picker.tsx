@@ -2,6 +2,7 @@ import * as React from "react";
 import { format } from "date-fns";
 import { Calendar as CalendarIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useSettings } from "@/contexts/SettingsContext";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -17,6 +18,7 @@ interface DatePickerProps {
 
 export function DatePicker({ date, onDateChange, placeholder = "Pick a date", className, disabledThrough }: DatePickerProps) {
   const [open, setOpen] = React.useState(false);
+  const { settings } = useSettings();
   const firstOpenDay = React.useMemo(() => {
     if (!disabledThrough) return undefined;
     const [y, m, d] = disabledThrough.slice(0, 10).split("-").map(Number);
@@ -36,7 +38,7 @@ export function DatePicker({ date, onDateChange, placeholder = "Pick a date", cl
           )}
         >
           <CalendarIcon className="mr-2 h-4 w-4" />
-          {date ? format(date, "PPP") : placeholder}
+          {date ? <span className="figure">{format(date, settings.dateFormat || "dd/MM/yyyy")}</span> : placeholder}
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0">

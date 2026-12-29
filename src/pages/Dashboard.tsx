@@ -17,6 +17,8 @@ import {
   type TooltipProps,
 } from "recharts";
 import { useMembers } from "@/hooks/useMembers";
+import NamesakeNote from "@/components/NamesakeNote";
+import { namesakesOf } from "@/lib/namesakes";
 import { useMeetings } from "@/hooks/useMeetings";
 import { parseLocalDate, useLoans } from "@/hooks/useLoans";
 import { useContributions } from "@/hooks/useContributions";
@@ -81,7 +83,8 @@ export default function Dashboard() {
   const motion = useMotionAllowed();
   const navigate = useNavigate();
   const { members, isLoading: membersLoading } = useMembers();
-  const { meetings, upcomingMeetings, isLoading: meetingsLoading } = useMeetings();
+  const namesakes = useMemo(() => namesakesOf(members), [members]);
+  const { meetings, upcomingMeetings, unrecordedMeetings, isLoading: meetingsLoading } = useMeetings();
   const { loans, installments, getLoanStats, isOverdue, isLoading: loansLoading } = useLoans();
   const { contributions, isLoading: contributionsLoading } = useContributions();
   const { getReserveFundTotal, isLoading: reserveLoading } = useReserveTransactions();
@@ -471,6 +474,7 @@ export default function Dashboard() {
                       <div className="flex min-w-0 items-center gap-2">
                         <span className="truncate text-label-lg text-foreground">
                           {loan.member_name || "Unknown member"}
+                          <NamesakeNote note={namesakes.get(loan.member_id)} />
                         </span>
                         {loan.overdue && <Badge variant="destructive">Overdue</Badge>}
                       </div>
@@ -560,6 +564,24 @@ export default function Dashboard() {
                 <Badge variant="warning" className="figure">{whenLabel(nextMeeting.date)}</Badge>
               )}
             </div>
+            {/* Scheduled meetings whose day has passed with nothing recorded. */}
+            {unrecordedMeetings.map((m) => (
+              <div key={m.id} className="flex items-center justify-between gap-3 rounded-sm border border-warning/40 bg-warning-soft px-3 py-2 text-warning-soft-foreground">
+                <p className="min-w-0 text-body-sm">
+                  <span className="figure font-semibold">{format(localDate(m.meeting_date), "EEE")} {format(localDate(m.meeting_date), settings.dateFormat)}</span>
+                  {" "}not recorded yet
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0 text-label-sm"
+                  aria-label={`Record the meeting of ${format(localDate(m.meeting_date), settings.dateFormat)}`}
+                  onClick={() => navigate("/meetings", { state: { open: "add-meeting", date: m.meeting_date.slice(0, 10) } })}
+                >
+                  Record
+                </Button>
+              </div>
+            ))}
             {meetingsLoading ? (
               <p className="text-body-md text-muted-foreground">Loading meetings…</p>
             ) : nextMeeting ? (

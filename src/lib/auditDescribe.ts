@@ -291,3 +291,12 @@ export function describeEntry(e: AuditLogEntry, f: Format): EntryDescription {
       return say(`${AUDIT_AREAS[e.table_name] ?? e.table_name}: ${ACTION_LABEL[e.action].toLowerCase()}`, "");
   }
 }
+
+/** A loan's late penalties worked out together: "2 charged, 9 changed on Tariq Mehmood's loan of …". */
+export function describeGroup(entries: AuditLogEntry[], f: Format): { title: string; detail: string } {
+  const n = (action: AuditLogEntry["action"]) => entries.filter((e) => e.action === action).length;
+  const counts = [n("insert") && `${n("insert")} charged`, n("update") && `${n("update")} changed`, n("delete") && `${n("delete")} removed`].filter(Boolean).join(", ");
+  // The loan as its own entries name it: "PKR 500 on <loan>, for the 5th month late".
+  const loan = /^.*? on (.*), (?:for the .* late|brought forward .*)$/.exec(describeEntry(entries[0], f).detail ?? "")?.[1];
+  return { title: n("insert") === entries.length ? "Late penalties charged" : "Late penalties worked out again", detail: `${counts}${loan ? ` on ${loan}` : ""}` };
+}

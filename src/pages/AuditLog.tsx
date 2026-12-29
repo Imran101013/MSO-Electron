@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -16,7 +16,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { History, Loader2, Undo2, ChevronLeft, ChevronRight, Eraser, Search } from "lucide-react";
+import { ChevronDown, Trash2, History, Loader2, Undo2, ChevronLeft, ChevronRight, Eraser, Search } from "lucide-react";
 import { format } from "date-fns";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -25,7 +25,9 @@ import { useAuditLog, AuditLogEntry } from "@/hooks/useAuditLog";
 import { parseLocalDate } from "@/hooks/useLoans";
 import { useToast } from "@/hooks/use-toast";
 import { prepareUndo, undoKind, type PreparedUndo, type UndoFormat } from "@/lib/auditUndo";
-import { ACTION_LABEL, AUDIT_AREAS, describeEntry } from "@/lib/auditDescribe";
+import { ACTION_LABEL, AUDIT_AREAS, describeEntry, describeGroup } from "@/lib/auditDescribe";
+import RowMenu from "@/components/RowMenu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { cn, timePattern } from "@/lib/utils";
 
 const AUDITED_TABLES = [{ value: "all", label: "All changes" }, ...Object.entries(AUDIT_AREAS).map(([value, label]) => ({ value, label }))];
@@ -45,7 +47,7 @@ export default function AuditLog() {
   const { refreshData } = useOrganization();
   const { toast } = useToast();
   const {
-    entries, tableFilter, setTableFilter, yearFilter, setYearFilter, years, setMemberSearch,
+    groups, tableFilter, setTableFilter, yearFilter, setYearFilter, years, setMemberSearch,
     page, setPage, hasMore, isLoading, deleteEntry, countAll, clearAll, refresh,
   } = useAuditLog();
   // The member search as typed; the log is searched once typing pauses.
@@ -56,6 +58,14 @@ export default function AuditLog() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchText]);
   const filtered = tableFilter !== "all" || yearFilter !== null || searchText.trim() !== "";
+  // Late penalties shown as one line that have been opened to their entries.
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
+  const toggleGroup = (key: string) =>
+    setOpenGroups((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   const [entryToView, setEntryToView] = useState<AuditLogEntry | null>(null);
   const [entryToDelete, setEntryToDelete] = useState<AuditLogEntry | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -140,6 +150,58 @@ export default function AuditLog() {
   // An update lists before and after; an addition only what was recorded, a removal what was removed.
   const columns = entryToView?.action === "update" ? ["Before", "After"] : entryToView?.action === "delete" ? ["Removed"] : ["Recorded"];
 
+  // One entry's row; `inGroup`: listed under the line that sums up its loan's penalties.
+  const entryRow = (entry: AuditLogEntry, inGroup = false) => {
+    const undo = undoKind(entry);
+    const d = describeEntry(entry, undoFormat);
+    return (
+      <TableRow key={entry.id} className={cn(inGroup && "bg-muted/40")}>
+        <TableCell className="figure whitespace-nowrap px-4 align-top text-body-sm text-muted-foreground">
+          {when(entry)}
+        </TableCell>
+        <TableCell className={cn("min-w-[220px] align-top", inGroup && "pl-8")}>
+          <div className="flex items-center gap-2">
+            <Badge variant={ACTION_BADGE_VARIANT[entry.action]} className="shrink-0">{ACTION_LABEL[entry.action]}</Badge>
+            <span className="text-body-md font-medium text-foreground">{d.title}</span>
+          </div>
+          {d.detail && <p className="mt-0.5 text-body-sm text-muted-foreground">{d.detail}</p>}
+        </TableCell>
+        <TableCell className="align-top text-body-sm">{entry.changed_by || "—"}</TableCell>
+        <TableCell className="px-4 text-right align-top">
+          <div className="flex justify-end gap-1">
+            <Button variant="outline" size="sm" className="px-2" onClick={() => setEntryToView(entry)}>
+              View
+            </Button>
+            {/* Only changes the app can reverse get an Undo; View says why the others can't.
+                An empty slot keeps the buttons lined up down the table. */}
+            {isAdmin && (undo.kind ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className={cn("px-2", UNDO_BUTTON)}
+                disabled={checkingId !== null || isUndoing}
+                onClick={() => startUndo(entry)}
+              >
+                {checkingId === entry.id && <Loader2 className="animate-spin" />} Undo
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" className="invisible px-2" tabIndex={-1} aria-hidden>
+                Undo
+              </Button>
+            ))}
+            {isAdmin && (
+              <RowMenu label={`More for "${d.title}"`}>
+                <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setEntryToDelete(entry)}>
+                  <Trash2 aria-hidden /> Delete entry
+                </DropdownMenuItem>
+              </RowMenu>
+            )}
+          </div>
+        </TableCell>
+      </TableRow>
+    );
+  };
+
   return (
     <div className="space-y-5">
       <div className="ledger-head flex flex-wrap items-end justify-between gap-4 pb-3">
@@ -150,7 +212,7 @@ export default function AuditLog() {
         {isAdmin && (
           <Button
             variant="danger"
-            disabled={isLoading || (entries.length === 0 && page === 0 && !filtered)}
+            disabled={isLoading || (groups.length === 0 && page === 0 && !filtered)}
             onClick={openClearAll}
           >
             <Eraser /> Clear all
@@ -192,7 +254,7 @@ export default function AuditLog() {
         </div>
         {isLoading ? (
           <div className="flex items-center justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-tone" /></div>
-        ) : entries.length === 0 ? (
+        ) : groups.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <History className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
             <p className="text-body-md text-muted-foreground">{filtered ? "No changes match the search and filters" : "No changes recorded yet"}</p>
@@ -208,52 +270,31 @@ export default function AuditLog() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {entries.map((entry) => {
-                const undo = undoKind(entry);
-                const d = describeEntry(entry, undoFormat);
+              {groups.map(({ key, entries }) => {
+                if (entries.length === 1) return entryRow(entries[0]);
+                const open = openGroups.has(key);
+                const d = describeGroup(entries, undoFormat);
                 return (
-                  <TableRow key={entry.id}>
-                    <TableCell className="figure whitespace-nowrap px-4 align-top text-body-sm text-muted-foreground">
-                      {when(entry)}
-                    </TableCell>
-                    <TableCell className="min-w-[220px] align-top">
-                      <div className="flex items-center gap-2">
-                        <Badge variant={ACTION_BADGE_VARIANT[entry.action]} className="shrink-0">{ACTION_LABEL[entry.action]}</Badge>
-                        <span className="text-body-md font-medium text-foreground">{d.title}</span>
-                      </div>
-                      {d.detail && <p className="mt-0.5 text-body-sm text-muted-foreground">{d.detail}</p>}
-                    </TableCell>
-                    <TableCell className="align-top text-body-sm">{entry.changed_by || "—"}</TableCell>
-                    <TableCell className="px-4 text-right align-top">
-                      <div className="flex justify-end gap-1">
-                        <Button variant="outline" size="sm" className="px-2" onClick={() => setEntryToView(entry)}>
-                          View
+                  <Fragment key={key}>
+                    <TableRow>
+                      <TableCell className="figure whitespace-nowrap px-4 align-top text-body-sm text-muted-foreground">{when(entries[0])}</TableCell>
+                      <TableCell className="min-w-[220px] align-top">
+                        <div className="flex items-center gap-2">
+                          <Badge variant="muted" className="shrink-0">Automatic</Badge>
+                          <span className="text-body-md font-medium text-foreground">{d.title}</span>
+                        </div>
+                        <p className="mt-0.5 text-body-sm text-muted-foreground">{d.detail}</p>
+                      </TableCell>
+                      <TableCell className="align-top text-body-sm">{entries[0].changed_by || "—"}</TableCell>
+                      <TableCell className="px-4 text-right align-top">
+                        <Button variant="outline" size="sm" className="px-2" aria-expanded={open} onClick={() => toggleGroup(key)}>
+                          {open ? "Hide" : "Show"} <span className="figure">{entries.length}</span> entries
+                          <ChevronDown aria-hidden className={cn("!size-3 transition-transform duration-200", open && "rotate-180")} />
                         </Button>
-                        {/* Only changes the app can reverse get an Undo; View says why the others can't.
-                            An empty slot keeps the buttons lined up down the table. */}
-                        {isAdmin && (undo.kind ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className={cn("px-2", UNDO_BUTTON)}
-                            disabled={checkingId !== null || isUndoing}
-                            onClick={() => startUndo(entry)}
-                          >
-                            {checkingId === entry.id && <Loader2 className="animate-spin" />} Undo
-                          </Button>
-                        ) : (
-                          <Button variant="outline" size="sm" className="invisible px-2" tabIndex={-1} aria-hidden>
-                            Undo
-                          </Button>
-                        ))}
-                        {isAdmin && (
-                          <Button variant="danger" size="sm" className="px-2" onClick={() => setEntryToDelete(entry)}>
-                            Delete
-                          </Button>
-                        )}
-                      </div>
-                    </TableCell>
-                  </TableRow>
+                      </TableCell>
+                    </TableRow>
+                    {open && entries.map((entry) => entryRow(entry, true))}
+                  </Fragment>
                 );
               })}
             </TableBody>

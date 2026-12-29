@@ -293,7 +293,7 @@ export default function SettingsPage() {
           <SettingRow
             holdHint
             label="Late penalty on loans"
-            help="Added for each full month after a loan's due date. the penalty is part of the year's profit."
+            help="Added for each full month after a loan's due date. The penalty is part of the year's profit."
             htmlFor="latePenaltyPerMonth"
             error={errors.latePenaltyPerMonth?.message}
             hint={was("latePenaltyPerMonth", `${money(settings.latePenaltyPerMonth)} a month`)}
@@ -346,11 +346,10 @@ export default function SettingsPage() {
             error={errors.bankChargeThreshold?.message}
             hint={was("bankChargeThreshold", `${money(settings.bankChargeThreshold)}`)}
           >
-            <UnitInput
-              id="bankChargeThreshold"
-              inputMode="decimal"
-              invalid={!!errors.bankChargeThreshold}
-              {...register("bankChargeThreshold", { setValueAs: asNumber })}
+            <Controller
+              control={control}
+              name="bankChargeThreshold"
+              render={({ field }) => <AmountInput id="bankChargeThreshold" invalid={!!errors.bankChargeThreshold} {...field} />}
             />
           </SettingRow>
           <SettingRow
@@ -837,6 +836,34 @@ const UnitInput = forwardRef<HTMLInputElement, UnitInputProps>(({ prefix, suffix
   </div>
 ));
 UnitInput.displayName = "UnitInput";
+
+/** An amount shown with its thousands separated (50,000), and as plain digits while it is typed. */
+const AmountInput = forwardRef<HTMLInputElement, Omit<UnitInputProps, "value" | "onChange"> & { value: number; onChange: (value: number) => void }>(
+  ({ value, onChange, onBlur, ...props }, ref) => {
+    // What is being typed; null when the field is not in use.
+    const [text, setText] = useState<string | null>(null);
+    const shown = Number.isFinite(value) ? value : null;
+    return (
+      <UnitInput
+        ref={ref}
+        inputMode="decimal"
+        value={text ?? (shown === null ? "" : money(shown))}
+        onFocus={() => setText(shown === null ? "" : String(shown))}
+        onChange={(e) => {
+          setText(e.target.value);
+          onChange(asNumber(e.target.value.replace(/,/g, "").trim()));
+        }}
+        onBlur={(e) => {
+          // Not a number: left as typed, with the message under it.
+          if (text !== null && (text.trim() === "" || Number.isFinite(value))) setText(null);
+          onBlur?.(e);
+        }}
+        {...props}
+      />
+    );
+  },
+);
+AmountInput.displayName = "AmountInput";
 
 /** Joined segments with a hairline between them; the chosen one is filled in seal navy. */
 function Segmented({

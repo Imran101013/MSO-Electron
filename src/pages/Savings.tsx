@@ -15,6 +15,8 @@ import {
 } from "recharts";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useMembers } from "@/hooks/useMembers";
+import NamesakeNote from "@/components/NamesakeNote";
+import { namesakesOf } from "@/lib/namesakes";
 import { useContributions } from "@/hooks/useContributions";
 import { useMeetings } from "@/hooks/useMeetings";
 import { useAttendance } from "@/hooks/useAttendance";
@@ -34,6 +36,7 @@ const monthTick = { ...axisTick, fontWeight: 600 };
 
 export default function Savings() {
   const { members, isLoading: membersLoading } = useMembers();
+  const namesakes = useMemo(() => namesakesOf(members), [members]);
   const { contributions, isLoading: contributionsLoading, fetchContributions } = useContributions();
   const { meetings, isLoading: meetingsLoading, fetchMeetings } = useMeetings();
   const { installments, isLoading: loansLoading } = useLoans();
@@ -225,6 +228,7 @@ export default function Savings() {
                         <TableRow key={c.id}>
                           <TableCell className="max-w-0 truncate px-4 py-1.5 text-label-lg text-foreground">
                             {member?.name || "Unknown"}
+                            <NamesakeNote note={namesakes.get(c.member_id)} />
                             {latestMarks.has(c.member_id) && <AwayTag mark={latestMarks.get(c.member_id)!} />}
                           </TableCell>
                           <TableCell className="num figure w-32 px-4 py-1.5 font-semibold text-success">
