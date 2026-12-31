@@ -207,11 +207,13 @@ export interface BankProfit {
   isOpening: boolean;
 }
 
-/** The bank's SMS alert or cheque-book charge on the account, as recorded with a meeting
+/** The bank's SMS alert, cheque-book or miscellaneous charge on the account, as recorded with a meeting
  *  (hooks/useAccountCharges.ts); it comes off its profit year's profit before the AGM split. */
 export interface AccountCharge {
   id: string;
   kind: AccountChargeKind;
+  /** What a miscellaneous charge was for. */
+  description?: string | null;
   amount: number;
   /** yyyy-MM-dd the bank took it. */
   chargedOn: string;
@@ -326,6 +328,7 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
     () => dbAccountCharges.map((c) => ({
       id: c.id,
       kind: c.kind,
+      description: c.description,
       amount: Number(c.amount),
       chargedOn: String(c.charged_on).slice(0, 10),
       profitYear: Number(c.profit_year),

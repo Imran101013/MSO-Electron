@@ -5,7 +5,7 @@ import { parseLocalDate } from "@/hooks/useLoans";
 import type { DbMeeting } from "@/hooks/useMeetings";
 import type { Settings } from "@/contexts/SettingsContext";
 import { figureBlock, footer, heading, letterhead } from "@/utils/whatsappFormat";
-import { ACCOUNT_CHARGE_LABEL, type AccountChargeKind } from "@/hooks/useAccountCharges";
+import { accountChargeName, type AccountChargeKind } from "@/hooks/useAccountCharges";
 
 export type AmountRow = { memberId: string; name: string; amount: number };
 export type ReserveEntry = { transaction_type: string; amount: number; donor_name: string | null; notes: string | null };
@@ -33,7 +33,7 @@ export interface MeetingRecord {
   /** The bank's profit recorded with this meeting (hooks/useBankProfits.ts). */
   bankProfits: { amount: number; credited_on: string; profit_year: number }[];
   /** The bank's SMS alert and cheque-book charges recorded with this meeting (hooks/useAccountCharges.ts). */
-  accountCharges: { kind: AccountChargeKind; amount: number; charged_on: string; profit_year: number }[];
+  accountCharges: { kind: AccountChargeKind; description: string | null; amount: number; charged_on: string; profit_year: number }[];
   next: { meeting_date: string; meeting_time: string | null; venue: string | null } | null;
   totals: { savings: number; collected: number; newLoans: number; totalCollected: number };
 }
@@ -122,8 +122,8 @@ export async function getMeetingRecord(meeting: DbMeeting): Promise<MeetingRecor
       "SELECT amount, credited_on::text AS credited_on, profit_year FROM public.bank_profits WHERE meeting_id = $1 ORDER BY credited_on, created_at",
       [meeting.id],
     ),
-    dbQuery<{ kind: AccountChargeKind; amount: number; charged_on: string; profit_year: number }>(
-      "SELECT kind, amount, charged_on::text AS charged_on, profit_year FROM public.account_charges WHERE meeting_id = $1 ORDER BY charged_on, created_at",
+    dbQuery<{ kind: AccountChargeKind; description: string | null; amount: number; charged_on: string; profit_year: number }>(
+      "SELECT kind, description, amount, charged_on::text AS charged_on, profit_year FROM public.account_charges WHERE meeting_id = $1 ORDER BY charged_on, created_at",
       [meeting.id],
     ),
   ]);
@@ -224,7 +224,7 @@ export function formatMeetingMessage(record: MeetingRecord, settings: ShareSetti
   }
   if (record.accountCharges.length) {
     out.push("", heading("Bank charges"));
-    for (const c of record.accountCharges) out.push(`• ${ACCOUNT_CHARGE_LABEL[c.kind]}, taken ${date(c.charged_on)} (off the ${c.profit_year} profit): -${formatAmount(c.amount)}`);
+    for (const c of record.accountCharges) out.push(`• ${accountChargeName(c)}, taken ${date(c.charged_on)} (off the ${c.profit_year} profit): -${formatAmount(c.amount)}`);
   }
 
   out.push(

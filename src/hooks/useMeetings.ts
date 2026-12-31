@@ -61,7 +61,7 @@ const SAVE_MEETING_SQL = `
     SELECT $9::numeric AS amount, $10::date AS credited_on, $11::int AS profit_year WHERE $9::numeric > 0
   ),
   bc AS (
-    SELECT * FROM unnest($12::text[], $13::numeric[], $14::date[], $15::int[]) AS t(kind, amount, charged_on, profit_year)
+    SELECT * FROM unnest($12::text[], $13::numeric[], $14::date[], $15::int[], $16::text[]) AS t(kind, amount, charged_on, profit_year, description)
   ),
   mt AS (
     INSERT INTO public.meetings (meeting_date, agenda, decisions, venue)
@@ -92,8 +92,8 @@ const SAVE_MEETING_SQL = `
     SELECT mt.id, bp.amount, bp.credited_on, bp.profit_year FROM mt, bp RETURNING id
   ),
   charges AS (
-    INSERT INTO public.account_charges (meeting_id, kind, amount, charged_on, profit_year)
-    SELECT mt.id, bc.kind, bc.amount, bc.charged_on, bc.profit_year FROM mt, bc RETURNING id
+    INSERT INTO public.account_charges (meeting_id, kind, amount, charged_on, profit_year, description)
+    SELECT mt.id, bc.kind, bc.amount, bc.charged_on, bc.profit_year, bc.description FROM mt, bc RETURNING id
   )
   SELECT * FROM mt`;
 
@@ -197,6 +197,7 @@ export function useMeetings() {
         members.map((m) => m.memberId), members.map((m) => m.status), members.map((m) => m.amount || 0), entry.meeting_date,
         bankProfit?.amount ?? 0, bankProfit?.creditedOn ?? null, bankProfit?.profitYear ?? null,
         bankCharges.map((c) => c.kind), bankCharges.map((c) => c.amount), bankCharges.map((c) => c.chargedOn), bankCharges.map((c) => c.profitYear),
+        bankCharges.map((c) => c.description?.trim() || null),
       ]);
       if (!rows.length) {
         toast({ title: "Meeting not saved", description: "The year of its bank profit or bank charges has been distributed, or that year's SMS alert charges were recorded, since you opened this form. Nothing was saved.", variant: "destructive" });

@@ -165,8 +165,9 @@ CREATE TABLE public.account_charges (
     charged_on date NOT NULL,
     profit_year integer NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    description text,
     CONSTRAINT account_charges_amount_check CHECK ((amount > (0)::numeric)),
-    CONSTRAINT account_charges_kind_check CHECK ((kind = ANY (ARRAY['sms'::text, 'cheque_book'::text])))
+    CONSTRAINT account_charges_kind_check CHECK ((kind = ANY (ARRAY['sms'::text, 'cheque_book'::text, 'other'::text])))
 );
 
 

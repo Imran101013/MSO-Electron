@@ -70,7 +70,7 @@ const SHORTFALL: Record<string, string> = {
 };
 const isBankCharge = (r: Row) => r.transaction_type === "expense" && r.donor_name === "Bank" && text(r.notes).startsWith("Bank charge on the cheque withdrawal");
 
-const CHARGE_KIND: Record<string, string> = { sms: "SMS alert charges (once a year)", cheque_book: "Cheque book charge" };
+const CHARGE_KIND: Record<string, string> = { sms: "SMS alert charges (once a year)", cheque_book: "Cheque book charge", other: "Miscellaneous charges" };
 
 type Kind = "money" | "day" | "text" | "member" | "meeting" | "loan" | "attendance" | "loanStatus" | "reserveType" | "percent" | "months" | "number" | "yes" | "penaltyMonth" | "year" | "payoutKind" | "shortfall" | "cheque" | "chargeKind" | "photo" | "yearsCharged" | "moneyIfAny";
 /** [column, label, kind]. "attendance", "loan" and "year" are worked out from the row and the joins. */
@@ -117,7 +117,7 @@ const FIELDS: Record<string, Spec[]> = {
     ["meeting_id", "Recorded at", "meeting"], ["is_opening", "Brought forward from the paper registers", "yes"],
   ],
   account_charges: [
-    ["kind", "Charge", "chargeKind"], ["amount", "Amount", "money"], ["charged_on", "Taken by the bank on", "day"],
+    ["kind", "Charge", "chargeKind"], ["description", "Description", "text"], ["amount", "Amount", "money"], ["charged_on", "Taken by the bank on", "day"],
     ["profit_year", "Comes off the profit of", "number"], ["meeting_id", "Recorded at", "meeting"],
   ],
   profit_distributions: [
@@ -266,8 +266,8 @@ export function describeEntry(e: AuditLogEntry, f: Format): EntryDescription {
       if (r.is_opening) return say(removed ? "Opening bank profit removed" : "Opening bank profit", `${money(r.amount)} for ${text(r.profit_year)}, brought forward from the paper registers`);
       return say(removed ? "Bank profit removed" : "Bank profit recorded", `${money(r.amount)} for ${text(r.profit_year)}, credited by the bank on ${day(r.credited_on)}${atMeeting(r) ? `, recorded${atMeeting(r)}` : ""}`);
     case "account_charges": {
-      const what = r.kind === "sms" ? "SMS alert charges" : "Cheque book charge";
-      return say(removed ? `${what} removed` : what, `${money(r.amount)} taken by the bank on ${day(r.charged_on)}, off the ${text(r.profit_year)} profit${atMeeting(r) ? `; recorded${atMeeting(r)}` : ""}`);
+      const what = r.kind === "sms" ? "SMS alert charges" : r.kind === "other" ? "Miscellaneous bank charges" : "Cheque book charge";
+      return say(removed ? `${what} removed` : what, `${money(r.amount)} taken by the bank on ${day(r.charged_on)}, off the ${text(r.profit_year)} profit${r.description ? `: ${text(r.description)}` : ""}${atMeeting(r) ? `; recorded${atMeeting(r)}` : ""}`);
     }
     case "profit_distributions":
       if (r.profit_year == null) return say(removed ? "Profit distribution removed" : "Profit distributed (old method)", `${money(r.total_profit)} on ${day(r.distribution_date)}`);

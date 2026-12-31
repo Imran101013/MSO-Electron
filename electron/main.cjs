@@ -524,13 +524,17 @@ async function ensureSchema() {
       CREATE TABLE IF NOT EXISTS public.account_charges (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         meeting_id UUID REFERENCES public.meetings(id) ON DELETE SET NULL,
-        kind TEXT NOT NULL CHECK (kind IN ('sms', 'cheque_book')),
+        kind TEXT NOT NULL CHECK (kind IN ('sms', 'cheque_book', 'other')),
         amount DECIMAL(12,2) NOT NULL CHECK (amount > 0),
         charged_on DATE NOT NULL,
         profit_year INTEGER NOT NULL,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL
       );
       CREATE INDEX IF NOT EXISTS account_charges_year_idx ON public.account_charges (profit_year);
+      -- Any other charge the bank takes ('other'), with a description of what it was for (user, 2026-12-31).
+      ALTER TABLE public.account_charges ADD COLUMN IF NOT EXISTS description TEXT;
+      ALTER TABLE public.account_charges DROP CONSTRAINT IF EXISTS account_charges_kind_check;
+      ALTER TABLE public.account_charges ADD CONSTRAINT account_charges_kind_check CHECK (kind IN ('sms', 'cheque_book', 'other'));
       -- The year's bank charges, taken off its profit before the split (part of total_profit).
       ALTER TABLE public.profit_distributions ADD COLUMN IF NOT EXISTS bank_charges DECIMAL(12,2) NOT NULL DEFAULT 0;
 

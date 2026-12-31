@@ -31,7 +31,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import NamesakeNote from "@/components/NamesakeNote";
 import { namesakeNotes } from "@/lib/namesakes";
 import { registersAbsenceFine, useBooksConfig } from "@/lib/books";
-import { ACCOUNT_CHARGE_LABEL, type AccountChargeKind } from "@/hooks/useAccountCharges";
+import { accountChargeName, type AccountChargeKind } from "@/hooks/useAccountCharges";
 import { buildBooks, dayKey, dividendOf, savingsEffect, type Books } from "@/utils/accounting";
 import { planYearEnd, type CollectedLoan, type YearEndPlan, type YearEndRow } from "@/utils/yearEndProfit";
 import { cn } from "@/lib/utils";
@@ -155,7 +155,7 @@ export default function ProfitDistribution() {
   // A bank profit or charge whose remove button was pressed: the dialog says to undo it in the Audit
   // Log, since taking it out changes the figures (user, 2026-12-25).
   const [removing, setRemoving] = useState<{ id: string; amount: number; creditedOn: string } | null>(null);
-  const [removingCharge, setRemovingCharge] = useState<{ id: string; kind: AccountChargeKind; amount: number; chargedOn: string } | null>(null);
+  const [removingCharge, setRemovingCharge] = useState<{ id: string; kind: AccountChargeKind; description?: string | null; amount: number; chargedOn: string } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
@@ -526,11 +526,11 @@ export default function ProfitDistribution() {
                 tone={view.bankCharges > EPS ? "danger" : undefined}
                 note={
                   saved ? (
-                    "SMS alerts and cheque books, taken by the bank"
+                    "SMS alerts, cheque books and any other charges, taken by the bank"
                   ) : (
                     <>
-                      SMS alerts (once a year) and cheque books, recorded with
-                      the meeting at which they are reported (
+                      SMS alerts (once a year), cheque books and any other
+                      charges, recorded with the meeting at which they are reported (
                       <Link
                         to="/meetings"
                         className="text-primary hover:underline"
@@ -564,7 +564,7 @@ export default function ProfitDistribution() {
                             />
                             <span className="min-w-0 flex-1 text-muted-foreground">
                               <span className="text-foreground">
-                                {ACCOUNT_CHARGE_LABEL[c.kind]}
+                                {accountChargeName(c)}
                               </span>
                               , taken{" "}
                               <span className="figure text-foreground">
@@ -592,12 +592,13 @@ export default function ProfitDistribution() {
                                   setRemovingCharge({
                                     id: c.id,
                                     kind: c.kind,
+                                    description: c.description,
                                     amount: c.amount,
                                     chargedOn: c.chargedOn,
                                   })
                                 }
                                 title="Remove this bank charge"
-                                aria-label={`Remove the ${ACCOUNT_CHARGE_LABEL[c.kind].toLowerCase()} of ${amount(c.amount)} taken ${fmt(c.chargedOn)}`}
+                                aria-label={`Remove the ${accountChargeName(c)} of ${amount(c.amount)} taken ${fmt(c.chargedOn)}`}
                               >
                                 <Trash2 />
                               </Button>
@@ -1255,7 +1256,7 @@ export default function ProfitDistribution() {
               )}
               {removingCharge && (
                 <>
-                  {ACCOUNT_CHARGE_LABEL[removingCharge.kind]}:{" "}
+                  {accountChargeName(removingCharge)}:{" "}
                   <span className="figure font-semibold text-foreground">{amount(removingCharge.amount)}</span> taken on{" "}
                   <span className="figure">{fmt(removingCharge.chargedOn)}</span>
                 </>

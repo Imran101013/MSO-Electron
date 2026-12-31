@@ -806,7 +806,7 @@ async function bankProfitRestore(b: Row, f: UndoFormat): Promise<Prepared> {
 // ── Bank charges on the account (SMS alerts, cheque books): they come off the profit of their year at
 // the AGM, so, like bank profit, they can't change once that year is distributed.
 
-const chargeName = (b: Row) => (b.kind === "sms" ? "SMS alert charges" : "cheque book charge");
+const chargeName = (b: Row) => (b.kind === "sms" ? "SMS alert charges" : b.kind === "other" ? `miscellaneous charges${b.description ? ` (${b.description})` : ""}` : "cheque book charge");
 
 async function accountChargeRemove(b: Row, f: UndoFormat): Promise<Prepared> {
   const [cur] = await dbQuery("SELECT id FROM public.account_charges WHERE id = $1", [b.id]);
@@ -841,13 +841,13 @@ async function accountChargeRestore(b: Row, f: UndoFormat): Promise<Prepared> {
     body: `Puts back the ${chargeName(b)} of ${f.money(num(b.amount))} taken by the bank on ${f.day(key(b.charged_on))}, to come off the ${b.profit_year} profit.`,
     run: async () => {
       const rows = await dbQuery(
-        `INSERT INTO public.account_charges (id, meeting_id, kind, amount, charged_on, profit_year, created_at)
-         SELECT $1::uuid, (SELECT id FROM public.meetings WHERE id = $2::uuid), $3::text, $4::numeric, $5::date, $6::int, COALESCE($7::timestamptz, now())
+        `INSERT INTO public.account_charges (id, meeting_id, kind, amount, charged_on, profit_year, created_at, description)
+         SELECT $1::uuid, (SELECT id FROM public.meetings WHERE id = $2::uuid), $3::text, $4::numeric, $5::date, $6::int, COALESCE($7::timestamptz, now()), $8::text
          WHERE NOT EXISTS (SELECT 1 FROM public.account_charges WHERE id = $1::uuid)
            AND NOT EXISTS (SELECT 1 FROM public.profit_distributions WHERE profit_year = $6::int)
            AND ($3::text <> 'sms' OR NOT EXISTS (SELECT 1 FROM public.account_charges WHERE kind = 'sms' AND profit_year = $6::int))
          RETURNING id`,
-        [b.id, b.meeting_id ?? null, b.kind, b.amount, key(b.charged_on), Number(b.profit_year), b.created_at ?? null],
+        [b.id, b.meeting_id ?? null, b.kind, b.amount, key(b.charged_on), Number(b.profit_year), b.created_at ?? null, b.description ?? null],
       );
       if (!rows.length) throw new Error(CHANGED);
       return `The ${chargeName(b)} of ${f.money(num(b.amount))} was put back.`;

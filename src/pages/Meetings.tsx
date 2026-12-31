@@ -46,7 +46,7 @@ import { TablePager, usePaged } from "@/components/TablePager";
 import YearGroups from "@/components/YearGroups";
 import { useEntryDates, useSettledYear, yearOfDay } from "@/lib/openYears";
 import { bankProfitProblem } from "@/hooks/useBankProfits";
-import { ACCOUNT_CHARGE_KINDS, ACCOUNT_CHARGE_LABEL, accountChargeProblem, type AccountChargeInput, type AccountChargeKind } from "@/hooks/useAccountCharges";
+import { ACCOUNT_CHARGE_KINDS, ACCOUNT_CHARGE_LABEL, CHARGE_DESCRIPTION_MAX, accountChargeName, accountChargeProblem, type AccountChargeInput, type AccountChargeKind } from "@/hooks/useAccountCharges";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useOnce } from "@/hooks/useOnce";
 
@@ -64,10 +64,11 @@ const NO_EDIT_ROWS: AttendanceEditRow[] = [];
 const NO_RESERVE: MeetingRecord["reserve"] = [];
 const NO_BANK_PROFITS: MeetingRecord["bankProfits"] = [];
 /** One bank charge in Add New Meeting, as typed. */
-type ChargeEntry = { amount: string; takenOn: Date | undefined; year: number | null };
+type ChargeEntry = { amount: string; takenOn: Date | undefined; year: number | null; description?: string };
 const NO_CHARGES: Record<AccountChargeKind, ChargeEntry> = {
   sms: { amount: "", takenOn: undefined, year: null },
   cheque_book: { amount: "", takenOn: undefined, year: null },
+  other: { amount: "", takenOn: undefined, year: null, description: "" },
 };
 type ShareResult = { opened?: "app" | "web"; copied?: boolean; error?: string };
 type WhatsAppBridge = { shareWhatsApp?: (text: string) => Promise<ShareResult> };
@@ -132,7 +133,7 @@ export default function Meetings() {
   const [bankCreditedOn, setBankCreditedOn] = useState<Date | undefined>(undefined);
   const [bankYear, setBankYear] = useState<number | null>(null);
   // The bank's own charges reported at this meeting (optional): the yearly SMS alert charge and a
-  // cheque book's charge, each with the day the bank took it (the meeting date unless set) and the
+  // cheque book's charge, and any other with a description, each with the day the bank took it (the meeting date unless set) and the
   // year whose profit it comes off (that day's year unless set).
   const [charges, setCharges] = useState<Record<AccountChargeKind, ChargeEntry>>(NO_CHARGES);
   // The bank's profit and charges are folded away in Add New Meeting: most meetings have none.
@@ -221,13 +222,13 @@ export default function Meetings() {
   const addHasEntries =
     Object.keys(form.formState.dirtyFields).length > 0 ||
     bankAmount.trim() !== "" || !!bankCreditedOn || bankYear !== null ||
-    ACCOUNT_CHARGE_KINDS.some((kind) => charges[kind].amount.trim() !== "" || !!charges[kind].takenOn || charges[kind].year !== null) ||
+    ACCOUNT_CHARGE_KINDS.some((kind) => charges[kind].amount.trim() !== "" || !!charges[kind].takenOn || charges[kind].year !== null || !!charges[kind].description?.trim()) ||
     memberContributions.some((mc) => mc.amount > 0 || mc.status !== "present");
 
   // The bank's figures typed so far, for the line they are folded into.
   const bankEntered = [
     ...(bankAmount.trim() ? [`bank profit ${bankAmount.trim()}`] : []),
-    ...ACCOUNT_CHARGE_KINDS.filter((kind) => charges[kind].amount.trim()).map((kind) => `${kind === "sms" ? "SMS alerts" : "cheque book"} ${charges[kind].amount.trim()}`),
+    ...ACCOUNT_CHARGE_KINDS.filter((kind) => charges[kind].amount.trim()).map((kind) => `${kind === "sms" ? "SMS alerts" : kind === "other" ? "miscellaneous" : "cheque book"} ${charges[kind].amount.trim()}`),
   ];
 
   // Esc, a click outside, the X and Cancel: asks first when something would be lost, and waits for a
@@ -290,10 +291,14 @@ export default function Meetings() {
       if (problem) { toast.error("Bank profit not recorded", { description: problem }); return; }
     }
     // So are the bank charges.
+    if (charges.other.description?.trim() && charges.other.amount.trim() === "") {
+      toast.error("Miscellaneous charges not recorded", { description: "Enter the amount the bank took, or clear the description." });
+      return;
+    }
     const chargeInputs: AccountChargeInput[] = ACCOUNT_CHARGE_KINDS.filter((kind) => charges[kind].amount.trim() !== "").map((kind) => {
       const c = charges[kind];
       const chargedOn = c.takenOn ? format(c.takenOn, "yyyy-MM-dd") : dateString;
-      return { kind, amount: Number(c.amount.replace(/,/g, "")), chargedOn, profitYear: c.year ?? Number(chargedOn.slice(0, 4)), meetingDate: dateString };
+      return { kind, description: c.description?.trim() || null, amount: Number(c.amount.replace(/,/g, "")), chargedOn, profitYear: c.year ?? Number(chargedOn.slice(0, 4)), meetingDate: dateString };
     });
     for (const input of chargeInputs) {
       const problem = await accountChargeProblem(input, settings.dateFormat);
@@ -667,7 +672,7 @@ export default function Meetings() {
                       {record.accountCharges.map((c, i) => (
                         <TableRow key={i}>
                           <TableCell className="px-4 text-body-md">
-                            {ACCOUNT_CHARGE_LABEL[c.kind]}, taken{" "}
+                            {accountChargeName(c)}, taken{" "}
                             <span className="figure">{formatDay(c.charged_on, settings)}</span>, off the{" "}
                             <span className="figure">{c.profit_year}</span> profit
                           </TableCell>
@@ -983,7 +988,7 @@ export default function Meetings() {
                         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
                           <p className="text-label-lg text-foreground">Bank Charges</p>
                           <p className="text-body-sm text-muted-foreground">
-                            Only if the bank has taken its yearly SMS alert charge, or a charge for a cheque book, since the last meeting. They come off the year's profit before it is shared.
+                            Only if the bank has taken its yearly SMS alert charge, a charge for a cheque book, or any other charge, since the last meeting. They come off the year's profit before it is shared.
                           </p>
                         </div>
                         <div className="grid grid-cols-12 gap-x-3 gap-y-2">
@@ -998,7 +1003,7 @@ export default function Meetings() {
                               <Fragment key={kind}>
                                 <div className="col-span-12 flex flex-col gap-1 sm:col-span-4">
                                   <Label htmlFor={id} className={cn(FIELD_LABEL, "text-muted-foreground")}>
-                                    {kind === "sms" ? "SMS alerts Charges" : "Cheque book charges"}
+                                    {kind === "sms" ? "SMS alerts Charges" : kind === "other" ? "Miscellaneous charges" : "Cheque book charges"}
                                   </Label>
                                   <Input
                                     inputMode="decimal"
@@ -1036,6 +1041,21 @@ export default function Meetings() {
                                     </SelectContent>
                                   </Select>
                                 </div>
+                                {kind === "other" && (
+                                  <div className="col-span-12 flex flex-col gap-1">
+                                    <Label htmlFor="charge-other-description" className={cn(FIELD_LABEL, "text-muted-foreground")}>
+                                      Description of the miscellaneous charges
+                                    </Label>
+                                    <Input
+                                      id="charge-other-description"
+                                      placeholder="What the bank took them for, e.g. account statement fee"
+                                      maxLength={CHARGE_DESCRIPTION_MAX}
+                                      value={c.description ?? ""}
+                                      onChange={(e) => setCharge(kind, { description: e.target.value })}
+                                      className="bg-card"
+                                    />
+                                  </div>
+                                )}
                               </Fragment>
                             );
                           })}

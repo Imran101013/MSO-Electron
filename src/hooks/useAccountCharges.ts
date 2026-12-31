@@ -5,7 +5,8 @@ import { cutoverBlock } from "@/lib/books";
 /**
  * The bank's own charges on MSO's account, which belong to no member and no cheque (user,
  * 2026-12-17): the SMS alert charge, which the bank takes once a year, and the charge for each
- * cheque book MSO orders. Like bank profit, each is recorded with the meeting at which it is
+ * cheque book MSO orders. Anything else the bank deducts is a miscellaneous charge, with a
+ * description of what it was for (user, 2026-12-31). Like bank profit, each is recorded with the meeting at which it is
  * reported and dated the day the bank took it, so Total Savings (the bank balance) is lower from
  * then. They come off the profit of their profit year before it is shared at the July AGM, so the
  * reserve fund and the members bear them in the same shares as the profit (utils/yearEndProfit.ts).
@@ -14,15 +15,23 @@ import { cutoverBlock } from "@/lib/books";
  * member leaving or the reserve fund pays (loans.bank_charge, member_payouts.bank_charge, the reserve
  * fund's "Bank" expense rows).
  */
-export type AccountChargeKind = "sms" | "cheque_book";
+export type AccountChargeKind = "sms" | "cheque_book" | "other";
 
-export const ACCOUNT_CHARGE_KINDS: AccountChargeKind[] = ["sms", "cheque_book"];
+export const ACCOUNT_CHARGE_KINDS: AccountChargeKind[] = ["sms", "cheque_book", "other"];
 
 /** What each charge is for, in words. */
 export const ACCOUNT_CHARGE_LABEL: Record<AccountChargeKind, string> = {
   sms: "SMS alert charges",
   cheque_book: "Cheque book charge",
+  other: "Miscellaneous charges",
 };
+
+/** The longest description of a miscellaneous charge. */
+export const CHARGE_DESCRIPTION_MAX = 120;
+
+/** A charge's name with what it was for: "Miscellaneous charges (Account statement fee)". */
+export const accountChargeName = (c: { kind: AccountChargeKind; description?: string | null }) =>
+  c.description ? `${ACCOUNT_CHARGE_LABEL[c.kind]} (${c.description})` : ACCOUNT_CHARGE_LABEL[c.kind];
 
 export interface DbAccountCharge {
   id: string;
@@ -30,6 +39,8 @@ export interface DbAccountCharge {
   /** The meeting it was recorded at (null if that meeting was deleted). */
   meeting_date: string | null;
   kind: AccountChargeKind;
+  /** What a miscellaneous charge was for; null on the others. */
+  description: string | null;
   amount: number;
   charged_on: string;
   profit_year: number;
@@ -38,6 +49,8 @@ export interface DbAccountCharge {
 
 export interface AccountChargeInput {
   kind: AccountChargeKind;
+  /** What a miscellaneous charge was for (required for one). */
+  description?: string | null;
   amount: number;
   /** yyyy-MM-dd the bank took it. */
   chargedOn: string;
@@ -56,6 +69,7 @@ const day = (key: string) => `${key.slice(8, 10)}/${key.slice(5, 7)}/${key.slice
 export async function accountChargeProblem(input: AccountChargeInput, dateFormat: string): Promise<string | null> {
   const what = ACCOUNT_CHARGE_LABEL[input.kind];
   if (!Number.isFinite(input.amount) || input.amount <= 0) return `Enter the ${what.toLowerCase()} as an amount above 0.`;
+  if (input.kind === "other" && !input.description?.trim()) return "Describe what the miscellaneous charges were for.";
   if (input.chargedOn > input.meetingDate) return `The bank must have taken the ${what.toLowerCase()} by the meeting date (${day(input.meetingDate)}).`;
   const takenYear = Number(input.chargedOn.slice(0, 4));
   if (input.profitYear !== takenYear && input.profitYear !== takenYear - 1) {
