@@ -59,10 +59,12 @@ const issueSchema = z.object({
   date: z.date({ required_error: "Please pick a date" }),
   /** The bank's charge on the cheque withdrawal, for loans above the limit in Settings. */
   bankCharge: z.coerce.number({ invalid_type_error: "Enter a valid amount" }).min(0, "Can't be negative").optional(),
+  /** Collected when the loan is issued, into the reserve fund; blank or 0 for none. */
+  documentationFee: z.preprocess(typedIn, z.number({ invalid_type_error: "Enter a valid amount" }).min(0, "Can't be negative").optional()),
 });
 type IssueFormValues = z.infer<typeof issueSchema>;
 // The rate and duration start blank: they are agreed for each loan.
-const blankIssue = (): Partial<IssueFormValues> => ({ memberId: "", amount: 0, interestRate: undefined, termMonths: undefined, date: new Date(), bankCharge: undefined });
+const blankIssue = (): Partial<IssueFormValues> => ({ memberId: "", amount: 0, interestRate: undefined, termMonths: undefined, date: new Date(), bankCharge: undefined, documentationFee: undefined });
 
 /** Columns left out of the loan tables in a narrow window, so the balance and View always fit; View shows them. */
 const WIDE_ONLY = "max-[1180px]:hidden";
@@ -170,6 +172,7 @@ export default function Loans() {
       interest_rate: values.interestRate,
       term_months: values.termMonths,
       bank_charge: values.amount > settings.bankChargeThreshold ? Number(values.bankCharge) || 0 : 0,
+      documentation_fee: values.documentationFee ?? 0,
     });
     setIsSubmitting(false);
     // Refused: the form stays open with what was typed, and the message says why.
@@ -417,7 +420,7 @@ export default function Loans() {
                       <div className="flex max-h-[70vh] flex-col gap-5 overflow-y-auto p-5">
                         <div className="grid grid-cols-12 gap-3">
                           <FormField control={issueForm.control} name="memberId" render={({ field }) => (
-                            <FormItem className="col-span-7 space-y-1">
+                            <FormItem className="col-span-5 space-y-1">
                               <FormLabel className={FIELD_LABEL}>Select Member</FormLabel>
                               <Select value={field.value} onValueChange={field.onChange}>
                                 <FormControl>
@@ -429,10 +432,19 @@ export default function Loans() {
                             </FormItem>
                           )} />
                           <FormField control={issueForm.control} name="date" render={({ field }) => (
-                            <FormItem className="col-span-5 space-y-1">
+                            <FormItem className="col-span-3 space-y-1">
                               <FormLabel className={FIELD_LABEL}>Issue Date</FormLabel>
                               <FormControl>
                                 <DatePicker date={field.value} onDateChange={field.onChange} placeholder="Pick a date" disabledThrough={books.cutoverDate} />
+                              </FormControl>
+                              <FormMessage className="text-xs" />
+                            </FormItem>
+                          )} />
+                          <FormField control={issueForm.control} name="documentationFee" render={({ field }) => (
+                            <FormItem className="col-span-4 space-y-1">
+                              <FormLabel className={FIELD_LABEL}>Documentation Fees</FormLabel>
+                              <FormControl>
+                                <Input type="number" step="any" placeholder="0 for none" className="figure" {...field} value={field.value ?? ""} />
                               </FormControl>
                               <FormMessage className="text-xs" />
                             </FormItem>
@@ -466,6 +478,7 @@ export default function Loans() {
                           )} />
                           <p className="col-span-12 text-xs text-muted-foreground">
                             Agreed for this loan. The interest is flat: charged once on the amount lent, whatever the duration. Enter 0 for no interest.
+                            Documentation fees are collected now and go to the reserve fund; they are not added to what the member owes.
                           </p>
                         </div>
 
@@ -825,6 +838,7 @@ export default function Loans() {
                     <Term label="Duration">{viewLoan.term_months} month{viewLoan.term_months === 1 ? "" : "s"}</Term>
                     <Term label="Total payable">{Number(viewLoan.total_payable).toLocaleString()}</Term>
                     {Number(viewLoan.bank_charge) > 0 && <Term label="+ Bank charge">{Number(viewLoan.bank_charge).toLocaleString()}</Term>}
+                    {Number(viewLoan.documentation_fee) > 0 && <Term label="Documentation fees (paid at issue)">{Number(viewLoan.documentation_fee).toLocaleString()}</Term>}
                     {viewDueDate && (
                       <Term label="Due by" tone={viewOverdue ? "bad" : undefined}>
                         {format(parseLocalDate(viewDueDate), settings.dateFormat)}

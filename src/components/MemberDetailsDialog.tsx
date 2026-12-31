@@ -434,6 +434,9 @@ function LoanBlock({ loan: l, day, amount }: { loan: MemberLoan; day: (k: string
               <span>Due by {day(l.dueDate)} · {l.timeLeft} · {amount(l.remaining)} to repay, in any amounts</span>
             </p>
           )}
+          {l.documentationFee > 0 && (
+            <p className="figure text-body-sm text-muted-foreground">Documentation fees of {amount(l.documentationFee)} paid at issue, into the reserve fund</p>
+          )}
           <div>
             <p className="mb-1.5 text-[11px] font-semibold uppercase leading-[15px] tracking-wider text-muted-foreground">Repayments</p>
             {l.repayments.length === 0 ? (

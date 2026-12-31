@@ -59,7 +59,8 @@ const RESERVE_TYPE: Record<string, string> = {
   profit_allocation: "Share of the year's profit",
   opening: "Balance brought forward from the paper registers",
   registration_fee: "Registration fee (paid on joining)",
-  membership_charge: "Leaving charge (years in MSO)",
+  membership_charge: "Leaving charge",
+  documentation_fee: "Documentation fee (paid when the loan was issued)",
 };
 const PAYOUT_KIND: Record<string, string> = { leaving: "Left MSO", balance: "Balance after leaving" };
 const SHORTFALL: Record<string, string> = {
@@ -71,7 +72,7 @@ const isBankCharge = (r: Row) => r.transaction_type === "expense" && r.donor_nam
 
 const CHARGE_KIND: Record<string, string> = { sms: "SMS alert charges (once a year)", cheque_book: "Cheque book charge" };
 
-type Kind = "money" | "day" | "text" | "member" | "meeting" | "loan" | "attendance" | "loanStatus" | "reserveType" | "percent" | "months" | "number" | "yes" | "penaltyMonth" | "year" | "payoutKind" | "shortfall" | "cheque" | "chargeKind" | "photo";
+type Kind = "money" | "day" | "text" | "member" | "meeting" | "loan" | "attendance" | "loanStatus" | "reserveType" | "percent" | "months" | "number" | "yes" | "penaltyMonth" | "year" | "payoutKind" | "shortfall" | "cheque" | "chargeKind" | "photo" | "yearsCharged" | "moneyIfAny";
 /** [column, label, kind]. "attendance", "loan" and "year" are worked out from the row and the joins. */
 type Spec = [string, string, Kind];
 
@@ -97,7 +98,7 @@ const FIELDS: Record<string, Spec[]> = {
   member_payouts: [
     ["member_id", "Member", "member"], ["kind", "Settlement", "payoutKind"], ["payout_date", "Date", "day"],
     ["savings_before", "Savings before", "money"], ["absences", "Absences this year", "number"], ["absence_charge", "Absence charges taken from savings", "money"],
-    ["membership_years", "Years in MSO charged", "number"], ["membership_rate", "Leaving charge per year", "money"], ["membership_charge", "Leaving charge (to the reserve fund)", "money"],
+    ["membership_years", "Years in MSO charged", "yearsCharged"], ["membership_rate", "Leaving charge per year", "moneyIfAny"], ["membership_charge", "Leaving charge (to the reserve fund)", "money"],
     ["loans_owed", "Owed on loans", "money"], ["loan_offset", "Loans set off against savings", "money"], ["loan_paid_cash", "Rest of the loans paid in cash", "money"],
     ["loans_left", "Still owed on loans", "money"], ["shortfall_choice", "Committee's decision on the rest", "shortfall"],
     ["bank_charge", "Bank charge on the cheque", "money"], ["cheque_amount", "Paid to the member", "cheque"], ["cheque_no", "Cheque no.", "text"], ["notes", "Notes", "text"],
@@ -152,6 +153,9 @@ export function describeEntry(e: AuditLogEntry, f: Format): EntryDescription {
     const v = row[key];
     switch (kind) {
       case "money": return v === null || v === undefined ? "" : money(v);
+      // Only on settlements made when the leaving charge was a rate for each year in MSO.
+      case "yearsCharged": return num(v) > 0 ? String(v) : "";
+      case "moneyIfAny": return num(v) > 0 ? money(v) : "";
       case "day": return dayKey(v) ? day(v) : "";
       case "member": return v ? memberFull : "";
       case "meeting": return meeting(row);
@@ -247,6 +251,10 @@ export function describeEntry(e: AuditLogEntry, f: Format): EntryDescription {
       if (type === "membership_charge") {
         const who = e.member_name ?? (text(r.donor_name) || "a member no longer in the records");
         return say(removed ? "Leaving charge taken back" : e.action === "update" ? "Leaving charge changed" : "Leaving charge", `${money(r.amount)} from ${who}'s savings on leaving MSO, ${day(r.transaction_date)}${text(r.notes) ? ` (${text(r.notes)})` : ""}; in the reserve fund`);
+      }
+      if (type === "documentation_fee") {
+        const who = e.member_name ?? (text(r.donor_name) || "a member no longer in the records");
+        return say(removed ? "Documentation fee removed" : e.action === "update" ? "Documentation fee changed" : "Documentation fee", `${money(r.amount)} paid by ${who} on ${day(r.transaction_date)}${e.loan_amount != null ? `, when their loan of ${money(e.loan_amount)} was issued` : ""}; in the reserve fund`);
       }
       const label = isBankCharge(r) ? "Bank charge (reserve fund)" : type === "donation" ? "Reserve donation" : type === "expense" ? "Reserve expense" : type === "profit_allocation" ? "Reserve share of profit" : type === "opening" ? "Opening reserve balance" : "Reserve entry";
       // The Reserve page calls the name "Source" for a donation and "Spent at" for an expense.

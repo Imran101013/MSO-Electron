@@ -169,14 +169,14 @@ export async function recordSettlement(plan: SettlementPlan, chequeNo: string, n
        INSERT INTO public.member_payouts
          (member_id, payout_date, kind, savings_before, absence_year, absences, absence_fine, absence_charge,
           loans_owed, loan_offset, loan_paid_cash, loans_left, shortfall_choice, bank_charge, cheque_amount, cheque_no, notes, details,
-          membership_years, membership_rate, membership_charge)
-       SELECT $1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NULLIF($16, ''), NULLIF($17, ''), $20::jsonb, $26::int, $27::numeric, $28::numeric FROM g
+          membership_charge)
+       SELECT $1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NULLIF($16, ''), NULLIF($17, ''), $20::jsonb, $26::numeric FROM g
        RETURNING id
      ),
      -- The leaving charge goes to the reserve fund, named by the member.
      r AS (
-       INSERT INTO public.reserve_transactions (transaction_type, amount, transaction_date, member_id, payout_id, donor_name, notes)
-       SELECT 'membership_charge', $28::numeric, $2::date, $1, p.id, $29, $30 FROM p WHERE $28::numeric > 0.005
+       INSERT INTO public.reserve_transactions (transaction_type, amount, transaction_date, member_id, payout_id, donor_name)
+       SELECT 'membership_charge', $26::numeric, $2::date, $1, p.id, $27 FROM p WHERE $26::numeric > 0.005
        RETURNING id
      ),
      i AS (
@@ -198,7 +198,7 @@ export async function recordSettlement(plan: SettlementPlan, chequeNo: string, n
      ),
      m AS (
        UPDATE public.members SET
-         total_budget = COALESCE(members.total_budget, 0) - ($8 + $28::numeric + $10 + $14 + $15),
+         total_budget = COALESCE(members.total_budget, 0) - ($8 + $26::numeric + $10 + $14 + $15),
          left_on = CASE WHEN $3 = 'leaving' THEN $2::date ELSE members.left_on END
        FROM p WHERE members.id = $1
        RETURNING members.id
@@ -212,8 +212,7 @@ export async function recordSettlement(plan: SettlementPlan, chequeNo: string, n
       JSON.stringify(details),
       rows.map((r) => r.id), rows.map((r) => r.amount), rows.map((r) => r.fromSavings),
       plan.loans.map((l) => l.offset + l.paidCash), plan.loans.map((l) => l.left),
-      plan.membershipYears, plan.membershipRate, plan.membershipCharge,
-      f.name, `${plan.membershipYears} year${plan.membershipYears === 1 ? "" : "s"} in MSO x ${plan.membershipRate.toLocaleString("en-US")}`,
+      plan.membershipCharge, f.name,
     ],
   );
   if (!res?.id) throw new Error("The member's savings or loans changed while the settlement was open, so nothing was saved. Open it again to see the figures as they are now.");

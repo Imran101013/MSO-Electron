@@ -12,7 +12,7 @@ import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { parseLocalDate } from "@/hooks/useLoans";
 import { useBooksConfig } from "@/lib/books";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import YearGroups from "@/components/YearGroups";
 import { useSettledYear, yearOfDay } from "@/lib/openYears";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -43,7 +43,13 @@ export default function Reserve() {
     reserveTransactions,
     totalDonations,
     totalExpenses,
+    refreshData,
   } = useOrganization();
+  // The organisation data loads once; refresh it so a documentation fee collected on the Loans page is in.
+  useEffect(() => {
+    refreshData().catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [open, setOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -114,7 +120,7 @@ export default function Reserve() {
         <div className="min-w-0 flex-1 basis-72">
           <h1 className="font-headline text-headline-lg text-foreground">Reserve Fund</h1>
           <p className="text-body-md text-muted-foreground">
-            Receives {settings.reservePercent}% of each year's profit, donations, new members' registration fees and leaving members' charges, and pays the organisation's expenses&nbsp;· <AmountsNote />
+            Receives {settings.reservePercent}% of each year's profit, donations, new members' registration fees, borrowers' documentation fees and leaving members' charges, and pays the organisation's expenses&nbsp;· <AmountsNote />
           </p>
         </div>
 
@@ -281,7 +287,7 @@ export default function Reserve() {
               renderRows={(rows) => rows.map((tx) => {
                 // A negative profit share is a year's bank charges beyond its profit, paid by the fund.
                 const isInflow = tx.type !== "expense" && tx.amount >= 0;
-                const label = tx.type === "expense" ? "Expense" : tx.type === "profit_allocation" ? (tx.amount < 0 ? "Bank charges" : "Profit Share") : tx.type === "opening" ? "Brought forward" : tx.type === "registration_fee" ? "Registration fee" : tx.type === "membership_charge" ? "Leaving charge" : "Deposit";
+                const label = tx.type === "expense" ? "Expense" : tx.type === "profit_allocation" ? (tx.amount < 0 ? "Bank charges" : "Profit Share") : tx.type === "opening" ? "Brought forward" : tx.type === "registration_fee" ? "Registration fee" : tx.type === "membership_charge" ? "Leaving charge" : tx.type === "documentation_fee" ? "Documentation fee" : "Deposit";
                 return (
                   <TableRow key={tx.id}>
                     <TableCell className="figure pl-4 text-muted-foreground">

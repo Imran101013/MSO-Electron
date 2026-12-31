@@ -187,7 +187,7 @@ const upcoming = [
  * Loans issued in the app, on the Loans page, each with the interest rate (%) and duration (months)
  * agreed for it. `pay`: repayments as [date, amount]; amount 'rest' clears whatever is owed that day
  * (penalties included). `bankChargeLater` is entered afterwards from the bank statement
- * (Loans -> View -> Bank charge).
+ * (Loans -> View -> Bank charge). `documentationFee` is paid when the loan is issued, into the reserve fund.
  */
 const appLoans = [
   // Due 11/01/2027: falls due next month.
@@ -202,7 +202,7 @@ const appLoans = [
   { key: 'A-rehman', member: 'rehman', date: '2026-09-13', amount: 150000, rate: 10, months: 24, bankChargeLater: { on: '2026-10-11', amount: 300 }, pay: [['2026-11-08', 10000]] },
   { key: 'A-zafar', member: 'zafar', date: '2026-10-11', amount: 30000, rate: 10, months: 6, pay: [['2026-11-08', 5000]] },
   // Above the bank-charge limit, with the charge not entered yet: try Loans -> View -> Bank charge.
-  { key: 'A-waqas', member: 'waqas', date: '2026-11-08', amount: 80000, rate: 10, months: 12, pay: [] },
+  { key: 'A-waqas', member: 'waqas', date: '2026-11-08', amount: 80000, rate: 10, months: 12, documentationFee: 500, pay: [] },
 ];
 
 /** Repayments in the app on loans brought in from the registers. */

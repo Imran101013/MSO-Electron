@@ -51,6 +51,7 @@ export const reserveLabel = (t: ReserveEntry) => {
   const detail = [t.donor_name, t.notes].filter(Boolean).join(" - ");
   if (t.transaction_type === "registration_fee") return `Registration fee${t.donor_name ? ` (${t.donor_name})` : ""}`;
   if (t.transaction_type === "membership_charge") return `Leaving charge${t.donor_name ? ` (${t.donor_name}${t.notes ? `, ${t.notes}` : ""})` : ""}`;
+  if (t.transaction_type === "documentation_fee") return `Documentation fee${t.donor_name ? ` (${t.donor_name})` : ""}`;
   const label = t.transaction_type === "expense" ? "Expense" : t.transaction_type === "profit_allocation" ? (Number(t.amount) < 0 ? "The year's bank charges beyond its profit" : "Share of the year's profit") : t.transaction_type === "opening" ? "Balance brought forward from the paper registers" : "Donation";
   return `${label}${detail && t.transaction_type !== "profit_allocation" && t.transaction_type !== "opening" ? ` (${detail})` : ""}`;
 };
@@ -97,7 +98,7 @@ export async function getMeetingRecord(meeting: DbMeeting): Promise<MeetingRecor
       [day, prev],
     ),
     dbQuery<ReserveEntry>(
-      // A registration fee or leaving charge is named by its member as they are now.
+      // A registration fee, leaving charge or documentation fee is named by its member as they are now.
       `SELECT r.transaction_type, r.amount, COALESCE(mb.name, r.donor_name) AS donor_name, r.notes FROM public.reserve_transactions r
        LEFT JOIN public.members mb ON mb.id = r.member_id
        WHERE ${since("r.transaction_date")} ORDER BY r.transaction_date, r.created_at`,

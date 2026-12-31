@@ -55,8 +55,9 @@ export interface MemberPayout {
   absenceFine: number;
   /** The absence charges for the year so far, taken from their savings. */
   absenceCharge: number;
-  /** The leaving charge (utils/settlement.ts): years in MSO × the rate, taken from their savings into
-   *  the reserve fund. Only on leaving; 0 for settlements made before it existed. */
+  /** The leaving charge (utils/settlement.ts), taken from their savings into
+   *  the reserve fund. Only on leaving; 0 for settlements made before it existed. The years and rate
+   *  are set only on settlements made when it was a rate for each year in MSO (before 31/12/2026). */
   membershipYears: number;
   membershipRate: number;
   membershipCharge: number;
@@ -135,20 +136,23 @@ export interface ReserveTransaction {
   id: string;
   /** "opening": the balance brought forward from the paper registers at the cut-over date.
    *  "registration_fee": paid in full by a new member on joining (hooks/useMembers.ts).
-   *  "membership_charge": the leaving charge for a member's years in MSO, taken from their savings
-   *  by their settlement (hooks/useMemberPayouts.ts); the ledger posts it from the settlement. */
+   *  "membership_charge": the leaving charge of a member who left, taken from their savings
+   *  by their settlement (hooks/useMemberPayouts.ts); the ledger posts it from the settlement.
+   *  "documentation_fee": paid by a borrower when their loan is issued (hooks/useLoans.ts). */
   type: ReserveType;
   amount: number;
   date: string;
-  /** A registration fee's or leaving charge's member, whose name is its donorName. */
+  /** A registration fee's, leaving charge's or documentation fee's member, whose name is its donorName. */
   memberId?: string;
   /** A leaving charge's settlement (member_payouts). */
   payoutId?: string;
+  /** A documentation fee's loan. */
+  loanId?: string;
   donorName?: string;
   notes?: string;
 }
 
-export type ReserveType = "donation" | "expense" | "profit_allocation" | "opening" | "registration_fee" | "membership_charge";
+export type ReserveType = "donation" | "expense" | "profit_allocation" | "opening" | "registration_fee" | "membership_charge" | "documentation_fee";
 
 export interface ProfitAllocation {
   memberId: string;
@@ -480,6 +484,7 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
       date: transaction.transaction_date,
       memberId: transaction.member_id || undefined,
       payoutId: transaction.payout_id || undefined,
+      loanId: transaction.loan_id || undefined,
       // A member's fee or charge shows their name as it is now (it is saved as it was then).
       donorName: (transaction.member_id && dbMembers.find((m) => m.id === transaction.member_id)?.name) || transaction.donor_name || undefined,
       notes: transaction.notes || undefined,

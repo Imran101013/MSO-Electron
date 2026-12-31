@@ -171,6 +171,8 @@ async function memberName(id: unknown): Promise<string> {
   return m.father_name ? `${m.name} (father's name ${m.father_name})` : m.name;
 }
 
+const RESERVE_TOTAL = "(SELECT COALESCE(SUM(CASE WHEN t.transaction_type = 'expense' THEN -t.amount ELSE t.amount END), 0) FROM public.reserve_transactions t)";
+
 async function reserveBalance(): Promise<number> {
   const [r] = await dbQuery<{ balance: number }>(
     "SELECT COALESCE(SUM(CASE WHEN transaction_type = 'expense' THEN -amount ELSE amount END), 0) AS balance FROM public.reserve_transactions",
@@ -366,13 +368,23 @@ async function loanRemove(l: Row, f: UndoFormat): Promise<Prepared> {
   if (settled) return { reason: settled };
   const name = await memberName(loan.member_id);
   const charge = num(loan.bank_charge);
+  // Its documentation fee goes with it (ON DELETE CASCADE), so the reserve fund must still have it.
+  const [feeRow] = await dbQuery<{ amount: number }>("SELECT amount FROM public.reserve_transactions WHERE loan_id = $1 AND transaction_type = 'documentation_fee'", [l.id]);
+  const fee = num(feeRow?.amount);
+  if (fee > 0) {
+    const balance = await reserveBalance();
+    if (balance - fee < -0.005) {
+      return { reason: `The reserve fund has ${f.money(balance)} now, so taking out this loan's documentation fee of ${f.money(fee)} would leave it below zero.` };
+    }
+  }
   return {
     title: "Undo this loan?",
-    body: `Removes the loan of ${f.money(num(loan.amount))} to ${name} issued on ${f.day(loan.loan_date)}${charge > 0 ? `, with its bank charge of ${f.money(charge)}` : ""}, and any late penalties on it.`,
+    body: `Removes the loan of ${f.money(num(loan.amount))} to ${name} issued on ${f.day(loan.loan_date)}${charge > 0 ? `, with its bank charge of ${f.money(charge)}` : ""}, and any late penalties on it.${fee > 0 ? ` Its documentation fee of ${f.money(fee)} is taken out of the reserve fund.` : ""}`,
     run: async () => {
       const rows = await dbQuery(
         `DELETE FROM public.loans l WHERE l.id = $1 AND l.opening_as_at IS NULL
            AND NOT EXISTS (SELECT 1 FROM public.loan_installments i WHERE i.loan_id = l.id) AND ${notSettled("l.loan_date")}
+           AND NOT EXISTS (SELECT 1 FROM public.reserve_transactions d WHERE d.loan_id = l.id AND d.amount > 0.005 + ${RESERVE_TOTAL})
          RETURNING l.id`,
         [l.id],
       );
@@ -390,20 +402,38 @@ async function loanRestore(l: Row, f: UndoFormat): Promise<Prepared> {
   if (blocked) return { reason: blocked };
   const name = await memberName(l.member_id);
   const defaulted = l.status === "defaulted" && l.defaulted_on;
+  // The documentation fee removed with the loan (in the same moment) comes back with it; one undone
+  // on its own before that stays out.
+  const [feeEntry] = await dbQuery<{ d: Row }>(
+    `SELECT a.old_data AS d FROM public.audit_log a
+     WHERE a.table_name = 'reserve_transactions' AND a.action = 'delete' AND a.old_data->>'transaction_type' = 'documentation_fee' AND a.old_data->>'loan_id' = $1::text
+       AND ABS(EXTRACT(EPOCH FROM a.changed_at - (SELECT MAX(x.changed_at) FROM public.audit_log x WHERE x.table_name = 'loans' AND x.action = 'delete' AND x.record_id = $1::uuid))) < 1
+     ORDER BY a.changed_at DESC LIMIT 1`,
+    [l.id],
+  );
+  const fee = feeEntry?.d;
   return {
     title: "Put this loan back?",
-    body: `Puts back the loan of ${f.money(num(l.amount))} to ${name} issued on ${f.day(key(l.loan_date))}${defaulted ? `, marked defaulted on ${f.day(key(l.defaulted_on))}` : ""}. Nothing is repaid on it yet; late penalties are worked out again.`,
+    body: `Puts back the loan of ${f.money(num(l.amount))} to ${name} issued on ${f.day(key(l.loan_date))}${defaulted ? `, marked defaulted on ${f.day(key(l.defaulted_on))}` : ""}. Nothing is repaid on it yet; late penalties are worked out again.${fee ? ` Its documentation fee of ${f.money(num(fee.amount))} goes back into the reserve fund.` : ""}`,
     run: async () => {
       const rows = await dbQuery<{ id: string }>(
-        `INSERT INTO public.loans (id, member_id, amount, remaining_amount, loan_date, status, term_months, interest_rate, total_payable,
+        `WITH l AS (
+         INSERT INTO public.loans (id, member_id, amount, remaining_amount, loan_date, status, term_months, interest_rate, total_payable,
            penalty_per_month, bank_charge, defaulted_on, created_at)
          SELECT $1::uuid, $2::uuid, $3::numeric, $8::numeric + $10::numeric, $4::date, $5::text, $6::int, $7::numeric, $8::numeric,
            $9::numeric, $10::numeric, $11::date, COALESCE($12::timestamptz, now())
          WHERE NOT EXISTS (SELECT 1 FROM public.loans WHERE id = $1::uuid)
            AND EXISTS (SELECT 1 FROM public.members WHERE id = $2::uuid) AND ${notSettled("$4::date")}
-         RETURNING id`,
+         RETURNING id, member_id),
+         fee AS (
+           INSERT INTO public.reserve_transactions (id, transaction_type, amount, transaction_date, member_id, loan_id, donor_name, notes, created_at)
+           SELECT $13::uuid, 'documentation_fee', $14::numeric, $4::date, l.member_id, l.id, $15::text, $16::text, COALESCE($17::timestamptz, now())
+           FROM l WHERE $13::uuid IS NOT NULL
+         )
+         SELECT id FROM l`,
         [l.id, l.member_id, l.amount, key(l.loan_date), defaulted ? "defaulted" : "active", l.term_months ?? 12, l.interest_rate ?? 0,
-          l.total_payable, l.penalty_per_month ?? 0, l.bank_charge ?? 0, defaulted ? key(l.defaulted_on) : null, l.created_at ?? null],
+          l.total_payable, l.penalty_per_month ?? 0, l.bank_charge ?? 0, defaulted ? key(l.defaulted_on) : null, l.created_at ?? null,
+          fee?.id ?? null, fee?.amount ?? null, fee?.donor_name ?? null, fee?.notes ?? null, fee?.created_at ?? null],
       );
       if (!rows.length) throw new Error(CHANGED);
       await syncLoanPenalties(String(l.id));
@@ -503,6 +533,9 @@ async function bankChargeUndo(id: string | null, before: Row, after: Row, f: Und
 
 // ── Reserve fund: an expense above the limit has its bank charge as a second row, entered with it.
 
+const RESERVE_KIND = (t: Row) =>
+  t.transaction_type === "donation" ? "donation" : t.transaction_type === "documentation_fee" ? "documentation fee" : IS_BANK_CHARGE(t) ? "bank charge" : "expense";
+
 // A bank charge row's notes already say what it was for.
 const reserveWhat = (t: Row) => (IS_BANK_CHARGE(t) ? String(t.notes ?? "") : [t.donor_name, t.notes].filter(Boolean).join(" - "));
 
@@ -522,22 +555,23 @@ async function reserveRemove(t: Row, f: UndoFormat): Promise<Prepared> {
       )
     : [];
   const balance = await reserveBalance();
-  if (t.transaction_type === "donation" && balance - amount < -0.005) {
-    return { reason: `The reserve fund has ${f.money(balance)} now, so taking out this donation of ${f.money(amount)} would leave it below zero.` };
+  const income = t.transaction_type !== "expense";
+  if (income && balance - amount < -0.005) {
+    return { reason: `The reserve fund has ${f.money(balance)} now, so taking out this ${RESERVE_KIND(t)} of ${f.money(amount)} would leave it below zero.` };
   }
-  const kind = t.transaction_type === "donation" ? "donation" : isCharge ? "bank charge" : "expense";
+  const kind = RESERVE_KIND(t);
   const what = reserveWhat(t);
   const ids = [t.id, ...(charge ? [charge.id] : [])];
   const total = amount + num(charge?.amount);
   return {
     title: `Undo this reserve fund ${kind}?`,
     body:
-      t.transaction_type === "donation"
-        ? `Removes the donation of ${f.money(amount)}${what ? ` (${what})` : ""} dated ${f.day(key(t.transaction_date))} from the reserve fund, which goes down by ${f.money(amount)}.`
+      income
+        ? `Removes the ${kind} of ${f.money(amount)}${what ? ` (${what})` : ""} dated ${f.day(key(t.transaction_date))} from the reserve fund, which goes down by ${f.money(amount)}.${t.loan_id ? " The loan itself stays as it is." : ""}`
         : `Removes the ${kind} of ${f.money(amount)}${what ? ` (${what})` : ""} dated ${f.day(key(t.transaction_date))}${charge ? `, with its bank charge of ${f.money(num(charge.amount))},` : ""} from the reserve fund, which goes up by ${f.money(total)}.`,
     run: async () => {
       const rows = await dbQuery<{ id: string }>(
-        `DELETE FROM public.reserve_transactions WHERE id = ANY($1::uuid[]) AND transaction_type IN ('donation', 'expense') AND ${notSettled("transaction_date")} RETURNING id`,
+        `DELETE FROM public.reserve_transactions WHERE id = ANY($1::uuid[]) AND transaction_type IN ('donation', 'expense', 'documentation_fee') AND ${notSettled("transaction_date")} RETURNING id`,
         [ids],
       );
       if (!rows.some((r) => r.id === t.id)) throw new Error(CHANGED);
@@ -556,18 +590,23 @@ async function reserveRestore(t: Row, f: UndoFormat): Promise<Prepared> {
   if (t.transaction_type === "expense" && amount > balance + 0.005) {
     return { reason: `The reserve fund has ${f.money(balance)} now, less than this expense of ${f.money(amount)}.` };
   }
-  const kind = t.transaction_type === "donation" ? "donation" : IS_BANK_CHARGE(t) ? "bank charge" : "expense";
+  if (t.loan_id) {
+    if (!(await loanInfo(t.loan_id))) return { reason: "This fee's loan is no longer in the records. Undo the loan's removal: its fee comes back with it." };
+    const [other] = await dbQuery("SELECT 1 FROM public.reserve_transactions WHERE loan_id = $1 AND transaction_type = 'documentation_fee'", [t.loan_id]);
+    if (other) return { reason: "This loan already has a documentation fee." };
+  }
+  const kind = RESERVE_KIND(t);
   const what = reserveWhat(t);
   return {
     title: `Put this reserve fund ${kind} back?`,
     body: `Puts back the ${kind} of ${f.money(amount)}${what ? ` (${what})` : ""} dated ${f.day(key(t.transaction_date))} in the reserve fund.`,
     run: async () => {
       const rows = await dbQuery(
-        `INSERT INTO public.reserve_transactions (id, transaction_type, amount, transaction_date, donor_name, notes, created_at)
-         SELECT $1::uuid, $2::text, $3::numeric, $4::date, $5::text, $6::text, COALESCE($7::timestamptz, now())
+        `INSERT INTO public.reserve_transactions (id, transaction_type, amount, transaction_date, donor_name, notes, created_at, member_id, loan_id)
+         SELECT $1::uuid, $2::text, $3::numeric, $4::date, $5::text, $6::text, COALESCE($7::timestamptz, now()), $8::uuid, $9::uuid
          WHERE NOT EXISTS (SELECT 1 FROM public.reserve_transactions WHERE id = $1::uuid) AND ${notSettled("$4::date")}
          RETURNING id`,
-        [t.id, t.transaction_type, t.amount, key(t.transaction_date), t.donor_name ?? null, t.notes ?? null, t.created_at ?? null],
+        [t.id, t.transaction_type, t.amount, key(t.transaction_date), t.donor_name ?? null, t.notes ?? null, t.created_at ?? null, t.member_id ?? null, t.loan_id ?? null],
       );
       if (!rows.length) throw new Error(CHANGED);
       return `The reserve fund ${kind} of ${f.money(amount)} was put back.`;
@@ -635,8 +674,8 @@ async function memberRevert(id: string | null, before: Row, after: Row, f: UndoF
   const later = changed.filter(([k]) => String(cur[k] ?? "") !== String(after[k] ?? "")).map(([, label]) => label);
   if (later.length) return { reason: `Their ${later.join(", ")} was changed again after this. Undo the later change first, or use Edit on the Members page.` };
   if (changed.some(([k]) => k === "join_date")) {
-    // The leaving charge was worked out from the joining date; a registration fee is dated on it.
-    if (cur.left_on) return { reason: "This member has left MSO, and their leaving charge was worked out from the joining date." };
+    // A settled member's details stay as they were settled; a registration fee is dated on the joining date.
+    if (cur.left_on) return { reason: "This member has left MSO, so their joining date stays as it was when they were settled." };
     const block = cur.fee ? await cutoverBlock(key(before.join_date), f.dateFormat) : null;
     if (block) return { reason: block };
   }

@@ -21,6 +21,8 @@ export interface MemberLoan {
   totalPayable: number;
   /** The bank's charge on the withdrawal, repaid with the loan (no interest on it). */
   bankCharge: number;
+  /** Paid when the loan was issued, into the reserve fund; not in the balance. */
+  documentationFee: number;
   repaid: number;
   remaining: number;
   termMonths: number;
@@ -50,13 +52,13 @@ export interface SavingsEntry {
    * "absence": the year's absence charges, taken from savings at the AGM (a negative amount).
    * On leaving MSO (utils/settlement.ts), all negative except a payout received from the member:
    * "leaving-charge": the absence charges for the year so far; "membership-charge": the leaving
-   * charge for their years in MSO, to the reserve fund; "loan-offset": loans set off;
+   * charge, to the reserve fund; "loan-offset": loans set off;
    * "bank-charge": the bank's charge on the cheque; "payout": the cheque (positive: received). */
   kind: "contribution" | "profit" | "absence" | "opening" | "leaving-charge" | "membership-charge" | "loan-offset" | "bank-charge" | "payout";
   amount: number;
   /** The profit year, on "profit" and "absence" entries from a year-end distribution. */
   year?: number | null;
-  /** The years in MSO charged, on a "membership-charge" entry. */
+  /** The years in MSO charged, on a "membership-charge" entry made when it was a rate per year. */
   years?: number;
   /** Attendance at the meeting the contribution was collected in (null when not recorded / not a meeting). */
   attendance: AttendanceStatus | null;
@@ -73,7 +75,7 @@ export interface MemberRecord {
   profitTotal: number;
   /** Absence charges taken from savings at the AGMs, and on leaving MSO. */
   absenceChargesTotal: number;
-  /** On leaving MSO: the leaving charge for their years in MSO, to the reserve fund. */
+  /** On leaving MSO: the leaving charge, to the reserve fund. */
   leavingChargeTotal: number;
   /** On leaving MSO and after: loans set off against savings. */
   loanOffsetTotal: number;
@@ -127,9 +129,10 @@ export async function getMemberRecord(memberId: string): Promise<MemberRecord> {
        ORDER BY d.distribution_date, d.created_at`,
       [memberId],
     ),
-    dbQuery<{ id: string; loan_date: string; amount: number; interest_rate: number; total_payable: number; bank_charge: number; remaining_amount: number; term_months: number; penalty_per_month: number; penalty_total: number; status: string; defaulted_on: string | null }>(
+    dbQuery<{ id: string; loan_date: string; amount: number; interest_rate: number; total_payable: number; bank_charge: number; remaining_amount: number; term_months: number; penalty_per_month: number; penalty_total: number; documentation_fee: number; status: string; defaulted_on: string | null }>(
       `SELECT l.id, l.loan_date::text AS loan_date, l.amount, l.interest_rate, l.total_payable, l.bank_charge, l.remaining_amount, l.term_months, l.penalty_per_month,
-              COALESCE((SELECT SUM(p.amount) FROM public.loan_penalties p WHERE p.loan_id = l.id), 0) AS penalty_total, l.status, l.defaulted_on::text AS defaulted_on
+              COALESCE((SELECT SUM(p.amount) FROM public.loan_penalties p WHERE p.loan_id = l.id), 0) AS penalty_total,
+              COALESCE((SELECT SUM(r.amount) FROM public.reserve_transactions r WHERE r.loan_id = l.id AND r.transaction_type = 'documentation_fee'), 0) AS documentation_fee, l.status, l.defaulted_on::text AS defaulted_on
        FROM public.loans l WHERE l.member_id = $1 ORDER BY l.loan_date DESC, l.created_at DESC`,
       [memberId],
     ),
@@ -212,6 +215,7 @@ export async function getMemberRecord(memberId: string): Promise<MemberRecord> {
       interestRate: Number(l.interest_rate) || 0,
       totalPayable,
       bankCharge,
+      documentationFee: r2(Number(l.documentation_fee) || 0),
       repaid: r2(totalPayable + bankCharge + penaltyTotal - remaining),
       remaining,
       termMonths: l.term_months,
@@ -391,6 +395,7 @@ export function formatMemberSummary(record: MemberRecord, settings: Pick<Setting
       ]),
       `Term: ${plural(l.termMonths, "month")} at ${l.interestRate}% flat interest`,
       `Due by: ${date(l.dueDate)}`,
+      ...(l.documentationFee > 0.005 ? [`Documentation fees paid at issue: ${num(l.documentationFee)} (to the reserve fund)`] : []),
     );
     if (l.state === "Overdue") {
       const penalty = l.penaltyPerMonth > 0
@@ -459,7 +464,7 @@ export function formatMemberSummary(record: MemberRecord, settings: Pick<Setting
       out.push(`Absence charges: ${p.absences && p.absenceFine ? `${plural(p.absences, "absence")} x ${num(p.absenceFine)}` : num(p.absenceCharge)}${p.absenceYear ? ` for ${p.absenceYear}${leaving ? " so far" : ""}` : ""}.`);
     }
     if (p.membershipCharge > 0.005) {
-      out.push(`Leaving charge: ${plural(p.membershipYears, "year")} in MSO x ${num(p.membershipRate)} (any part of a year counts as a whole year), into the reserve fund.`);
+      out.push(p.membershipYears <= 0 ? `Leaving charge: ${num(p.membershipCharge)}, into the reserve fund.` : `Leaving charge: ${plural(p.membershipYears, "year")} in MSO x ${num(p.membershipRate)} (any part of a year counts as a whole year), into the reserve fund.`);
     }
     if (p.chequeNo) out.push(`Cheque no.: ${p.chequeNo}`);
     if (p.loansOwed > 0.005) {

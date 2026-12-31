@@ -14,6 +14,7 @@
  *   Loan repayment            Cash               / Loans (the whole repayment; never split)
  *   Reserve donation          Cash               / Reserve fund
  *   Registration fee          Cash               / Reserve fund (paid by a new member on joining)
+ *   Documentation fee         Cash               / Reserve fund (paid by a borrower when the loan is issued)
  *   Reserve expense           Reserve fund       / Cash
  *   Bank profit received      Cash               / Bank profit income
  *   Bank charge on account    Bank charges       / Cash (SMS alerts, cheque books: off that year's profit)
@@ -21,7 +22,7 @@
  *   Profit to reserve         Accumulated surplus/ Reserve fund
  *   Member leaves MSO:
  *     Absence charges so far  Members' savings   / Accumulated surplus (part of that year's profit)
- *     Leaving charge          Members' savings   / Reserve fund (the rate for each year in MSO)
+ *     Leaving charge          Members' savings   / Reserve fund (one fixed amount)
  *     Loan set off            Members' savings   / Loans (no money moves)
  *     Cheque paid out         Members' savings   / Cash (the bank's charge on it too)
  *
@@ -242,6 +243,8 @@ export type EntryKind =
   | "donation"
   /** Paid in full by a new member on joining, into the reserve fund (not their savings). */
   | "registration_fee"
+  /** Paid by a borrower when their loan is issued, into the reserve fund (not owed with the loan). */
+  | "documentation_fee"
   | "disbursement"
   | "expense"
   | "bank_profit"
@@ -257,7 +260,7 @@ export type EntryKind =
   | "opening_profit"
   /** A member who left MSO: their absence charges for the year so far, taken from their savings. */
   | "leaving_charge"
-  /** A member who left MSO: the leaving charge for their years in MSO, from their savings to the
+  /** A member who left MSO: the leaving charge, from their savings to the
    *  reserve fund (no money moves). Posted from the settlement; its reserve fund row is not posted. */
   | "membership_charge"
   /** A member who left MSO: a loan cleared from their savings (no money moves). */
@@ -284,6 +287,7 @@ const KIND_ORDER: Record<EntryKind, number> = {
   loan_offset: 14,
   payout: 15,
   registration_fee: 3,
+  documentation_fee: 3,
 };
 
 export const KIND_LABELS: Record<EntryKind, string> = {
@@ -300,10 +304,11 @@ export const KIND_LABELS: Record<EntryKind, string> = {
   bank_charge: "Bank charge on a loan withdrawal",
   account_charge: "Bank charges on the account (SMS alerts, cheque books)",
   leaving_charge: "Absence charges of a member who left",
-  membership_charge: "Leaving charge for years in MSO",
+  membership_charge: "Leaving charge",
   loan_offset: "Loan set off against savings",
   payout: "Savings paid out to a member who left",
   registration_fee: "Registration fee",
+  documentation_fee: "Documentation fee on a loan",
 };
 
 /** What a ledger entry does to the member's savings: contributions and dividends add to them; the
@@ -410,7 +415,7 @@ export interface Movements {
   loanOffsets: number;
   /** Absence charges taken from members who left MSO, for the year so far (income). */
   leavingCharges: number;
-  /** Leaving charges for their years in MSO, taken from the savings of members who left (reserve fund). */
+  /** Leaving charges, taken from the savings of members who left (reserve fund). */
   membershipCharges: number;
   /** Savings paid out to members who left MSO, the bank's charges on the cheques included, less any
    *  balance received from them. */
@@ -426,6 +431,8 @@ export interface Movements {
   donations: number;
   /** Registration fees paid by new members on joining (reserve fund). */
   registrationFees: number;
+  /** Documentation fees paid by borrowers when their loans were issued (reserve fund). */
+  documentationFees: number;
   expenses: number;
   bankProfit: number;
   /** Loan interest and penalties the paper registers collected in their last year, not yet shared. */
@@ -722,13 +729,14 @@ export function buildBooks(input: AccountingInput): Books {
       }
       const membership = r2(Number(p.membershipCharge) || 0);
       if (membership > EPS) {
+        // Years only on settlements made when it was a rate for each year in MSO.
         const years = Number(p.membershipYears) || 0;
         const rate = Number(p.membershipRate) || 0;
         entries.push({
           ...line,
           kind: "membership_charge",
-          particulars: `Leaving charge for ${years} year${years === 1 ? "" : "s"} in MSO${rate ? ` (${years} x ${rate.toLocaleString("en-US")})` : ""} - to the reserve fund`,
-          detail: `${years} year${years === 1 ? "" : "s"} in MSO`,
+          particulars: !years ? "Leaving charge on leaving MSO - to the reserve fund" : `Leaving charge for ${years} year${years === 1 ? "" : "s"} in MSO${rate ? ` (${years} x ${rate.toLocaleString("en-US")})` : ""} - to the reserve fund`,
+          detail: years ? `${years} year${years === 1 ? "" : "s"} in MSO` : "",
           sourceId: `${p.id}-membership`,
           amount: membership,
         });
@@ -775,6 +783,10 @@ export function buildBooks(input: AccountingInput): Books {
       // The name is the member's as it is now (OrganizationContext), so the books follow a renamed member.
       const mr = t.memberId ? memberById.get(t.memberId) : undefined;
       entries.push({ ...base, date, kind: "registration_fee", voucher: "", particulars: "Registration fee on joining MSO", detail: mr?.name ?? t.donorName ?? "", sourceId: t.id, memberId: t.memberId, memberName: mr?.name ?? t.donorName, amount, cashIn: amount });
+    } else if (t.type === "documentation_fee") {
+      const mr = t.memberId ? memberById.get(t.memberId) : undefined;
+      const loan = t.loanId ? loanById.get(t.loanId) : undefined;
+      entries.push({ ...base, date, kind: "documentation_fee", voucher: "", particulars: `Documentation fee on loan${loan ? ` ${loan.loanNo}` : ""}`, detail: mr?.name ?? t.donorName ?? "", sourceId: t.id, memberId: t.memberId, memberName: mr?.name ?? t.donorName, loanNo: loan?.loanNo, loanId: t.loanId, amount, cashIn: amount });
     } else if (t.type === "membership_charge") {
       // Posted from its settlement (above), with the member's savings; this row is the reserve fund's copy.
       continue;
@@ -1019,7 +1031,7 @@ export function buildBooks(input: AccountingInput): Books {
     const allowance = allowanceAt(asAt);
     const netLoans = r2(loansReceivable - allowance);
     const savings = sum(es, savingsEffect);
-    const reserve = r2(of("donation") + of("registration_fee") + of("membership_charge") + of("profit_reserve") - of("expense"));
+    const reserve = r2(of("donation") + of("registration_fee") + of("documentation_fee") + of("membership_charge") + of("profit_reserve") - of("expense"));
     const surplus = r2(of("disbursement", (e) => e.interest) + of("penalty_charge", (e) => e.penalty) + of("bank_profit") + of("opening_profit") + of("leaving_charge") - of("account_charge") - of("profit_member") - of("profit_reserve") - allowance);
     const totalAssets = r2(cash + netLoans);
     const totalFunds = r2(savings + reserve + surplus);
@@ -1046,6 +1058,7 @@ export function buildBooks(input: AccountingInput): Books {
       penaltiesReceived: sum(paidInPeriod, (l) => l.penaltyTotal),
       donations: of("donation"),
       registrationFees: of("registration_fee"),
+      documentationFees: of("documentation_fee"),
       expenses: of("expense"),
       bankProfit: of("bank_profit"),
       openingProfit: of("opening_profit"),

@@ -414,9 +414,11 @@ CREATE TABLE public.reserve_transactions (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     member_id uuid,
     payout_id uuid,
+    loan_id uuid,
+    CONSTRAINT reserve_transactions_documentation_fee_loan CHECK (((transaction_type <> 'documentation_fee'::text) OR ((member_id IS NOT NULL) AND (loan_id IS NOT NULL)))),
     CONSTRAINT reserve_transactions_membership_charge_payout CHECK (((transaction_type <> 'membership_charge'::text) OR ((member_id IS NOT NULL) AND (payout_id IS NOT NULL)))),
     CONSTRAINT reserve_transactions_registration_fee_member CHECK (((transaction_type <> 'registration_fee'::text) OR (member_id IS NOT NULL))),
-    CONSTRAINT reserve_transactions_transaction_type_check CHECK ((transaction_type = ANY (ARRAY['donation'::text, 'expense'::text, 'profit_allocation'::text, 'opening'::text, 'registration_fee'::text, 'membership_charge'::text])))
+    CONSTRAINT reserve_transactions_transaction_type_check CHECK ((transaction_type = ANY (ARRAY['donation'::text, 'expense'::text, 'profit_allocation'::text, 'opening'::text, 'registration_fee'::text, 'membership_charge'::text, 'documentation_fee'::text])))
 );
 
 --
@@ -681,6 +683,12 @@ CREATE UNIQUE INDEX reserve_transactions_registration_fee_key ON public.reserve_
 --
 
 CREATE UNIQUE INDEX reserve_transactions_membership_charge_key ON public.reserve_transactions USING btree (payout_id) WHERE (transaction_type = 'membership_charge'::text);
+
+--
+-- Name: reserve_transactions_documentation_fee_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX reserve_transactions_documentation_fee_key ON public.reserve_transactions USING btree (loan_id) WHERE (transaction_type = 'documentation_fee'::text);
 
 --
 -- Name: attendance audit_attendance; Type: TRIGGER; Schema: public; Owner: -
@@ -1215,6 +1223,13 @@ ALTER TABLE ONLY public.reserve_transactions
 
 ALTER TABLE ONLY public.reserve_transactions
     ADD CONSTRAINT reserve_transactions_payout_id_fkey FOREIGN KEY (payout_id) REFERENCES public.member_payouts(id) ON DELETE CASCADE;
+
+--
+-- Name: reserve_transactions reserve_transactions_loan_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reserve_transactions
+    ADD CONSTRAINT reserve_transactions_loan_id_fkey FOREIGN KEY (loan_id) REFERENCES public.loans(id) ON DELETE CASCADE;
 
 --
 -- Name: members members_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

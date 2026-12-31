@@ -20,9 +20,9 @@ export const ORGANIZATION_CONFIG = {
   BANK_CHARGE_THRESHOLD: 50000,
   // Paid in full by each new member on joining, into the reserve fund. 0 = no fee.
   REGISTRATION_FEE: 500,
-  // Taken from a leaving member's savings for each year they were in MSO (a year begun counts in
-  // full), into the reserve fund. 0 = no charge.
-  LEAVING_CHARGE_PER_YEAR: 100,
+  // One fixed amount taken from a leaving member's savings, however long they were in MSO, into the
+  // reserve fund. 0 = no charge.
+  LEAVING_CHARGE: 1000,
 
   // Pagination settings
   MEMBERS_PER_PAGE: 12,

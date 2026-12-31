@@ -52,6 +52,8 @@ export interface DbLoanInstallment {
 export interface LoanWithMember extends DbLoan {
   member_name?: string;
   penalty_total: number;
+  /** The documentation fee paid when the loan was issued (0 if none): in the reserve fund, not in the balance. */
+  documentation_fee: number;
 }
 
 export interface LoanFormData {
@@ -64,6 +66,8 @@ export interface LoanFormData {
   term_months: number;
   /** The bank's charge on the cheque withdrawal (loans above the limit in Settings); the member repays it with the loan. */
   bank_charge?: number;
+  /** Collected from the member when the loan is issued, into the reserve fund; not owed with the loan. */
+  documentation_fee?: number;
 }
 
 export interface InstallmentFormData {
@@ -256,7 +260,8 @@ export function useLoans() {
       const [data, penaltyRows] = await Promise.all([
         dbQuery<LoanWithMember>(
           `SELECT l.*, m.name as member_name,
-             COALESCE((SELECT SUM(p.amount) FROM public.loan_penalties p WHERE p.loan_id = l.id), 0) AS penalty_total
+             COALESCE((SELECT SUM(p.amount) FROM public.loan_penalties p WHERE p.loan_id = l.id), 0) AS penalty_total,
+             COALESCE((SELECT SUM(r.amount) FROM public.reserve_transactions r WHERE r.loan_id = l.id AND r.transaction_type = 'documentation_fee'), 0) AS documentation_fee
            FROM public.loans l LEFT JOIN public.members m ON m.id = l.member_id ORDER BY l.created_at DESC`
         ),
         dbQuery<DbLoanPenalty>('SELECT * FROM public.loan_penalties ORDER BY loan_id, penalty_month'),
@@ -304,13 +309,26 @@ export function useLoans() {
       const bankCharge = r2(Math.max(0, Number(formData.bank_charge) || 0));
       const owed = r2(totalPayable + bankCharge);
 
+      // The documentation fee is paid there and then, into the reserve fund, so it is never in the
+      // balance owed. One statement, so the loan and its fee are never saved without each other.
+      const documentationFee = r2(Math.max(0, Number(formData.documentation_fee) || 0));
+
       const rows = await dbQuery<DbLoan>(
-        'INSERT INTO public.loans (member_id, amount, remaining_amount, loan_date, status, term_months, interest_rate, total_payable, penalty_per_month, bank_charge) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *',
-        [formData.member_id, formData.amount, owed, formData.loan_date, 'active', termMonths, rate, totalPayable, penaltyPerMonth, bankCharge]
+        `WITH l AS (
+           INSERT INTO public.loans (member_id, amount, remaining_amount, loan_date, status, term_months, interest_rate, total_payable, penalty_per_month, bank_charge)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *
+         ),
+         fee AS (
+           INSERT INTO public.reserve_transactions (transaction_type, amount, transaction_date, member_id, loan_id, donor_name, notes)
+           SELECT 'documentation_fee', $11::numeric, l.loan_date, l.member_id, l.id, (SELECT name FROM public.members WHERE id = l.member_id), 'Documentation fee, paid when the loan was issued'
+           FROM l WHERE $11::numeric > 0
+         )
+         SELECT * FROM l`,
+        [formData.member_id, formData.amount, owed, formData.loan_date, 'active', termMonths, rate, totalPayable, penaltyPerMonth, bankCharge, documentationFee]
       );
       const loan = rows[0];
 
-      toast({ title: "Loan Issued", description: `Loan of ${settings.currency} ${formData.amount.toLocaleString()} has been issued.` });
+      toast({ title: "Loan Issued", description: `Loan of ${settings.currency} ${formData.amount.toLocaleString()} has been issued.${documentationFee > 0 ? ` The documentation fee of ${settings.currency} ${documentationFee.toLocaleString()} is in the reserve fund.` : ""}` });
       await fetchLoans();
       return loan;
     } catch (err: any) {

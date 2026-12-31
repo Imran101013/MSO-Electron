@@ -26,11 +26,10 @@ export interface Settings {
    *  fund (hooks/useMembers.ts). 0 charges no fee. The amount is saved with each fee, so a change
    *  applies to members added from then on. */
   registrationFee: number;
-  /** Taken from the savings of a member who leaves MSO for each year they were in MSO, from their
-   *  joining date to the day they leave, a year begun counting as a whole year (utils/settlement.ts),
-   *  into the reserve fund. The same for everyone, with no maximum; 0 charges nothing. Each settlement
-   *  keeps the rate it was made with. */
-  leavingChargePerYear: number;
+  /** One fixed amount taken from the savings of a member who leaves MSO, however long they were in it
+   *  (utils/settlement.ts), into the reserve fund. The same for everyone; 0 charges nothing. Each
+   *  settlement keeps the charge it was made with. */
+  leavingCharge: number;
   /** Rows per page on the Members list. */
   membersPerPage: number;
   /** Rows per page on every other table (components/TablePager.tsx) and the Audit Log. */
@@ -69,7 +68,7 @@ export const DEFAULT_SETTINGS: Settings = {
   reservePercent: ORGANIZATION_CONFIG.RESERVE_PERCENT_OF_PROFIT,
   bankChargeThreshold: ORGANIZATION_CONFIG.BANK_CHARGE_THRESHOLD,
   registrationFee: ORGANIZATION_CONFIG.REGISTRATION_FEE,
-  leavingChargePerYear: ORGANIZATION_CONFIG.LEAVING_CHARGE_PER_YEAR,
+  leavingCharge: ORGANIZATION_CONFIG.LEAVING_CHARGE,
   membersPerPage: ORGANIZATION_CONFIG.MEMBERS_PER_PAGE,
   itemsPerPage: ORGANIZATION_CONFIG.ITEMS_PER_PAGE || 10,
   backupReminderDays: ORGANIZATION_CONFIG.BACKUP_REMINDER_DAYS,
@@ -102,16 +101,19 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       if (raw) {
         // The loan interest rate is no longer a setting (each loan's rate and duration are entered
         // when it is issued), nor the absence penalty for the year in the paper registers (entered in
-        // the opening-balances file since 24/12/2026), so a value saved by an older version is dropped.
+        // the opening-balances file since 24/12/2026), nor the leaving charge per year in MSO (one fixed
+        // amount, leavingCharge, since 31/12/2026), so a value saved by an older version is dropped.
         const {
           loanInterestRate: _rate,
           applyLoanInterest: _apply,
           registersAbsencePenaltyPerMeeting: _registersFine,
+          leavingChargePerYear: _perYear,
           ...saved
         } = JSON.parse(raw) as Partial<Settings> & {
           loanInterestRate?: unknown;
           applyLoanInterest?: unknown;
           registersAbsencePenaltyPerMeeting?: unknown;
+          leavingChargePerYear?: unknown;
         };
         // Migrate: fix the last line of the circular so WhatsApp right-aligns it.
         // Replace any variant of the last line (with or without previous migration marks) with

@@ -11,10 +11,12 @@ export interface DbReserveTransaction {
   donor_name: string | null;
   notes: string | null;
   transaction_date: string;
-  /** A registration fee's (hooks/useMembers.ts) or leaving charge's member; null for every other entry. */
+  /** The member of a registration fee (hooks/useMembers.ts), leaving charge or documentation fee; null for every other entry. */
   member_id: string | null;
   /** A leaving charge's settlement (hooks/useMemberPayouts.ts), which it goes with if undone. */
   payout_id: string | null;
+  /** A documentation fee's loan (hooks/useLoans.ts), which it goes with if undone. */
+  loan_id: string | null;
   created_at: string;
 }
 
@@ -84,7 +86,7 @@ export function useReserveTransactions() {
     }
   };
 
-  // Expenses take from the fund; everything else (donations, registration fees, leaving charges, the
+  // Expenses take from the fund; everything else (donations, registration and documentation fees, leaving charges, the
   // profit share, the balance brought forward) adds to it.
   const getReserveFundTotal = () => {
     return transactions.reduce((total, tx) => total + (tx.transaction_type === "expense" ? -Number(tx.amount) : Number(tx.amount)), 0);

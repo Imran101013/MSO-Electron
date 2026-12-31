@@ -422,7 +422,7 @@ export default function Dashboard() {
             value={isLoading ? "—" : reserveFund.toLocaleString()}
             icon={PiggyBank}
             color="gold"
-            note={`${settings.reservePercent}% AGM profit share each year + donations + registration fees + leaving charges`}
+            note={`${settings.reservePercent}% AGM profit share each year + donations + registration & documentation fees + leaving charges`}
           />
           <StatCard
             title="Overdue Loans"
