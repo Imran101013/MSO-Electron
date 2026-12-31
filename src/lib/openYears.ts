@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { format } from "date-fns";
+import { useBooksConfig } from "@/lib/books";
 import { dbQuery } from "@/lib/db";
 
 /**
@@ -33,6 +35,16 @@ export function useSettledYear(): { settledYear: number | null; ready: boolean }
     return () => { live = false; };
   }, []);
   return state;
+}
+
+/** The days a date picker greys out for a new entry (lib/books.ts entryDateProblem checks the same when
+ * it is saved): up to the cut-over or the end of the last closed year, and after today. */
+export function useEntryDates(): { disabledThrough: string | null; disabledAfter: string } {
+  const { config } = useBooksConfig();
+  const { settledYear } = useSettledYear();
+  const closed = settledYear === null ? "" : `${settledYear}-12-31`;
+  const cutover = config.cutoverDate ?? "";
+  return { disabledThrough: (closed > cutover ? closed : cutover) || null, disabledAfter: format(new Date(), "yyyy-MM-dd") };
 }
 
 export interface YearGroup<T> {

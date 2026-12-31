@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
+import { format } from "date-fns";
 import { dbQuery } from "@/lib/db";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/contexts/SettingsContext";
-import { cutoverBlock } from "@/lib/books";
+import { cutoverBlock, entryDateProblem } from "@/lib/books";
 
 export interface DbMember {
   id: string;
@@ -111,7 +112,18 @@ export function useMembers() {
 
   const addMember = async (formData: MemberFormData): Promise<AddedMember | null> => {
     try {
+      // The registration fee is dated on it.
+      if (formData.join_date && formData.join_date > format(new Date(), "yyyy-MM-dd")) {
+        toast({ title: "Check the joining date", description: "The joining date can't be later than today.", variant: "destructive" });
+        return null;
+      }
       const fee = Math.round(Math.max(0, Number(settings.registrationFee) || 0) * 100) / 100;
+      // The fee can't be added to a year already distributed (none is charged up to the cut-over).
+      const closed = fee > 0 && !(await cutoverBlock(formData.join_date, settings.dateFormat)) ? await entryDateProblem(formData.join_date, settings.dateFormat) : null;
+      if (closed) {
+        toast({ title: "Check the joining date", description: `The registration fee is dated the joining date. ${closed}`, variant: "destructive" });
+        return null;
+      }
       const rows = await dbQuery<AddedMember>(ADD_MEMBER_SQL, [
         formData.name, formData.father_name, formData.cnic || null, formData.phone, formData.address, formData.dob, formData.join_date, formData.profile_picture || null, fee,
       ]);
@@ -133,15 +145,35 @@ export function useMembers() {
 
   const updateMember = async (id: string, formData: Partial<MemberFormData>) => {
     try {
+      if (formData.join_date && formData.join_date > format(new Date(), "yyyy-MM-dd")) {
+        toast({ title: "Check the joining date", description: "The joining date can't be later than today.", variant: "destructive" });
+        return false;
+      }
       // The registration fee was paid on the joining date, so it moves with it; it can't move to
       // the cut-over or before, which the paper registers cover.
-      const [fee] = await dbQuery<{ id: string }>(
-        "SELECT id FROM public.reserve_transactions WHERE member_id = $1 AND transaction_type = 'registration_fee'",
+      const [fee] = await dbQuery<{ id: string; paid_on: string }>(
+        "SELECT id, transaction_date::text AS paid_on FROM public.reserve_transactions WHERE member_id = $1 AND transaction_type = 'registration_fee'",
         [id],
       );
       const block = fee && formData.join_date ? await cutoverBlock(formData.join_date, settings.dateFormat) : null;
       if (block) {
         toast({ title: "Joining date is before the cut-over", description: `${formData.name} paid a registration fee on joining, so the joining date must be after the cut-over. ${block}`, variant: "destructive" });
+        return false;
+      }
+      // Nor into or out of a year already distributed.
+      if (fee && formData.join_date && fee.paid_on.slice(0, 10) !== formData.join_date) {
+        const closed = (await entryDateProblem(formData.join_date, settings.dateFormat)) ?? (await entryDateProblem(fee.paid_on, settings.dateFormat));
+        if (closed) {
+          toast({ title: "Check the joining date", description: `${formData.name}'s registration fee moves with the joining date. ${closed}`, variant: "destructive" });
+          return false;
+        }
+      }
+      const [loan] = await dbQuery<{ d: string | null }>(
+        "SELECT MIN(l.loan_date)::text AS d FROM public.loans l JOIN public.members m ON m.id = l.member_id WHERE m.id = $1 AND m.join_date < $2::date",
+        [id, formData.join_date],
+      );
+      if (loan?.d && formData.join_date && formData.join_date > loan.d.slice(0, 10)) {
+        toast({ title: "Check the joining date", description: `${formData.name} had a loan issued on ${format(new Date(`${loan.d.slice(0, 10)}T00:00:00`), settings.dateFormat)}, so can't have joined after it.`, variant: "destructive" });
         return false;
       }
       await dbQuery(

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useCallback, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { format } from "date-fns";
 import { toast } from "sonner";
@@ -169,25 +169,31 @@ export default function ProfitDistribution() {
   // off the profit before the split (user, 17/12/2026).
   const yearAccountCharges = useMemo(() => accountCharges.filter((c) => c.profitYear === selectedYear), [accountCharges, selectedYear]);
   const bankCharges = r2(yearAccountCharges.reduce((s, c) => s + c.amount, 0));
-  const registers = openingProfit && openingProfit.year === selectedYear
-    ? { interest: openingProfit.interest, penalties: openingProfit.penalties, absences: openingProfit.absences }
-    : null;
   // The year in the paper registers is charged its absences under the rule then, entered in the
   // opening-balances file (Rs 50 for 2026, user 20/12/2026); years kept in the app, the absence
   // penalty in Settings.
-  const absenceFine = registers && openingProfit ? registersAbsenceFine(openingProfit) : settings.absencePenaltyPerMeeting;
-  const plan = useMemo(
-    () => planYearEnd(books, {
-      year: selectedYear,
-      bankProfit,
-      bankCharges,
-      reservePercent: settings.reservePercent,
-      absenceFine,
-      registers,
-    }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [books, selectedYear, bankProfit, bankCharges, settings.reservePercent, absenceFine, openingProfit],
+  const planFor = useCallback(
+    (y: number) => {
+      const op = openingProfit?.year === y ? openingProfit : null;
+      return planYearEnd(books, {
+        year: y,
+        bankProfit: r2(bankProfits.filter((b) => b.profitYear === y).reduce((s, b) => s + b.amount, 0)),
+        bankCharges: r2(accountCharges.filter((c) => c.profitYear === y).reduce((s, c) => s + c.amount, 0)),
+        reservePercent: settings.reservePercent,
+        absenceFine: op ? registersAbsenceFine(op) : settings.absencePenaltyPerMeeting,
+        registers: op ? { interest: op.interest, penalties: op.penalties, absences: op.absences } : null,
+      });
+    },
+    [books, bankProfits, accountCharges, openingProfit, settings.reservePercent, settings.absencePenaltyPerMeeting],
   );
+  const plan = useMemo(() => planFor(selectedYear), [planFor, selectedYear]);
+  const absenceFine = plan.absenceFine;
+  // Years are shared out in order, except one with nothing to share.
+  const earlierWaiting = useMemo(
+    () => [...years].sort((a, b) => a - b).find((y) => y < selectedYear && !distributedYears.has(y) && planFor(y).problems.length === 0),
+    [years, selectedYear, distributedYears, planFor],
+  );
+  const laterDone = [...distributedYears].find((y) => y > selectedYear);
   // A year already distributed shows what was saved; any other year shows the live preview.
   const saved = history.find((d) => yearOf(d) === selectedYear);
 
@@ -227,10 +233,15 @@ export default function ProfitDistribution() {
   // The bank charges were more than all the rest of the year's profit: the reserve fund pays the difference.
   const shortfall = view.totalProfit < -EPS;
 
-  // The AGM is held in July of the following year: default to a July meeting if one is recorded.
+  // The AGM is held on any day in July of the following year (user, 2026-12-31), so its date is never
+  // assumed: it is the July meeting recorded for it, or the day picked.
   const agmYear = selectedYear + 1;
   const julyMeeting = books.meetings.map((m) => m.date).filter((d) => d.startsWith(`${agmYear}-07`)).sort()[0];
-  const dateKey = saved ? String(saved.date).slice(0, 10) : pickedDate ? format(pickedDate, "yyyy-MM-dd") : julyMeeting ?? `${agmYear}-07-01`;
+  const todayStr = format(new Date(), "yyyy-MM-dd");
+  const agmKey = saved ? String(saved.date).slice(0, 10) : pickedDate ? format(pickedDate, "yyyy-MM-dd") : julyMeeting && julyMeeting <= todayStr ? julyMeeting : null;
+  // Until it is known, members' savings before and after are worked out as they stand today.
+  const dateKey = agmKey ?? (todayStr > `${selectedYear}-12-31` ? todayStr : `${selectedYear}-12-31`);
+  const agmDay = agmKey ? fmt(agmKey) : `in July ${agmYear}`;
   // Each member's savings on the AGM day: before the AGM, and after their dividend is credited and
   // any absence charge is taken. A saved distribution's own entries are already in the books.
   // A leaver's dividend paid out the same day (Settle balance) comes after the AGM, so it is left out.
@@ -251,7 +262,15 @@ export default function ProfitDistribution() {
   const cutoverInYear = !!cutover && cutover >= `${selectedYear}-01-01` && cutover < `${selectedYear}-12-31`;
 
   const inputProblems = [
-    ...(dateKey <= `${selectedYear}-12-31` ? [`The AGM date must be after the year ends (31/12/${selectedYear}).`] : []),
+    ...(!agmKey
+      ? [`Pick the day the AGM was held (July ${agmYear}), once it has been held.`]
+      : agmKey <= `${selectedYear}-12-31`
+        ? [`The AGM date must be after the year ends (31/12/${selectedYear}).`]
+        : agmKey > todayStr
+          ? ["The AGM date can't be later than today."]
+          : []),
+    ...(earlierWaiting !== undefined ? [`The ${earlierWaiting} profit hasn't been distributed yet. Distribute ${earlierWaiting} first: its dividends count in the savings later years are shared on.`] : []),
+    ...(laterDone !== undefined ? [`The ${laterDone} profit has already been distributed, so ${selectedYear} is closed. Undo the ${laterDone} distribution in the Audit Log first.`] : []),
   ];
   const blockers = saved ? [] : [...inputProblems, ...plan.problems];
 
@@ -335,7 +354,9 @@ export default function ProfitDistribution() {
             ) : (
               <div className="w-40">
                 <DatePicker
-                  date={pickedDate ?? dayOf(dateKey)}
+                  date={agmKey ? dayOf(agmKey) : undefined}
+                  placeholder="AGM date"
+                  disabledAfter={todayStr}
                   onDateChange={setPickedDate}
                   disabledThrough={
                     cutover && cutover > `${selectedYear}-12-31`
@@ -643,7 +664,7 @@ export default function ProfitDistribution() {
                 dividends.
               </p>
             )}
-            {!saved && registers && (
+            {!saved && view.fromRegisters && (
               <p className="mt-3 text-xs text-muted-foreground">
                 {selectedYear} is in the paper registers: its loan interest,
                 late penalties and each member's absences are the figures
@@ -719,7 +740,7 @@ export default function ProfitDistribution() {
             ) : (
               <CardDescription>
                 The Annual General Meeting in July {agmYear}. Dividends are
-                credited to members' savings on this date.
+                credited to members' savings on the day it is held.
               </CardDescription>
             )}
           </div>
@@ -749,7 +770,7 @@ export default function ProfitDistribution() {
                 charges never read as coming off the dividends. */}
             <div>
               <p className="text-[11px] font-semibold uppercase leading-[15px] tracking-wider text-muted-foreground">
-                On the AGM day, <span className="figure">{fmt(dateKey)}</span>
+                On the AGM day, <span className="figure">{agmDay}</span>
               </p>
               <Line
                 label="Dividends credited to members' savings, in full"
@@ -988,8 +1009,8 @@ export default function ProfitDistribution() {
           {showMembers ? (
             <p className="text-body-sm text-muted-foreground">
               Shares in proportion to savings on{" "}
-              <span className="figure">31/12/{selectedYear}</span> · savings on
-              the AGM day, <span className="figure">{fmt(dateKey)}</span>:
+              <span className="figure">31/12/{selectedYear}</span> · savings
+              {agmKey ? " on the AGM day, " : " as they stand, "}<span className="figure">{fmt(dateKey)}</span>:
               before + dividend − absence charge = after
             </p>
           ) : (

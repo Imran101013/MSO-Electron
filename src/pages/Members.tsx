@@ -22,7 +22,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useAuth } from "@/contexts/AuthContext";
 import { format } from "date-fns";
 import { DatePicker } from "@/components/ui/date-picker";
-import { useLoans } from "@/hooks/useLoans";
+import { useLoans, parseLocalDate } from "@/hooks/useLoans";
 import { useMembers, memberHasRecords, DbMember, type AddedMember } from "@/hooks/useMembers";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { useBooksConfig } from "@/lib/books";
@@ -46,6 +46,8 @@ const initials = (name: string) => {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   return (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : (parts[0] ?? "").slice(0, 2)).toUpperCase();
 };
+
+type WhatsAppBridge = { shareWhatsApp?: (text: string, phone?: string) => Promise<{ error?: string }> };
 
 const formSchema = z.object({
   name: z.string().min(ORGANIZATION_CONFIG.MINIMUM_NAME_LENGTH, `Name must be at least ${ORGANIZATION_CONFIG.MINIMUM_NAME_LENGTH} characters`),
@@ -137,25 +139,15 @@ export default function Members() {
   });
 
   const sendMemberDetailsViaWhatsApp = async (member: AddedMember) => {
-    if (!member.phone) {
-      toast({ title: "No phone number", description: "Cannot WhatsApp member details without a phone number.", variant: "destructive" });
-      return;
-    }
-    const phone = member.phone.replace(/\D/g, "");
-    if (!phone) {
-      toast({ title: "Invalid phone", description: "Please enter a valid phone number.", variant: "destructive" });
-      return;
-    }
+    const api = (window as unknown as { electronAPI?: WhatsAppBridge }).electronAPI;
+    if (!member.phone || !api?.shareWhatsApp) return;
     const fee = Number(member.registration_fee) || 0;
     const feeLine = fee > 0 ? `\nRegistration fee received: ${settings.currency} ${fee.toLocaleString()}` : "";
-    const message = `Hello ${member.name}, your membership details have been recorded.\n\nName: ${member.name}\nFather: ${member.father_name}\nCNIC: ${member.cnic || "N/A"}\nPhone: ${member.phone}\nAddress: ${member.address || "N/A"}\nJoin Date: ${member.join_date}${feeLine}`;
-    const encoded = encodeURIComponent(message);
-    const url = `https://api.whatsapp.com/send?phone=${phone}&text=${encoded}`;
-    const api = (window as unknown as { electronAPI?: { openExternal?: (url: string) => Promise<unknown> } }).electronAPI;
-    if (api?.openExternal) {
-      await api.openExternal(url);
-      toast({ title: "WhatsApp opened", description: `Member details opened in WhatsApp for ${member.name}.` });
-    }
+    const message = `Hello ${member.name}, your membership details have been recorded.\n\nName: ${member.name}\nFather: ${member.father_name}\nCNIC: ${member.cnic || "N/A"}\nPhone: ${member.phone}\nAddress: ${member.address || "N/A"}\nJoin Date: ${format(parseLocalDate(member.join_date.slice(0, 10)), settings.dateFormat)}${feeLine}`;
+    // Opens the member's own chat with the message typed in; the user presses Send in WhatsApp.
+    const res = await api.shareWhatsApp(message, member.phone).catch((err: unknown) => ({ error: err instanceof Error ? err.message : String(err) }));
+    if (res.error) toast({ title: "WhatsApp not opened", description: `${member.name} was added. ${res.error}`, variant: "destructive" });
+    else toast({ title: "WhatsApp opened", description: `${member.name} was added. Press Send in WhatsApp to send them their details.` });
   };
 
   const onSubmit = useOnce(async (data: MemberFormValues) => {
@@ -303,7 +295,7 @@ export default function Members() {
                           <FormItem className="col-span-12 space-y-1 sm:col-span-6"><FieldLabel optional>Date of Birth</FieldLabel><FormControl><DatePicker date={field.value} onDateChange={field.onChange} placeholder="Select DOB" /></FormControl><FormMessage className="text-xs" /></FormItem>
                         )} />
                         <FormField control={form.control} name="joinDate" render={({ field }) => (
-                          <FormItem className="col-span-12 space-y-1 sm:col-span-6"><FieldLabel>Joining Date</FieldLabel><FormControl><DatePicker date={field.value} onDateChange={field.onChange} placeholder="Select join date" /></FormControl><FormMessage className="text-xs" /></FormItem>
+                          <FormItem className="col-span-12 space-y-1 sm:col-span-6"><FieldLabel>Joining Date</FieldLabel><FormControl><DatePicker date={field.value} onDateChange={field.onChange} placeholder="Select join date" disabledAfter={format(new Date(), "yyyy-MM-dd")} /></FormControl><FormMessage className="text-xs" /></FormItem>
                         )} />
                       </FieldGroup>
 

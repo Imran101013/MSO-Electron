@@ -35,12 +35,12 @@ export const ORGANIZATION_CONFIG = {
 
   // Phone number validation patterns
   PHONE_PATTERNS: {
-    // With country code: +923001234567 (13 characters: +92 + 11 digits)
-    WITH_COUNTRY_CODE: /^\+92\d{11}$/,
+    // With country code: +923001234567 (13 characters: +92 + 10 digits)
+    WITH_COUNTRY_CODE: /^\+92\d{10}$/,
     // Without country code: 03001234567 (11 characters: 0 + 10 digits)
     WITHOUT_COUNTRY_CODE: /^0\d{10}$/,
     // Both formats
-    ALL: /^(\+92|0)\d{10,11}$/,
+    ALL: /^(\+92|0)\d{10}$/,
   },
 
   // CNIC number as saved: 13 digits written 12345-1234567-1

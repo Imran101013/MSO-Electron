@@ -14,9 +14,11 @@ interface DatePickerProps {
   className?: string;
   /** yyyy-MM-dd: this day and every earlier one are greyed out (e.g. the paper-registers cut-over). */
   disabledThrough?: string | null;
+  /** yyyy-MM-dd: every later day is greyed out (today, for a record of something that has happened). */
+  disabledAfter?: string | null;
 }
 
-export function DatePicker({ date, onDateChange, placeholder = "Pick a date", className, disabledThrough }: DatePickerProps) {
+export function DatePicker({ date, onDateChange, placeholder = "Pick a date", className, disabledThrough, disabledAfter }: DatePickerProps) {
   const [open, setOpen] = React.useState(false);
   const { settings } = useSettings();
   const firstOpenDay = React.useMemo(() => {
@@ -24,6 +26,11 @@ export function DatePicker({ date, onDateChange, placeholder = "Pick a date", cl
     const [y, m, d] = disabledThrough.slice(0, 10).split("-").map(Number);
     return new Date(y, m - 1, d + 1);
   }, [disabledThrough]);
+  const lastOpenDay = React.useMemo(() => {
+    if (!disabledAfter) return undefined;
+    const [y, m, d] = disabledAfter.slice(0, 10).split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }, [disabledAfter]);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -47,7 +54,7 @@ export function DatePicker({ date, onDateChange, placeholder = "Pick a date", cl
           selected={date}
           onSelect={(d) => { onDateChange?.(d); setOpen(false); }}
           defaultMonth={date ?? new Date()}
-          disabled={firstOpenDay ? { before: firstOpenDay } : undefined}
+          disabled={[...(firstOpenDay ? [{ before: firstOpenDay }] : []), ...(lastOpenDay ? [{ after: lastOpenDay }] : [])]}
           initialFocus
         />
       </PopoverContent>

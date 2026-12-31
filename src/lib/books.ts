@@ -132,6 +132,28 @@ export async function cutoverBlock(date: string, dateFormat: string): Promise<st
   return cutoverMessage(cutoverDate, dateFormat);
 }
 
+const todayKey = () => format(new Date(), "yyyy-MM-dd");
+
+/**
+ * Why an entry dated `date` (yyyy-MM-dd) can't be recorded, or null when it can (user, 2026-12-31):
+ * not after today, since the balances would change now but the books only on that day; not on or
+ * before the cut-over; and not in a year whose profit has been distributed, since that year's figures
+ * were shared out without it and it would never be counted.
+ */
+export async function entryDateProblem(date: string, dateFormat: string): Promise<string | null> {
+  const key = String(date).slice(0, 10);
+  const show = (k: string) => format(localDay(k), dateFormat || "dd/MM/yyyy");
+  if (key > todayKey()) return `${show(key)} hasn't come yet. Choose today's date or an earlier one.`;
+  const block = await cutoverBlock(key, dateFormat);
+  if (block) return block;
+  const [r] = await dbQuery<{ y: number | null }>("SELECT MAX(profit_year)::int AS y FROM public.profit_distributions");
+  const y = r?.y == null ? null : Number(r.y);
+  if (y !== null && key <= `${y}-12-31`) {
+    return `The ${y} profit has been distributed, so records up to ${show(`${y}-12-31`)} are closed. Choose a later date, or undo the ${y} distribution in the Audit Log first.`;
+  }
+  return null;
+}
+
 /** Money entries (not opening balances) dated on or before `date`, by kind; empty when none. */
 export async function entriesOnOrBefore(date: string): Promise<{ label: string; count: number }[]> {
   const [row] = await dbQuery<Record<string, number>>(

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { endOfMonth, format, subMonths } from "date-fns";
 import { useOrganization } from "@/contexts/OrganizationContext";
+import { useBooksConfig } from "@/lib/books";
 import { buildBooks, type Balances } from "@/utils/accounting";
 import { onMeetingSaved } from "@/lib/events";
 
@@ -24,6 +25,8 @@ export interface BalancePoint {
  */
 export function useTotalSavings(trendMonths = 0): { totalSavings: number; funds: Balances; trend: BalancePoint[]; isLoading: boolean } {
   const { members, meetings, reserveTransactions, profitDistributions, bankProfits, accountCharges, openingProfit, refreshData } = useOrganization();
+  const { config, loading: configLoading } = useBooksConfig();
+  const cutover = config.cutoverDate;
   const [isLoading, setIsLoading] = useState(true);
 
   // The organisation data loads once; refresh it so payments recorded on other pages are in.
@@ -46,12 +49,15 @@ export function useTotalSavings(trendMonths = 0): { totalSavings: number; funds:
     if (trendMonths <= 0 || books.entries.length === 0) return { totalSavings, funds, trend: [] as BalancePoint[] };
     // The month ends before this month, oldest first; none before the records begin (the cut-over),
     // where the balance would read 0. If they begin inside the span, that day starts the line.
-    const first = books.entries.reduce((d, e) => (e.date < d ? e.date : d), books.entries[0].date);
+    // Loans brought in from the registers are dated before the cut-over but the savings that paid for
+    // them on it, so nothing before the cut-over is a balance.
+    const earliest = books.entries.reduce((d, e) => (e.date < d ? e.date : d), books.entries[0].date);
+    const first = cutover && earliest < cutover ? cutover : earliest;
     const monthEnds = Array.from({ length: trendMonths }, (_, i) => format(endOfMonth(subMonths(now, trendMonths - i)), "yyyy-MM-dd"));
     const dates = monthEnds.filter((d) => d >= first && d < today);
     if (dates.length < monthEnds.length && first < today && dates[0] !== first) dates.unshift(first);
     const trend = [...dates, today].map((date) => ({ date, cash: date === today ? totalSavings : books.balancesAt(date).cash }));
     return { totalSavings, funds, trend };
-  }, [members, meetings, reserveTransactions, profitDistributions, bankProfits, accountCharges, openingProfit, trendMonths]);
-  return { totalSavings, funds, trend, isLoading };
+  }, [members, meetings, reserveTransactions, profitDistributions, bankProfits, accountCharges, openingProfit, trendMonths, cutover]);
+  return { totalSavings, funds, trend, isLoading: isLoading || configLoading };
 }

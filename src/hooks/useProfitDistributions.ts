@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { format } from "date-fns";
 import { dbQuery } from "@/lib/db";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/contexts/SettingsContext";
@@ -78,6 +79,10 @@ export function useProfitDistributions() {
     try {
       const block = await cutoverBlock(distributionDate, settings.dateFormat);
       if (block) { toast({ title: "Date is before the cut-over", description: block, variant: "destructive" }); return null; }
+      if (distributionDate > format(new Date(), "yyyy-MM-dd")) {
+        toast({ title: "The AGM hasn't been held yet", description: "The profit is distributed on or after the day of the AGM. Pick the day it was held.", variant: "destructive" });
+        return null;
+      }
       if (plan.problems.length > 0) { toast({ title: "Can't distribute yet", description: plan.problems[0], variant: "destructive" }); return null; }
 
       const existing = await dbQuery<{ id: string }>(
@@ -86,6 +91,12 @@ export function useProfitDistributions() {
       );
       if (existing.length > 0) {
         toast({ title: "Already Distributed", description: `The profit for ${plan.year} has already been distributed.`, variant: "destructive" });
+        return null;
+      }
+      // Years are shared out in order: each year's dividends are in the savings the next is shared on.
+      const [later] = await dbQuery<{ y: number | null }>("SELECT MAX(profit_year)::int AS y FROM public.profit_distributions WHERE profit_year > $1", [plan.year]);
+      if (later?.y != null) {
+        toast({ title: "A later year is already distributed", description: `The ${later.y} profit has been distributed, so ${plan.year} is closed. Undo the ${later.y} distribution in the Audit Log first.`, variant: "destructive" });
         return null;
       }
       // The bank profit is the year's recorded bank profit entries (hooks/useBankProfits.ts); make

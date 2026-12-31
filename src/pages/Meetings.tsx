@@ -44,7 +44,7 @@ import { useBooksConfig } from "@/lib/books";
 import { emitMeetingSaved, onMeetingSaved } from "@/lib/events";
 import { TablePager, usePaged } from "@/components/TablePager";
 import YearGroups from "@/components/YearGroups";
-import { useSettledYear, yearOfDay } from "@/lib/openYears";
+import { useEntryDates, useSettledYear, yearOfDay } from "@/lib/openYears";
 import { bankProfitProblem } from "@/hooks/useBankProfits";
 import { ACCOUNT_CHARGE_KINDS, ACCOUNT_CHARGE_LABEL, accountChargeProblem, type AccountChargeInput, type AccountChargeKind } from "@/hooks/useAccountCharges";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -100,6 +100,7 @@ export default function Meetings() {
   // change to a meeting's attendance can change them.
   useEffect(() => onMeetingSaved(() => { fetchContributions(); fetchAttendance(); }), []); // eslint-disable-line react-hooks/exhaustive-deps
   const { settledYear } = useSettledYear();
+  const entryDates = useEntryDates();
   const { settings } = useSettings();
   const { config: books } = useBooksConfig();
   const { isAdmin } = useAuth();
@@ -108,6 +109,8 @@ export default function Meetings() {
   const [isAddOpen, setIsAddOpen] = useState(false);
   // Asking before Add New Meeting is closed with something typed in it.
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  // What was typed for a meeting on a date that already has one, while asking whether to save a second.
+  const [secondMeeting, setSecondMeeting] = useState<MeetingFormValues | null>(null);
   const [isScheduleOpen, setIsScheduleOpen] = useState(false);
   const [viewMeetingId, setViewMeetingId] = useState<string | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -262,10 +265,13 @@ export default function Meetings() {
 
   // Nothing is saved unless all of it is (addMeeting's one statement), and the form stays open with
   // what was typed when it isn't.
-  const onSubmit = useOnce(async (data: MeetingFormValues) => {
+  const onSubmit = (data: MeetingFormValues) => submitMeeting(data, false);
+  const submitMeeting = useOnce(async (data: MeetingFormValues, secondOk: boolean) => {
     setIsSubmitting(true);
     try {
-      await saveMeeting(data);
+      const sameDay = secondOk ? [] : await dbQuery("SELECT 1 FROM public.meetings WHERE meeting_date = $1::date LIMIT 1", [format(data.date, "yyyy-MM-dd")]);
+      if (sameDay.length) setSecondMeeting(data);
+      else await saveMeeting(data);
     } catch (err) {
       toast.error("Meeting not saved", { description: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -830,7 +836,7 @@ export default function Meetings() {
                                   date={field.value}
                                   onDateChange={(d) => pickMeetingDate(d, field.onChange)}
                                   placeholder="Select date"
-                                  disabledThrough={books.cutoverDate}
+                                  {...entryDates}
                                 />
                               </FormControl>
                               <FormMessage className="text-xs" />
@@ -941,6 +947,7 @@ export default function Meetings() {
                               }}
                               placeholder="The meeting date"
                               disabledThrough={books.cutoverDate}
+                              disabledAfter={entryDates.disabledAfter}
                               className="bg-card hover:bg-card"
                             />
                           </div>
@@ -1009,6 +1016,7 @@ export default function Meetings() {
                                     onDateChange={(d) => setCharge(kind, { takenOn: d, year: null })}
                                     placeholder="The meeting date"
                                     disabledThrough={books.cutoverDate}
+                                    disabledAfter={entryDates.disabledAfter}
                                     className="bg-card hover:bg-card"
                                   />
                                 </div>
@@ -1423,6 +1431,21 @@ export default function Meetings() {
             <AlertDialogAction onClick={() => setIsAddOpen(false)} className={buttonVariants({ variant: "destructive" })}>
               Close without saving
             </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!secondMeeting} onOpenChange={(o) => { if (!o) setSecondMeeting(null); }}>
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle>There is already a meeting on this date</AlertDialogTitle>
+            <AlertDialogDescription>
+              A meeting on {secondMeeting && formatDay(format(secondMeeting.date, "yyyy-MM-dd"), settings)} is already recorded. Saving this one too would count its savings and absences a second time, unless two meetings were really held that day.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Go back</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { if (secondMeeting) submitMeeting(secondMeeting, true); }}>Save a second meeting</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -11,10 +11,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { parseLocalDate } from "@/hooks/useLoans";
-import { useBooksConfig } from "@/lib/books";
 import { useEffect, useMemo, useState } from "react";
 import YearGroups from "@/components/YearGroups";
-import { useSettledYear, yearOfDay } from "@/lib/openYears";
+import { useEntryDates, useSettledYear, yearOfDay } from "@/lib/openYears";
 import { DatePicker } from "@/components/ui/date-picker";
 import StatCard from "@/components/StatCard";
 import CountUp from "@/components/CountUp";
@@ -54,7 +53,7 @@ export default function Reserve() {
   const [open, setOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { settings } = useSettings();
-  const { config: books } = useBooksConfig();
+  const entryDates = useEntryDates();
   const { settledYear } = useSettledYear();
   // Newest first. Numbered in date order, and each year's closing balance for its year line.
   const { numberOf, closingOf } = useMemo(() => {
@@ -177,7 +176,7 @@ export default function Reserve() {
                       date={formData.date}
                       onDateChange={(date) => setFormData((p) => ({ ...p, date: date || new Date() }))}
                       placeholder="Pick a date"
-                      disabledThrough={books.cutoverDate}
+                      {...entryDates}
                     />
                   </div>
 

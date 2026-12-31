@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { format } from "date-fns";
+import { format, subDays } from "date-fns";
 import { DatePicker } from "@/components/ui/date-picker";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -30,6 +30,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import { tinted } from "@/lib/tones";
 import { useBooksConfig } from "@/lib/books";
+import { useEntryDates } from "@/lib/openYears";
 import { TablePager, usePaged } from "@/components/TablePager";
 import { useOnce } from "@/hooks/useOnce";
 
@@ -68,6 +69,9 @@ const blankIssue = (): Partial<IssueFormValues> => ({ memberId: "", amount: 0, i
 
 /** Columns left out of the loan tables in a narrow window, so the balance and View always fit; View shows them. */
 const WIDE_ONLY = "max-[1180px]:hidden";
+
+/** Money can come in on a loan still owed, one marked defaulted included. */
+const canRepay = (l: LoanWithMember) => (l.status === "active" || l.status === "defaulted") && Number(l.remaining_amount) > 0.005;
 
 /** What has been typed in a number field, or null if it is blank or not a number yet. */
 const typedNumber = (v: unknown): number | null => {
@@ -144,13 +148,13 @@ export default function Loans() {
   const issueDueDate = issueDate && issueTerm ? loanDueDate(format(issueDate, "yyyy-MM-dd"), issueTerm) : null;
 
   const watchedMemberId = paymentForm.watch("memberId");
-  // Payments can only be recorded against active loans, so only their borrowers are offered.
-  const membersWithActiveLoans = useMemo(() => {
-    const borrowerIds = new Set(loans.filter((l) => l.status === "active").map((l) => l.member_id));
+  // Payments are recorded against active and defaulted loans, so only their borrowers are offered.
+  const membersWithOpenLoans = useMemo(() => {
+    const borrowerIds = new Set(loans.filter(canRepay).map((l) => l.member_id));
     return members.filter((m) => borrowerIds.has(m.id));
   }, [loans, members]);
   const memberLoansForCollection = useMemo(
-    () => (watchedMemberId ? loans.filter((l) => l.member_id === watchedMemberId && l.status === "active") : []),
+    () => (watchedMemberId ? loans.filter((l) => l.member_id === watchedMemberId && canRepay(l)) : []),
     [watchedMemberId, loans]
   );
 
@@ -158,7 +162,7 @@ export default function Loans() {
   const paymentLoan = memberLoansForCollection.find((l) => l.id === watchedLoanId) ?? null;
   // The member's loan is chosen for them when they have only one.
   const pickPaymentMember = (memberId: string) => {
-    const theirs = loans.filter((l) => l.member_id === memberId && l.status === "active");
+    const theirs = loans.filter((l) => l.member_id === memberId && canRepay(l));
     paymentForm.setValue("loanId", theirs.length === 1 ? theirs[0].id : "");
     paymentForm.clearErrors("loanId");
   };
@@ -239,6 +243,10 @@ export default function Loans() {
   });
 
   const { config: books } = useBooksConfig();
+  const entryDates = useEntryDates();
+  const issueMember = members.find((m) => m.id === issueForm.watch("memberId"));
+  const dayBefore = (key: string) => format(subDays(parseLocalDate(key.slice(0, 10)), 1), "yyyy-MM-dd");
+  const laterOf = (a: string | null, b: string | null) => ((a ?? "") > (b ?? "") ? a : b);
   const activeLoans = getActiveLoans();
   const loanStats = getLoanStats();
 
@@ -321,7 +329,7 @@ export default function Loans() {
                 <DialogContent className="max-w-xl gap-0 overflow-hidden p-0">
                   <div className="border-b border-border px-5 py-3.5 pr-14">
                     <DialogTitle>Record Loan Payment</DialogTitle>
-                    <DialogDescription>Log a repayment against an active loan</DialogDescription>
+                    <DialogDescription>Log a repayment on a loan still owed</DialogDescription>
                   </div>
                   <Form {...paymentForm}>
                     <form onSubmit={paymentForm.handleSubmit(handleCollectionSubmit)} className="flex min-h-0 flex-col">
@@ -334,10 +342,10 @@ export default function Loans() {
                                 <SelectTrigger><SelectValue placeholder="Select a member" /></SelectTrigger>
                               </FormControl>
                               <SelectContent>
-                                {membersWithActiveLoans.length === 0 ? (
+                                {membersWithOpenLoans.length === 0 ? (
                                   <SelectItem value="__none" disabled>No members with outstanding loans</SelectItem>
                                 ) : (
-                                  membersWithActiveLoans.map((m) => <SelectItem key={m.id} value={m.id}>{fullName(m.name, namesakes.get(m.id))}</SelectItem>)
+                                  membersWithOpenLoans.map((m) => <SelectItem key={m.id} value={m.id}>{fullName(m.name, namesakes.get(m.id))}</SelectItem>)
                                 )}
                               </SelectContent>
                             </Select>
@@ -352,7 +360,7 @@ export default function Loans() {
                                 <FormControl>
                                   <SelectTrigger className="figure"><SelectValue placeholder="Select a loan" /></SelectTrigger>
                                 </FormControl>
-                                <SelectContent>{memberLoansForCollection.map((l) => <SelectItem key={l.id} value={l.id} className="figure">Lent {l.amount.toLocaleString()} on {format(parseLocalDate(l.loan_date), settings.dateFormat)}</SelectItem>)}</SelectContent>
+                                <SelectContent>{memberLoansForCollection.map((l) => <SelectItem key={l.id} value={l.id} className="figure">Lent {l.amount.toLocaleString()} on {format(parseLocalDate(l.loan_date), settings.dateFormat)}{l.status === "defaulted" ? " (defaulted)" : ""}</SelectItem>)}</SelectContent>
                               </Select>
                               <FormMessage className="text-xs" />
                             </FormItem>
@@ -365,7 +373,8 @@ export default function Loans() {
                               {(Number(paymentLoan.penalty_total) || 0) > 0 && (
                                 <span className="text-body-sm text-muted-foreground"> · {Number(paymentLoan.penalty_total).toLocaleString()} late penalties charged so far</span>
                               )}
-                              <span className={cn("block text-body-sm", isOverdue(paymentLoan) ? "text-destructive" : "text-muted-foreground")}>
+                              <span className={cn("block text-body-sm", isOverdue(paymentLoan) || paymentLoan.status === "defaulted" ? "text-destructive" : "text-muted-foreground")}>
+                                {paymentLoan.status === "defaulted" && "Marked defaulted: stays so until it is repaid in full · "}
                                 Due by {format(parseLocalDate(loanDueDate(paymentLoan.loan_date, paymentLoan.term_months)), settings.dateFormat)} · {dueIn(loanDueDate(paymentLoan.loan_date, paymentLoan.term_months), todayStr).text}
                               </span>
                             </p>
@@ -387,7 +396,7 @@ export default function Loans() {
                           <FormItem className="col-span-6 space-y-1">
                             <FormLabel className={FIELD_LABEL}>Payment Date</FormLabel>
                             <FormControl>
-                              <DatePicker date={field.value} onDateChange={field.onChange} placeholder="Pick a date" disabledThrough={books.cutoverDate} />
+                              <DatePicker date={field.value} onDateChange={field.onChange} placeholder="Pick a date" disabledThrough={laterOf(entryDates.disabledThrough, paymentLoan ? dayBefore(paymentLoan.loan_date) : null)} disabledAfter={entryDates.disabledAfter} />
                             </FormControl>
                             <FormMessage className="text-xs" />
                           </FormItem>
@@ -435,7 +444,7 @@ export default function Loans() {
                             <FormItem className="col-span-3 space-y-1">
                               <FormLabel className={FIELD_LABEL}>Issue Date</FormLabel>
                               <FormControl>
-                                <DatePicker date={field.value} onDateChange={field.onChange} placeholder="Pick a date" disabledThrough={books.cutoverDate} />
+                                <DatePicker date={field.value} onDateChange={field.onChange} placeholder="Pick a date" disabledThrough={laterOf(entryDates.disabledThrough, issueMember ? dayBefore(issueMember.join_date) : null)} disabledAfter={entryDates.disabledAfter} />
                               </FormControl>
                               <FormMessage className="text-xs" />
                             </FormItem>
@@ -693,7 +702,7 @@ export default function Loans() {
           <div className="border-b border-border px-4 py-3">
             <CardTitle className="figure">Defaulted Loans ({defaultedLoans.length})</CardTitle>
             <CardDescription>
-              Marked defaulted by the committee. No late penalty is added after the date a loan was marked defaulted. The balance is still owed by the member and is provided for in full in the accounts from that date.
+              Marked defaulted by the committee. No late penalty is added after the date a loan was marked defaulted. The balance is still owed by the member: money that comes in is entered with Record Payment. It is provided for in full in the accounts from that date.
             </CardDescription>
           </div>
           <Table className={TABLE_EDGES}>
@@ -981,7 +990,7 @@ export default function Loans() {
           </AlertDialogHeader>
           <div className="space-y-1">
             <p className="text-label-sm text-foreground">Date the committee decided</p>
-            <DatePicker date={defaultDate} onDateChange={setDefaultDate} placeholder="Pick a date" disabledThrough={books.cutoverDate} />
+            <DatePicker date={defaultDate} onDateChange={setDefaultDate} placeholder="Pick a date" disabledThrough={books.cutoverDate} disabledAfter={todayStr} />
             {defaultProblem && defaultDate && <p className="text-xs text-destructive">{defaultProblem}</p>}
           </div>
           <AlertDialogFooter>

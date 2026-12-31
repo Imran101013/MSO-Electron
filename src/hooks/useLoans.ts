@@ -4,7 +4,7 @@ import { dbQuery } from "@/lib/db";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/contexts/SettingsContext";
 import { loanDueDate, penaltiesDue, type PenaltyInput } from "@/utils/loanPenalty";
-import { cutoverBlock } from "@/lib/books";
+import { cutoverBlock, entryDateProblem } from "@/lib/books";
 
 export interface DbLoan {
   id: string;
@@ -289,10 +289,14 @@ export function useLoans() {
 
   const issueLoan = async (formData: LoanFormData) => {
     try {
-      const block = await cutoverBlock(formData.loan_date, settings.dateFormat);
-      if (block) { toast({ title: "Date is before the cut-over", description: block, variant: "destructive" }); return null; }
-      const [borrower] = await dbQuery<{ left_on: string | null }>("SELECT left_on::text AS left_on FROM public.members WHERE id = $1", [formData.member_id]);
+      const block = await entryDateProblem(formData.loan_date, settings.dateFormat);
+      if (block) { toast({ title: "Check the date", description: block, variant: "destructive" }); return null; }
+      const [borrower] = await dbQuery<{ left_on: string | null; join_date: string }>("SELECT left_on::text AS left_on, join_date::text AS join_date FROM public.members WHERE id = $1", [formData.member_id]);
       if (borrower?.left_on) { toast({ title: "Loan not issued", description: "This member has left MSO.", variant: "destructive" }); return null; }
+      if (borrower && formData.loan_date < borrower.join_date.slice(0, 10)) {
+        toast({ title: "Loan not issued", description: `This member joined on ${format(parseLocalDate(borrower.join_date.slice(0, 10)), settings.dateFormat)}; the loan can't be dated before that.`, variant: "destructive" });
+        return null;
+      }
       // The interest rate and duration are agreed for each loan. The whole amount owed is due by the
       // end of the duration, and may be repaid in any amounts at any time before then. There is no
       // instalment plan.
@@ -339,8 +343,13 @@ export function useLoans() {
 
   const recordPayment = async (formData: InstallmentFormData) => {
     try {
-      const block = await cutoverBlock(formData.payment_date, settings.dateFormat);
-      if (block) { toast({ title: "Date is before the cut-over", description: block, variant: "destructive" }); return false; }
+      const block = await entryDateProblem(formData.payment_date, settings.dateFormat);
+      if (block) { toast({ title: "Check the date", description: block, variant: "destructive" }); return false; }
+      const [loan] = await dbQuery<{ loan_date: string }>("SELECT loan_date::text AS loan_date FROM public.loans WHERE id = $1", [formData.loan_id]);
+      if (loan && formData.payment_date < loan.loan_date.slice(0, 10)) {
+        toast({ title: "Check the date", description: `This loan was issued on ${format(parseLocalDate(loan.loan_date.slice(0, 10)), settings.dateFormat)}; a repayment can't be dated before that.`, variant: "destructive" });
+        return false;
+      }
       const owed = await owedWithPayment(formData.loan_id, { date: formData.payment_date, amount: formData.amount });
       if (owed === null) { toast({ title: "Error", description: "Loan not found", variant: "destructive" }); return false; }
       if (formData.amount > owed + 0.005) {
@@ -349,7 +358,7 @@ export function useLoans() {
       }
 
       // A payment of any amount reduces the balance owed (penalties included); at zero the loan is
-      // repaid. One statement, so the repayment and the balance are never saved without each other.
+      // repaid. A defaulted loan stays defaulted until then (user, 2026-12-31). One statement, so the repayment and the balance are never saved without each other.
       const saved = await dbQuery(
         `WITH p AS (
            INSERT INTO public.loan_installments (loan_id, amount, payment_date)
@@ -357,7 +366,7 @@ export function useLoans() {
            RETURNING loan_id, amount
          )
          UPDATE public.loans l SET remaining_amount = l.remaining_amount - p.amount,
-           status = CASE WHEN l.remaining_amount - p.amount <= 0.005 THEN 'paid' ELSE 'active' END
+           status = CASE WHEN l.remaining_amount - p.amount <= 0.005 THEN 'paid' ELSE l.status END
          FROM p WHERE l.id = p.loan_id RETURNING l.id`,
         [formData.loan_id, formData.amount, formData.payment_date]
       );
@@ -379,7 +388,7 @@ export function useLoans() {
   // any already charged for later months (the decision entered after the fact) are taken off.
   /**
    * Sets the bank charge on a loan's withdrawal once the bank statement shows it (or corrects it).
-   * The difference goes on the balance owed.
+   * The difference goes on the balance owed; if that leaves nothing owed, the loan is repaid.
    */
   const setBankCharge = async (loanId: string, charge: number) => {
     const value = r2(Number(charge));
@@ -393,7 +402,8 @@ export function useLoans() {
            SELECT id, bank_charge FROM public.loans WHERE id = $1 AND status = 'active' FOR UPDATE
          ),
          u AS (
-           UPDATE public.loans SET bank_charge = $2, remaining_amount = loans.remaining_amount + ($2 - l.bank_charge)
+           UPDATE public.loans SET bank_charge = $2, remaining_amount = loans.remaining_amount + ($2 - l.bank_charge),
+             status = CASE WHEN loans.remaining_amount + ($2 - l.bank_charge) <= 0.005 THEN 'paid' ELSE loans.status END
            FROM l WHERE loans.id = l.id AND loans.remaining_amount + ($2 - l.bank_charge) >= 0
            RETURNING loans.id
          )

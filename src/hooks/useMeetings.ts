@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { dbQuery } from "@/lib/db";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/contexts/SettingsContext";
-import { cutoverBlock, useBooksConfig } from "@/lib/books";
+import { entryDateProblem, useBooksConfig } from "@/lib/books";
 import type { AttendanceStatus } from "@/hooks/useAttendance";
 import type { BankProfitInput } from "@/hooks/useBankProfits";
 import type { AccountChargeInput } from "@/hooks/useAccountCharges";
@@ -189,8 +189,8 @@ export function useMeetings() {
   /** Records a meeting with everything entered for it; null if nothing was saved (the message says why). */
   const addMeeting = async (entry: MeetingEntry): Promise<DbMeeting | null> => {
     try {
-      const block = await cutoverBlock(entry.meeting_date, settings.dateFormat);
-      if (block) { toast({ title: "Date is before the cut-over", description: block, variant: "destructive" }); return null; }
+      const block = await entryDateProblem(entry.meeting_date, settings.dateFormat);
+      if (block) { toast({ title: "Check the date", description: block, variant: "destructive" }); return null; }
       const { members, bankProfit, bankCharges = [] } = entry;
       const rows = await dbQuery<DbMeeting>(SAVE_MEETING_SQL, [
         entry.meeting_date, entry.agenda, entry.decisions || null, entry.venue?.trim() || null,
@@ -213,8 +213,8 @@ export function useMeetings() {
   const updateMeeting = async (id: string, formData: Partial<MeetingFormData>) => {
     try {
       if (formData.meeting_date) {
-        const block = await cutoverBlock(formData.meeting_date, settings.dateFormat);
-        if (block) { toast({ title: "Date is before the cut-over", description: block, variant: "destructive" }); return false; }
+        const block = await entryDateProblem(formData.meeting_date, settings.dateFormat);
+        if (block) { toast({ title: "Check the date", description: block, variant: "destructive" }); return false; }
       }
       await dbQuery(
         'UPDATE public.meetings SET meeting_date=$1, agenda=$2, decisions=$3 WHERE id=$4',
